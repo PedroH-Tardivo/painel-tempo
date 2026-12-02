@@ -38,7 +38,7 @@ python robo/satelite.py DIR_PRODUTOS
 ## O robô (GitHub Actions)
 Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
 - `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
-- `robo-produtos.yml` (cron `*/10`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
+- `robo-produtos.yml` (cron `4-59/10`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
 
 Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
 - `pontos.json` — Campo Mourão + estações INMET operantes até 150 km (atualiza 1×/dia).
@@ -51,7 +51,15 @@ Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
 
 Branch `produtos`: `satelite.json` (hora, caixa lat/lon, núcleos crescendo, topos ≤ −65 °C), `satelite/ir.png` (topos de nuvem, Web Mercator, chão transparente), `satelite/temp.png` (°C = valor/1,5 − 110; 0 = sem dado), `raios.json` (GLM, últimos 30 min: lat, lon, segundos UTC, energia fJ; máx. 8000).
 
-Segredos do repositório (opcionais; sem eles o robô só pula a fonte): `CEMADEN_EMAIL`, `CEMADEN_SENHA` (cadastro no PED do CEMADEN; token em `sgaa.cemaden.gov.br/SGAA/rest/controle-token/tokens`), `REDEMET_API_KEY` (DECEA). Nunca colocar chaves no front-end nem no código.
+Segredos do repositório (opcionais; sem eles o robô só pula a fonte): `CEMADEN_EMAIL`, `CEMADEN_SENHA` (**configurados em 02/12/2026**; conta do Pedro no PED, `ped.cemaden.gov.br`), `REDEMET_API_KEY` (DECEA). Nunca colocar chaves no front-end nem no código.
+
+CEMADEN (PED), o que vale saber (documentação: `sws.cemaden.gov.br/PED/api/ui/swagger.json`):
+- Token: POST `sgaa.cemaden.gov.br/SGAA/rest/controle-token/tokens` com `{email, password}` (o hCaptcha da tela de login não atrapalha a API).
+- **Conta comum: 12 pedidos/min**; passou disso responde **401** (não 429). O robô faz 1 pedido por ponto, um a cada 5,5 s.
+- Usar `/pcds/dados_rede?uf=PR&municipio={ibge}&sensor=10&inicio=…&fim=…` (até 1 dia): CSV com uma linha "OBS.: Rede com horario UTC!" antes do cabeçalho; cada medição com `datahora` (UTC), `valor` (mm), lat/lon. O robô soma a hora (fim − 1 h, fim].
+- **Não usar** `/pcds-acum/acumulados-historicos`: o `acc1hr` não é a hora fechada (somava duas horas da estação do Simepar).
+- Campo Mourão tem 4 pluviômetros no PED: `24075240` (estação do **Simepar**, −24,073; −52,404), `64670011`, `64671600`, `64671850`. Valor do ponto = mediana. Em 02/12 o `64671850` ficou em 0 com 11–20 mm nos outros e o `64671600` marcou 20 mm sozinho: ficar de olho.
+- O site do Simepar bloqueia robôs (403/Cloudflare); a estação dele chega pelo CEMADEN.
 
 ## Métodos (resumo)
 - Nowcast: casamento de blocos entre o quadro atual e o de ~30 min atrás (blocos de 80 px em zoom 6, regularizado pelo vetor global), campo suavizado e interpolado; advecção semi-lagrangiana para trás em passos de 10 min. Probabilidade = fração de pixels ≥20 dBZ num raio de (2 + 0,12·t) px em volta do ponto de origem. Chuva: Z = 200·R^1,6 (dBZ limitado a 55).
@@ -65,7 +73,6 @@ Segredos do repositório (opcionais; sem eles o robô só pula a fonte): `CEMADE
 ## Pendências
 - Ideias e análises das conversas com o Pedro (o que vale e o que não vale, com fontes): `IDEIAS.md`. Ler antes de propor melhorias.
 - Radares do DECEA (REDEMET `produtos/radar/{maxcappi|03km|...}`): esperando a `REDEMET_API_KEY`. O Paraná é coberto principalmente pelos radares do Simepar (não DECEA).
-- CEMADEN: código pronto, falta o cadastro (segredos acima).
 - Verificar temperatura e vento (hoje o placar só verifica chuva).
 
 ## Convenções
