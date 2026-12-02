@@ -35,14 +35,14 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 **O que segura de novo é o número de casos:** cada chuva dá 1 chegada por ponto, e hoje são 6 pontos (9 chegadas com faixa em 02/12). **Por isso o passo das "mais cidades" é a base de tudo:** com ~40 cidades, uma chuva que atravessa a região dá ~40 chegadas conferidas. E o CEMADEN guarda cada medição com o horário (a conferir se é de 10 em 10 min na chuva). Assim a chegada passa a ser conferida no **chão**, não só contra o próprio radar.
 
 **Ordem sugerida:**
-- (1) calibração com ≥3 dias;
-- (2) nowcast e previsões gravados e conferidos em ~40 cidades com CEMADEN;
+- (1) calibração com ≥3 dias; ✅ ac6ff3c
+- (2) nowcast e previsões gravados e conferidos em ~40 cidades com CEMADEN; ✅ 78c2640 (33 cidades até 200 km com pluviômetro mandando dado; a lista vem de um arquivo público do CEMADEN, sem senha. Previsões dos modelos nas cidades de 3 em 3 h para poupar o Open-Meteo. Chegada conferida no chão com as medições cruas dos pluviômetros a ≤5 km. Primeiro número por prazo, no radar de 02/12: quando o site diz 120–180 min, a chuva veio em média ~40 min **antes**, 9 casos)
 - (3) a chegada aprendendo viés, velocidade e faixa por prazo;
 - (4) as janelas de 1/3/6/12 h e temperatura e rajada no placar;
 - (5) peso do radar e a combinação geral aprendida;
 - (6) cada frase e número com "acertou X de Y" e desligamento automático quando erra.
 
-Esperando o OK do Pedro.
+OK do Pedro em 02/12 para os passos 1 e 2 (feitos, no branch). Os passos 3–6 esperam.
 
 ---
 
