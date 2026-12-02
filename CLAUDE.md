@@ -38,7 +38,7 @@ python robo/satelite.py DIR_PRODUTOS
 ## O robô (GitHub Actions)
 Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
 - `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
-- `robo-produtos.yml` (cron `4-59/10`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
+- `robo-produtos.yml` (cron `2-59/5`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
 
 Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
 - `pontos.json` — Campo Mourão + estações INMET operantes até 150 km (atualiza 1×/dia).

@@ -78,7 +78,7 @@ const DADOS = (() => { const q = new URLSearchParams(location.search).get('dados
 // Produtos do robô a cada ~10 min: GOES-19 banda 13 processado (direto da NOAA) e raios do GLM.
 const PROD = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/produtos/';
 async function loadProdutos() {
-  const v = Math.floor(Date.now() / 120000);
+  const v = Math.floor(Date.now() / 60000);
   const [sat, ra] = await Promise.allSettled([getJ(PROD + 'satelite.json?t=' + v, 20000, 1), getJ(PROD + 'raios.json?t=' + v, 25000, 1)]);
   S.prod = { sat: sat.status === 'fulfilled' && sat.value.tempo ? sat.value : null, v };
   if (S.prod.sat) {
@@ -669,10 +669,13 @@ function initExtras() {
 }
 function renderExtras() {
   const sel = $('wtabs').querySelector('[aria-selected=true]'); $('wframe').src = wurl(WT[sel ? +sel.dataset.i : 0]);
-  const bust = '?t=' + Date.now();
+  renderImgs();
+  $('lnkBlitz').href = `https://map.blitzortung.org/#7/${LOC.lat.toFixed(2)}/${LOC.lon.toFixed(2)}`;
+}
+function renderImgs() { // mosaico Simepar e GOES da NOAA: imagens prontas, trocadas a cada 10 min na origem
+  const bust = '?t=' + Math.floor(Date.now() / 60000);
   $('simepar').innerHTML = [8, 7, 6, 5, 4, 3, 2, 1].map(n => `<img alt="" referrerpolicy="no-referrer" src="https://lb01.simepar.br/riak/pgw-radar/product${n}.jpeg${bust}">`).join('');
   $('goesimg').style.backgroundImage = `url("https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/1800x1080.jpg${bust}")`;
-  $('lnkBlitz').href = `https://map.blitzortung.org/#7/${LOC.lat.toFixed(2)}/${LOC.lon.toFixed(2)}`;
 }
 function renderStatus() {
   $('status').innerHTML = '<table><thead><tr><th>Fonte</th><th>Estado</th><th>Dado de</th><th>Detalhe</th></tr></thead><tbody>' + Object.entries(S.status).map(([k, v]) =>
@@ -730,12 +733,15 @@ async function loadAll() {
   } finally { busy = false; }
 }
 
-/* Ao vivo: a cada 1 min confere (pedido pequeno) se o RainViewer tem quadro novo e se o robô publicou satélite/raios
-   novos; só então refaz o nowcast e redesenha. Modelos, estações e avisos mudam devagar: atualização completa a cada 15 min. */
+/* Ao vivo, com o site aberto:
+   - a cada 1 min: RainViewer (quadro novo → refaz nowcast e células) e satélite/raios do robô;
+   - a cada 5 min: satélite da NASA, estações e avisos do INMET, mosaico Simepar e imagem da NOAA;
+   - a cada 15 min: tudo (modelos, ensembles, sondagem, placar), que muda no máximo de hora em hora.
+   Só redesenha quando chega dado novo. Também confere quando a aba/celular volta a ficar visível. */
 const lastFrame = rv => ((rv && rv.radar && rv.radar.past) || []).slice(-1)[0]?.time || 0;
 function mostraHora() {
   const bad = Object.values(S.status).filter(v => !v.ok).length;
-  $('upd').textContent = `Atualizado às ${fmtT(S.ultimaCompleta || Date.now())} · radar conferido às ${fmtT(S.ultimaVigia || Date.now())} (ao vivo, a cada 1 min)` + (bad ? ` · ${bad} fonte(s) com problema` : '');
+  $('upd').textContent = `Atualizado às ${fmtT(S.ultimaCompleta || Date.now())} · radar conferido às ${fmtT(S.ultimaVigia || Date.now())} (ao vivo: radar e raios a cada 1 min)` + (bad ? ` · ${bad} fonte(s) com problema` : '');
 }
 async function vigia() {
   if (busy || document.hidden) return;
@@ -747,9 +753,11 @@ async function vigia() {
     const antes = S.raios && S.raios.gerado, satAntes = S.prod && S.prod.sat && S.prod.sat.t;
     await loadProdutos().catch(e => console.warn(e));
     const novoProd = (S.raios && S.raios.gerado) !== antes || (S.prod && S.prod.sat && S.prod.sat.t) !== satAntes;
-    let novoSat = false;
-    if (Date.now() - (S.ultimoSat || 0) > 10 * 60000) { // a NASA GIBS publica uma imagem a cada 10 min
-      S.ultimoSat = Date.now();
+    let novoSat = false, novoMedio = false;
+    if (Date.now() - (S.ultimoSat || 0) > 5 * 60000) { // a cada 5 min: satélite da NASA (imagem nova a cada 10 min), estações e avisos do INMET, imagens
+      S.ultimoSat = Date.now(); novoMedio = true;
+      await Promise.allSettled([loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadInmet().catch(e => setStatus('Avisos INMET', false, e.message))]);
+      renderImgs();
       await Nowcast.satellite(LOC.lat, LOC.lon).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo`, x.time); }).catch(() => {});
     }
     if (novoRadar) {
@@ -762,6 +770,7 @@ async function vigia() {
       for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderSevere, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
       checkAlerts();
     }
+    if (novoMedio) { for (const f of [renderOfficial, renderResumo, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); } if (!(novoRadar || novoProd || novoSat)) { try { renderMap(); } catch (e) {} checkAlerts(); } }
     S.ultimaVigia = Date.now(); mostraHora();
   } finally { busy = false; }
 }
