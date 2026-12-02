@@ -276,16 +276,20 @@ const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 
 function initMap() {
   if (!window.L) { $('map').innerHTML = '<p class="err" style="padding:16px">Mapa indisponível (biblioteca não carregou).</p>'; return; }
   const m = L.map('map', { scrollWheelZoom: false, zoomControl: true }).setView([LOC.lat, LOC.lon], 7);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 11, attribution: '© OpenStreetMap © CARTO · Radar RainViewer · Satélite NOAA/NASA GIBS' }).addTo(m);
+  // Fundo escuro da Esri (sem chave; a CARTO passou a exigir chave em 2026). Atenção: URL com {y} antes de {x}.
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+  L.tileLayer(ESRI + 'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 11, attribution: 'Esri, HERE, Garmin, © OpenStreetMap · Radar RainViewer · Satélite NOAA/NASA GIBS' }).addTo(m);
   for (const [n, z] of [['sat', 250], ['radar', 350], ['fut', 360], ['vec', 450], ['lbl', 640]]) { m.createPane(n); m.getPane(n).style.zIndex = z; if (n === 'lbl' || n === 'vec') m.getPane(n).style.pointerEvents = 'none'; }
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 11, pane: 'lbl' }).addTo(m);
+  L.tileLayer(ESRI + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 11, pane: 'lbl' }).addTo(m);
   M.map = m; M.ui = {}; try { M.ui = JSON.parse(localStorage.getItem('mapLayers')) || {}; } catch (e) {}
   $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('');
   $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
   $('legend').style.background = 'linear-gradient(90deg,' + [15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(d => '#' + Nowcast.UB[d]).join(',') + ')';
   $('tplay').addEventListener('click', () => { M.play = !M.play; $('tplay').textContent = M.play ? 'Pausar' : 'Animar'; });
   $('tslider').addEventListener('input', e => { M.play = false; $('tplay').textContent = 'Animar'; show(+e.target.value); });
-  setInterval(() => { if (!M.play || !M.items.length) return; const last = M.items.length - 1, nowI = M.items.findIndex(x => x.now); if ((M.i === last || M.i === nowI) && M.hold < 2) { M.hold++; return; } M.hold = 0; show((M.i + 1) % M.items.length); }, 650);
+  setInterval(() => { if (!M.play || !M.items.length) return;
+    const nx = M.items[(M.i + 1) % M.items.length]; if (nx.kind === 'r' && M.map.hasLayer(nx.layer) && nx.layer.isLoading()) return; // espera o próximo quadro carregar
+    const last = M.items.length - 1, nowI = M.items.findIndex(x => x.now); if ((M.i === last || M.i === nowI) && M.hold < 2) { M.hold++; return; } M.hold = 0; show((M.i + 1) % M.items.length); }, 650);
 }
 const on = k => M.ui[k] ?? LAYERS.find(x => x[0] === k)[2];
 function clearLayers() { for (const k in M.layers) { const v = M.layers[k]; (Array.isArray(v) ? v : [v]).forEach(l => l && l.remove()); } M.layers = {}; }
@@ -321,14 +325,24 @@ function buildTimeline() {
 function applyLayers() {
   const m = M.map; if (!m) return;
   const tog = (arr, v) => (arr || []).forEach(l => { if (v && !m.hasLayer(l)) l.addTo(m); if (!v && m.hasLayer(l)) l.remove(); });
-  tog(M.layers.rv, on('radar')); tog(M.layers.fut, on('radar') && on('proj')); tog(M.layers.sat, on('sat'));
+  tog(M.layers.fut, on('radar') && on('proj'));
   tog(M.layers.cells, on('cells')); tog(M.layers.arrows, on('arrows')); tog(M.layers.st, on('st'));
   show(M.i);
 }
 function show(i) {
   if (!M.items.length) { $('tlab').textContent = 'sem radar'; return; } i = Math.min(i, M.items.length - 1); M.i = i; const it = M.items[i];
-  (M.radar || []).forEach(r => r.layer.setOpacity(r === it ? .85 : 0)); (M.fut || []).forEach(r => r.layer.setOpacity(r.time === it.time && it.kind === 'f' ? .9 : 0));
-  if (M.sat && M.sat.length) { const st = it.kind === 'f' ? Math.max(...M.satT) : M.satT.filter(t => t <= it.time).pop() ?? M.satT[0]; M.sat.forEach(s => s.layer.setOpacity(s.time === st ? .6 : 0)); }
+  // Só o quadro visível e o próximo ficam no mapa: o RainViewer limita ~300 tiles por rajada por IP.
+  // Os tiles têm cache de 48 h, então voltar a um quadro já visto não gera nova requisição.
+  const nx = M.items[(i + 1) % M.items.length], m = M.map;
+  const keep = (list, want, vis) => (list || []).forEach(r => { const w = vis && want.includes(r.layer); if (w && !m.hasLayer(r.layer)) r.layer.addTo(m); if (!w && m.hasLayer(r.layer)) r.layer.remove(); });
+  keep(M.radar, [it.layer, nx.layer], on('radar'));
+  (M.radar || []).forEach(r => r.layer.setOpacity(r.layer === it.layer ? .85 : 0)); (M.fut || []).forEach(r => r.layer.setOpacity(r.time === it.time && it.kind === 'f' ? .9 : 0));
+  if (M.sat && M.sat.length) {
+    const satAt = x => x.kind === 'f' ? Math.max(...M.satT) : M.satT.filter(t => t <= x.time).pop() ?? M.satT[0];
+    const st = satAt(it), sn = satAt(nx);
+    keep(M.sat, M.sat.filter(s => s.time === st || s.time === sn).map(s => s.layer), on('sat'));
+    M.sat.forEach(s => s.layer.setOpacity(s.time === st ? .6 : 0));
+  }
   $('tslider').value = i; const lab = $('tlab'); lab.className = it.kind === 'f' ? 'fut' : '';
   lab.textContent = fmtT(it.time) + (it.kind === 'f' ? ' · projeção' : it.now ? ' · último' : '');
 }
