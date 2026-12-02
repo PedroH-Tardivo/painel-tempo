@@ -57,10 +57,11 @@ def _registros(resp):
         j = resp.json()
         return j.get('data', []) if isinstance(j, dict) else j
     linhas = [l for l in txt.splitlines() if l.strip()]
-    if not linhas:
+    k = next((i for i, l in enumerate(linhas) if 'datahora' in l), None)  # antes do cabeçalho vem "OBS.: Rede com horario UTC!"
+    if k is None:
         return []
-    sep = ';' if linhas[0].count(';') > linhas[0].count(',') else ','
-    return list(csv.DictReader(linhas, delimiter=sep))
+    sep = ';' if linhas[k].count(';') > linhas[k].count(',') else ','
+    return [{c.replace('.', ''): v for c, v in r.items()} for r in csv.DictReader(linhas[k:], delimiter=sep)]  # cod.estacao → codestacao
 
 
 def cemaden(pontos, base):
