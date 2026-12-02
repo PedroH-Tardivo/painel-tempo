@@ -30,6 +30,8 @@ from comum import agora_utc, arquivo_do_dia, ler_csvs, num, parse_iso, salvar_js
 JANELA = 30          # dias usados
 MEIA_VIDA = 7.0      # dias
 LIMIAR = 0.2         # mm/h para "choveu"
+MIN_HORAS_CHUVA = 30  # pesos por centro só com ≥30 horas de chuva…
+MIN_DIAS_CHUVA = 3    # …espalhadas em ≥3 dias diferentes
 BANDAS = ['0-6', '6-12', '12-24']
 TZ = ZoneInfo('America/Sao_Paulo')
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
@@ -159,9 +161,16 @@ def pesos_familias(cs):
             if not m or m['bss'] is None:
                 continue
             chuva_ef = sum(decaimento(c) * c['o'] for c in sub)
+            # horas com chuva (ponto × hora, sem repetir emissões) e em quantos dias diferentes:
+            # um único temporal não basta para dizer que um centro é melhor que outro.
+            horas_chuva = {(c['ponto'], c['alvo']) for c in sub if c['o']}
+            dias_chuva = len({a.astimezone(TZ).date() for _, a in horas_chuva})
             bruto = min(1.5, max(0.5, 1 + m['bss']))
-            k = m['n_ef'] / (m['n_ef'] + 150) if chuva_ef >= 5 else 0.0   # encolhimento pelo nº de casos
-            detalhe.setdefault(fam, {})[b] = {'bss': m['bss'], 'n_ef': m['n_ef'], 'chuva_ef': round(chuva_ef, 1), 'bruto': round(bruto, 3), 'confianca': round(k, 3)}
+            basta = chuva_ef >= 5 and len(horas_chuva) >= MIN_HORAS_CHUVA and dias_chuva >= MIN_DIAS_CHUVA
+            k = m['n_ef'] / (m['n_ef'] + 150) if basta else 0.0   # encolhimento pelo nº de casos
+            detalhe.setdefault(fam, {})[b] = {'bss': m['bss'], 'n_ef': m['n_ef'], 'chuva_ef': round(chuva_ef, 1),
+                                              'horas_chuva': len(horas_chuva), 'dias_chuva': dias_chuva,
+                                              'bruto': round(bruto, 3), 'confianca': round(k, 3)}
             if k >= 0.25:  # abaixo disso o site continua usando a verificação de 2 h contra o radar
                 pesos.setdefault(fam, {})[b] = round(1 + k * (bruto - 1), 3)
     return pesos, detalhe
@@ -364,7 +373,7 @@ def main(base):
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
         'nowcast': nowcast(now_rows, radar_rows), 'erros': erros_recentes(cs, nomes_ponto),
         'pontos': [{'id': p['id'], 'nome': p['nome'], 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
-        'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Até lá os pesos ficam perto de ×1 e a calibração não é aplicada.'
+        'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }
     salvar_json(pathlib.Path(base) / 'placar.json', placar)
     historico_diario(base, cs, agora)
