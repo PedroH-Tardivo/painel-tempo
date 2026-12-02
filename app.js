@@ -149,6 +149,32 @@ function topoGrade(sat) {
     im.onerror = rej; im.src = PROD + 'satelite/temp.png?t=' + sat.t;
   });
 }
+/* Pluviômetros do CEMADEN: só chegam pelo robô (a senha não pode vir para o site). O robô grava a chuva de cada hora
+   fechada em obs/AAAA/MM/DD.csv (alvo = fim da hora, UTC; mm = mediana dos pluviômetros; detalhe = cada um, "(x)" = fora
+   da mediana por parecer travado em zero). Vale para o ponto do robô a até 15 km daqui. */
+const NOME_PLUV = { '24075240': 'Simepar' };
+async function loadPluv() {
+  S.pluv = null; const K = 'Pluviômetros CEMADEN (pelo robô)';
+  const pts = (await getJ(DADOS + 'pontos.json?t=' + Math.floor(Date.now() / 3600000), 20000, 1)).pontos || [];
+  const p = pts.map(x => ({ ...x, d: kmBetween(LOC.lat, LOC.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d)[0];
+  if (!p || p.d > 15) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão e estações do INMET até 150 km)'); return; }
+  const dia = ms => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '/'), v = Math.floor(Date.now() / 300000);
+  const txts = await Promise.all([Date.now() - 864e5, Date.now()].map(ms => fetch(DADOS + 'obs/' + dia(ms) + '.csv?t=' + v).then(r => r.ok ? r.text() : '').catch(() => '')));
+  const horas = [];
+  for (const l of txts.join('\n').split('\n')) {
+    const c = l.split(','); if (c[2] !== 'cemaden' || c[1] !== p.id) continue;
+    const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
+    const est = String(c[4] || '').split(' ').filter(Boolean).map(x => { const m = x.match(/^([^:]+):([\d.]+)(\(x\))?$/); return m ? { cod: m[1], mm: +m[2], fora: !!m[3] } : null; }).filter(Boolean);
+    horas.push({ t, mm, est });
+  }
+  horas.sort((a, b) => a.t - b.t);
+  const ult = horas.slice(-6);
+  S.pluv = ult.length ? { ponto: p, horas: ult } : null;
+  if (!S.pluv) { setStatus(K, false, `sem horas gravadas para ${p.nome} hoje`); return; }
+  const t = ult[ult.length - 1].t;
+  setStatus(K, Date.now() - t < 3 * 3600000, `${p.nome}: hora até ${fmtT(t)} (${ult[ult.length - 1].est.length} pluviômetro(s))`, t);
+}
+const nomePluv = c => NOME_PLUV[c] ? `${NOME_PLUV[c]} (${c})` : c;
 async function loadPlacar() {
   try { S.placar = await getJ(DADOS + 'placar.json?t=' + Math.floor(Date.now() / 300000), 20000, 1); }
   catch (e) { S.placar = null; setStatus('Placar do robô', true, 'ainda sem dados (o robô precisa de algumas horas)'); return; }
@@ -316,6 +342,11 @@ function renderResumo() {
     const [ic, lbl] = skyIcon(h.end, h.p, h.mm), t = median(detAt(h.end, 'temperature_2m') || []);
     return `<div class="rh" title="${fmtT(h.start)}–${fmtT(h.end)}: ${lbl}, chance de chuva ${pct(h.p)}"><span class="rt">${fmtHH(h.start)}</span><span class="ri">${ic}</span><span class="rtemp">${f0(t)}°</span><span class="rp ${h.p >= .5 ? 'wet' : h.p >= .25 ? 'maybe' : ''}">${pct(h.p)}</span>${h.mm >= .5 ? `<span class="rmm">${f1(h.mm)} mm</span>` : '<span class="rmm"></span>'}</div>`;
   }).join('');
+  // pluviômetros da cidade (CEMADEN, pelo robô): só a última hora fechada, se tiver até 3 h
+  const PV = S.pluv, uh = PV && PV.horas[PV.horas.length - 1];
+  $('rpluv').hidden = !(uh && Date.now() - uh.t <= 3 * 3600000);
+  if (!$('rpluv').hidden) { const s6 = PV.horas.filter(h => uh.t - h.t < 6 * 3600000).reduce((a, h) => a + h.mm, 0), n = uh.est.filter(e => !e.fora).length;
+    $('rpluv').innerHTML = `Pluviômetros de ${esc(PV.ponto.nome)}: <b>${f1(uh.mm)} mm</b> entre ${fmtHH(uh.t - 3600000)} e ${fmtHH(uh.t)}` + (n === 2 ? ' (média de 2 aparelhos)' : n > 2 ? ` (valor do meio entre ${n} aparelhos)` : '') + `; ${f1(s6)} mm nas últimas ${PV.horas.length} horas medidas. <a href="#pluvtit">Ver cada um</a> · <a class="comolink" href="#como-pluv">como?</a>`; }
   // confiança: quanto mais longe de 50%, mais os modelos concordam
   if (H.length) {
     const c = H.slice(0, 12).reduce((a, h) => a + Math.abs(h.p - .5) * 2, 0) / Math.min(12, H.length);
@@ -728,6 +759,14 @@ function renderOfficial() {
   if (!r) $('inmetprev').innerHTML = '<p class="mut">Indisponível para este local.</p>';
   else { const rows = []; for (const [d, v] of Object.entries(r).slice(0, 3)) { const parts = v.manha ? [['Manhã', v.manha], ['Tarde', v.tarde], ['Noite', v.noite]] : [['Dia', v]]; for (const [p, x] of parts) if (x) rows.push(`<tr><td>${esc(d.slice(0, 5))} ${p}</td><td class="wrap">${esc(x.resumo)}</td><td>${esc(x.temp_min)}–${esc(x.temp_max)} °C</td></tr>`); }
     $('inmetprev').innerHTML = `<div class="scroll"><table><tbody>${rows.join('')}</tbody></table></div>`; }
+  const PV = S.pluv;
+  $('pluvbox').hidden = !PV;
+  if (PV) {
+    const cods = [...new Set(PV.horas.flatMap(h => h.est.map(e => e.cod)))];
+    $('pluvtit').textContent = `Pluviômetros de ${PV.ponto.nome} (CEMADEN)`;
+    $('pluv').innerHTML = `<table><thead><tr><th>Hora</th><th>Valor usado</th>${cods.map(c => `<th>${esc(nomePluv(c))}</th>`).join('')}</tr></thead><tbody>` +
+      PV.horas.slice().reverse().map(h => `<tr class="${h.mm > 0 ? 'wet' : ''}"><td>${fmtHH(h.t - 3600000)}–${fmtHH(h.t)}</td><td><b>${f1(h.mm)} mm</b></td>${cods.map(c => { const e = h.est.find(x => x.cod === c); return `<td>${e ? f1(e.mm) + ' mm' + (e.fora ? ' <span class="mut" title="fora da mediana: parece travado em zero">(x)</span>' : '') : '—'}</td>`; }).join('')}</tr>`).join('') + '</tbody></table>';
+  }
   const L2 = S.stations;
   $('stations').innerHTML = !L2 || !L2.length ? '<p class="err">Estações indisponíveis.</p>' : '<table><thead><tr><th>Estação</th><th>Dist.</th><th>Hora</th><th>Temp</th><th>Orvalho</th><th>Vento/rajada</th><th>Chuva 1h</th><th>Pressão</th></tr></thead><tbody>' +
     L2.map(s => `<tr class="${s.rain > 0 ? 'wet' : ''}"><td>${esc(s.nome)}</td><td>${Math.round(s.d)} km ${s.dir}</td><td>${fmtT(s.t)}</td><td>${f1(s.temp)}°</td><td>${f1(s.dew)}°</td><td>${f0(s.wind)}/${f0(s.gust)} km/h</td><td>${s.rain == null ? '—' : f1(s.rain) + ' mm'}</td><td>${f1(s.p)}</td></tr>`).join('') + '</tbody></table>';
@@ -793,7 +832,7 @@ async function loadAll() {
       loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
       loadLevels('gfs').then(() => setStatus('Perfil vertical GFS', true, '21 níveis')).catch(e => setStatus('Perfil vertical GFS', false, e.message)),
-      loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadPlacar(), loadProdutos().catch(e => console.warn(e)),
+      loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadPlacar(), loadPluv().catch(e => { S.pluv = null; setStatus('Pluviômetros CEMADEN (pelo robô)', false, e.message); }), loadProdutos().catch(e => console.warn(e)),
       rvP.catch(e => setStatus('Radar (RainViewer)', false, e.message)), radarP, satP
     ];
     delete S.cacheLev.ecmwf;
