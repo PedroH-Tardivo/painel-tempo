@@ -138,7 +138,7 @@ def metricas(casos, peso=None):
     mae_c = [c for c in casos if c.get('mm') is not None]
     r3 = lambda x: None if x is None else round(x, 3)
     return {'n': len(casos), 'n_ef': round(sw, 1), 'chuva': sum(c['o'] for c in casos), 'brier': r3(brier), 'bss': r3(bss),
-            'freq_obs': r3(obar), 'freq_prev': r3(pbar),
+            'freq_obs': r3(obar), 'freq_prev': r3(pbar), 'acerto': r3((len(casos) - miss - fa) / len(casos)),
             'pod': r3(hit / (hit + miss)) if hit + miss else None, 'far': r3(fa / (hit + fa)) if hit + fa else None,
             'csi': r3(hit / (hit + miss + fa)) if hit + miss + fa else None,
             'mae_mm': r3(sum(abs(c['mm'] - c['obs']) for c in mae_c) / len(mae_c)) if mae_c else None}
