@@ -53,6 +53,32 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       ${N.desde ? `<li>Chovendo desde o quadro das ${fmtT(N.desde.desde)}${N.desde.mais ? ' (ou antes)' : ''}; ~${f1(N.desde.mm)} mm pelo radar.</li>` : ''}</ul>`) : comoAgora('Agora', '<p class="sm">Sem movimento medido no radar: nenhuma dessas frases aparece.</p>')}
     ${comoConf('media', `Direção, velocidade e "começou há" são medições do radar (boas). A força e o fim são previsão do radar: bons na 1ª hora quando a chuva só se desloca; fracos em pancadas que nascem e morrem no lugar. O robô confere no placar ${nowcastPl && (nowcastPl.fim_casos_faixa || nowcastPl.forca_casos) ? `— fim dentro da faixa: ${nowcastPl.fim_casos_faixa ? pct(nowcastPl.fim_na_faixa) + ` (${nowcastPl.fim_casos_faixa} casos)` : 'sem casos'}; força certa: ${nowcastPl.forca_casos ? pct(nowcastPl.forca_acerto) + ` (${nowcastPl.forca_casos} casos)` : 'sem casos'}.` : 'o fim (dentro da faixa?) e a força no momento mais forte; ainda sem casos.'}`)}`]);
 
+  /* 1c. Raios, nuvem de tempestade, tipo de chuva e por onde passou (narrativa.js) */
+  const A = S.narr, RG = Narrativa.REGRAS, O = A && A.aplica ? A.origem : null, ra = A && A.raios, TT = A && A.tipo;
+  const fr = A ? Narrativa.frases(A, { fmtT }) : [], tem = id => fr.some(f => f.id === id);
+  const sim = (ok, txt) => `${ok ? '<b>frase mostrada</b>' : 'frase escondida'}: ${txt}`;
+  itens.push(['tipo', 'Raios, "nuvem de tempestade", tipo de chuva (linha, área, pancadas) e "por onde ela passou"', `
+    <p>Estas frases só falam da chuva que está aqui ou que vem (a chegada prevista pelo radar). Todas partem da <b>origem</b>: o lugar onde está agora a chuva que vai passar aqui. Nos 36 cenários de movimento do radar, são os pontos de onde vem a chuva dos 30 min depois da chegada (ou da próxima 1 h, se já chove), só onde o radar marca 20 dBZ ou mais.</p>
+    <ol>
+      <li><b>"Esta chuva tem raios":</b> pelo menos 1 raio do sensor de raios do satélite GOES-19 (GLM) nos últimos ${RG.raiosMin} min a até ${RG.raiosKm} km de um ponto da origem. Se a lista de raios do robô tem mais de ${RG.raiosVelho} min, a frase não sai (nem para dizer que não tem). Raio só sai de nuvem de tempestade (cumulonimbus), por isso a frase diz as duas coisas.</li>
+      <li><b>"Nuvem de tempestade (cumulonimbus)" sem raios:</b> topo da nuvem a ${RG.topoFrio} °C ou mais frio (o mais frio num raio de ${RG.topoKm} km, porque o satélite vê o topo deslocado em relação à chuva) em cima de um ponto da origem com ${RG.topoDbz} dBZ ou mais (chuva forte). Imagem do satélite do robô (GOES-19 direto da NOAA) com até ${RG.topoVelho} min.</li>
+      <li><b>Tipo de chuva, pela forma no radar:</b> o maior bloco contínuo de 35 dBZ ou mais que encosta na origem (buracos de até ~2 pixels não o partem). O comprimento e a largura saem da "elipse" que melhor descreve o bloco (análise de componentes principais). Também se mede, num círculo de 50 km em volta do centro da origem, a fração com chuva (≥20 dBZ) e com chuva forte (≥40 dBZ).
+        <ul><li><b>Linha de temporais:</b> bloco com 100 km ou mais, pelo menos 3 vezes mais comprido que largo, com 45 dBZ ou mais em algum ponto.</li>
+        <li><b>Chuva contínua numa área grande:</b> chuva em 50% ou mais do círculo e chuva forte em menos de 5%.</li>
+        <li><b>Faixa organizada de chuva:</b> comprida como a linha, mas sem 45 dBZ (e sem ser área grande).</li>
+        <li><b>Pancadas espalhadas:</b> chuva em menos de 25% do círculo e o bloco de 35 dBZ tem menos de 1500 km².</li>
+        <li>Nada disso: a frase não aparece (por exemplo, área grande com núcleos fortes no meio).</li></ul></li>
+      <li><b>"Por onde essa chuva passou":</b> cada ponto da origem é levado para trás pelo movimento do radar, de 10 em 10 min, até 60 min (o rastro da última hora). Entram as estações do INMET a até ${RG.estKm} km desse rastro, com ${RG.estMm} mm ou mais na última hora fechada e dado de até ${RG.estVelho} min. A frase diz a chuva e a rajada que elas mediram (no máximo duas).</li>
+    </ol>
+    ${O ? comoAgora('Agora', `<ul class="sm">
+      <li>Origem: ${O.n} pontos de radar em ${O.nCen} cenários, centro a ${O.km} km para o ${O.dir}, máx. ${O.dbzMax} dBZ.</li>
+      <li>Raios: ${!ra ? 'sem a lista do robô' : ra.velho ? `lista com ${ra.idade} min (velha)` : sim(ra.ok, `${ra.n} raio(s) na origem entre ${fmtT(ra.de)} e ${fmtT(ra.ate)}`)}.</li>
+      <li>Topo da nuvem: ${A.cb && A.cb.topoMin != null ? `${f0(A.cb.topoMin)} °C sobre a chuva forte da origem` : A.cb && A.cb.topoIdade != null && A.cb.topoIdade <= RG.topoVelho ? `sem ponto de ${RG.topoDbz} dBZ na origem` : 'sem imagem recente do robô'}${A.cb ? ` → ${A.cb.porRaios ? 'cumulonimbus pelos raios' : sim(tem('cb'), A.cb.topoOk ? 'topo frio e chuva forte' : 'não fecha a regra')}` : ''}.</li>
+      <li>Tipo: ${TT ? sim(TT.ok, esc(Narrativa.detalheTipo(TT))) : 'sem bloco medido'}</li>
+      <li>Estações: ${!A.passou ? 'sem dado do INMET' : A.passou.lista.length ? sim(A.passou.ok, A.passou.lista.map(x => `${esc(x.nome)} ${x.rain == null ? '(sem dado de chuva)' : f1(x.rain) + ' mm'}`).join(', ')) : `nenhuma a até ${RG.estKm} km do rastro`}.</li></ul>`)
+      : comoAgora('Agora', '<p class="sm">Não chove aqui e não há chegada prevista: estas frases não se aplicam.</p>')}
+    ${comoConf('media', `Raios são medição (boa), mas o GLM perde ~10–30% dos raios e a lista chega com o atraso do robô. A forma do eco é uma <b>descrição</b> do radar, não uma previsão: conferida a olho contra o radar real em 02/12/2026 (MS, SP, MG e RJ), e os limiares podem mudar. A estação mostra o que já aconteceu em outro lugar; a chuva pode mudar até chegar aqui. ${nowcastPl && nowcastPl.raios_casos_aviso ? `No placar, quando o site disse "tem raios", houve raio a até 15 km em ${pct(nowcastPl.raios_aviso_certo)} das vezes (${nowcastPl.raios_casos_aviso} casos); trovoada sem aviso: ${nowcastPl.raios_trovoada_sem_aviso} de ${nowcastPl.raios_casos_sem_aviso}.` : 'O placar confere "tem raios" (houve raio a até 15 km na hora seguinte?); ainda sem casos.'}`)}`]);
+
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;

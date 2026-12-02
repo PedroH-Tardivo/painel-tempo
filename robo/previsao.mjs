@@ -7,6 +7,7 @@
 //   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm)
 //   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
 //   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min, fim e força pelos cenários)
+//                             e as frases do Resumo que o placar confere (narrativa.js): "tem raios" e o tipo de chuva
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -53,8 +54,8 @@ globalThis.document = {
   }
 };
 const require = createRequire(import.meta.url);
-require('../nowcast.js'); require('../combina.js');
-const { Nowcast, Combina } = globalThis;
+require('../nowcast.js'); require('../combina.js'); require('../narrativa.js');
+const { Nowcast, Combina, Narrativa } = globalThis;
 
 /* ---------- utilidades ---------- */
 const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
@@ -88,15 +89,28 @@ const lats = pontos.map(p => p.lat), lons = pontos.map(p => p.lon);
 const { DET, ENSF } = Combina;
 
 console.log(`pontos: ${pontos.map(p => p.id).join(', ')}`);
-const [detP, ensP, rvP, ...extrasP] = await Promise.allSettled([
+const PROD = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/produtos/';
+const [detP, ensP, rvP, raiosP, satP, ...extrasP] = await Promise.allSettled([
   json(Combina.detUrl(lats, lons, DET.filter(Combina.doOpenMeteo))),
   json(Combina.ensUrl(lats, lons)),
   json('https://api.rainviewer.com/public/weather-maps.json'),
+  json(PROD + 'raios.json?t=' + agora, 2),
+  json(PROD + 'satelite.json?t=' + agora, 2),
   ...DET.filter(Combina.extraOM).map(d => json(Combina.detUrl(lats, lons, [d]), 2))
 ]);
 if (detP.status !== 'fulfilled' && ensP.status !== 'fulfilled') { console.error('Open-Meteo indisponível:', detP.reason, ensP.reason); process.exit(1); }
 const detJ = detP.status === 'fulfilled' ? lista(detP.value) : null, ensJ = ensP.status === 'fulfilled' ? lista(ensP.value) : null;
 const rv = rvP.status === 'fulfilled' ? rvP.value : null;
+// raios do GLM e topo da nuvem (produtos do robô de satélite), para as frases "tem raios" e "nuvem de tempestade"
+const raios = raiosP.status === 'fulfilled' && raiosP.value.gerado ? { gerado: Date.parse(raiosP.value.gerado), lista: (raiosP.value.raios || []).map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000 })) } : null;
+let topo = null;
+if (satP.status === 'fulfilled' && satP.value.tempo) {
+  try {
+    const im = await loadImage(await baixar(PROD + 'satelite/temp.png?t=' + agora, 2)), cv = createCanvas(im.width, im.height), cx = cv.getContext('2d');
+    cx.drawImage(im, 0, 0); topo = Narrativa.topoGrade(cx.getImageData(0, 0, im.width, im.height).data, im.width, im.height, satP.value.caixa, Date.parse(satP.value.tempo));
+  } catch (e) { console.warn('temp.png:', e.message); }
+}
+console.log(`raios: ${raios ? `${raios.lista.length} (gerado há ${Math.round((agora - raios.gerado) / 60000)} min)` : 'sem dado'} · topo: ${topo ? `imagem de ${Math.round((agora - topo.tempo) / 60000)} min atrás` : 'sem dado'}`);
 DET.filter(Combina.extraOM).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && detJ) lista(e.value).forEach((x, i) => Combina.mergeExtra(detJ[i], x, d[0])); else console.warn('extra sem dado:', d[0]); });
 
 /* ---------- por ponto ---------- */
@@ -127,8 +141,9 @@ for (const [i, pt] of pontos.entries()) {
     // fim pelos cenários (o que o Resumo mostra): p90 vazio com fim_med preenchido = "depois de 3 h"; força = classe
     // (1 fraca … 4 muito forte) do pico previsto (já chovendo: próxima 1 h; chegando: 30 min depois da chegada)
     const fe = N.fimEns, fin = v => v == null || !Number.isFinite(v) ? '' : v, pc = N.cen && N.cen.pico;
+    const reg = Narrativa.registro(Narrativa.avalia({ N, raios, topo, agora })); // frases conferidas no placar
     linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
-      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : ''].join(','));
+      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo].join(','));
   }
 
   if (jaEmitido || !E) continue;
@@ -149,6 +164,6 @@ acrescentar(arqPrev, CAB, linhasPrev);
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min', linhasNow);
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo', linhasNow);
 
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);

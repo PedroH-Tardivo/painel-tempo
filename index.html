@@ -47,7 +47,7 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .rmain{flex:1;min-width:220px}
 .rbig{font:700 clamp(34px,5.6vw,60px)/1.02 "Barlow Condensed",sans-serif}
 .rsub{font-size:clamp(17px,2vw,21px);margin:6px 0 0}
-.rnarr{margin:12px 0 0;padding-left:22px;font-size:clamp(16px,1.8vw,19px)}.rnarr li{margin:3px 0}.rnarr li::marker{color:var(--rain)}
+.rnarr{margin:12px 0 0;padding-left:22px;font-size:clamp(16px,1.8vw,19px)}.rnarr li{margin:3px 0}.rnarr li::marker{color:var(--rain)}.rnarr .grau{font-size:12px;color:var(--mut,#8aa2b2);white-space:nowrap}.vnarr{margin:6px 0 0;padding-left:18px}.vnarr li{margin:2px 0}
 .rgraf{margin:12px 0 4px;background:rgba(10,18,24,.55);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.rgraf .rh3{margin:0 0 6px}.rgraf svg{display:block;width:100%;height:auto}
 .rtemp{display:flex;flex-direction:column;align-items:flex-end}.rtemp b{font:700 clamp(44px,6vw,64px)/1 "Barlow Condensed",sans-serif}.rtemp span{color:var(--mut);font-size:14px}
 .radv{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
@@ -157,7 +157,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <h3 class="rh3">Próximas 12 horas</h3>
     <div class="rhours" id="rhours"></div>
     <p class="mut sm" id="rconf" style="margin:10px 0 0"></p>
-    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
+    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
   </div>
 </section>
 
@@ -168,6 +168,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <p class="bigsub" id="vsub"></p>
     <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
     <p class="lead" id="vtxt"></p>
+    <ul class="sm vnarr" id="vnarr" hidden></ul>
     <div class="chips" id="chips"></div>
   </div>
   <div class="gauges" id="gauges"></div>
@@ -281,6 +282,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 <script src="thermo.js"></script>
 <script src="nowcast.js"></script>
 <script src="combina.js"></script>
+<script src="narrativa.js"></script>
 <script src="app.js"></script>
 <script src="como.js"></script>
 </body>

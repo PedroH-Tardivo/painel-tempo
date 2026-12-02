@@ -45,7 +45,7 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .rmain{flex:1;min-width:220px}
 .rbig{font:700 clamp(34px,5.6vw,60px)/1.02 "Barlow Condensed",sans-serif}
 .rsub{font-size:clamp(17px,2vw,21px);margin:6px 0 0}
-.rnarr{margin:12px 0 0;padding-left:22px;font-size:clamp(16px,1.8vw,19px)}.rnarr li{margin:3px 0}.rnarr li::marker{color:var(--rain)}
+.rnarr{margin:12px 0 0;padding-left:22px;font-size:clamp(16px,1.8vw,19px)}.rnarr li{margin:3px 0}.rnarr li::marker{color:var(--rain)}.rnarr .grau{font-size:12px;color:var(--mut,#8aa2b2);white-space:nowrap}.vnarr{margin:6px 0 0;padding-left:18px}.vnarr li{margin:2px 0}
 .rgraf{margin:12px 0 4px;background:rgba(10,18,24,.55);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.rgraf .rh3{margin:0 0 6px}.rgraf svg{display:block;width:100%;height:auto}
 .rtemp{display:flex;flex-direction:column;align-items:flex-end}.rtemp b{font:700 clamp(44px,6vw,64px)/1 "Barlow Condensed",sans-serif}.rtemp span{color:var(--mut);font-size:14px}
 .radv{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
@@ -155,7 +155,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <h3 class="rh3">Próximas 12 horas</h3>
     <div class="rhours" id="rhours"></div>
     <p class="mut sm" id="rconf" style="margin:10px 0 0"></p>
-    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
+    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
   </div>
 </section>
 
@@ -166,6 +166,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <p class="bigsub" id="vsub"></p>
     <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
     <p class="lead" id="vtxt"></p>
+    <ul class="sm vnarr" id="vnarr" hidden></ul>
     <div class="chips" id="chips"></div>
   </div>
   <div class="gauges" id="gauges"></div>
@@ -635,14 +636,15 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   }
   /* Cenários no ponto: cada campo de movimento (pares de quadros diferentes) × velocidade ×0,85/1/1,15 × direção
      −15°/0/+15° (36 cenários com 4 campos). Para cada um, de 5 em 5 min até 3 h: dBZ a ~2 km (régua de "chovendo") e
-     mm/h médio a ~4 km. Chegada, fim, força e o gráfico do Resumo saem daqui. */
+     mm/h médio a ~4 km, e a posição (p, em px do quadro atual) de onde vem a chuva daquele passo. Chegada, fim, força,
+     o gráfico do Resumo e a origem da chuva saem daqui. */
   const PASSOS = 36; // 5, 10, …, 180 min (índice 0 = agora)
   function cenarios(F0, mvs, X, Y) {
     const out = [], d0 = dmax(F0, X, Y, 1), r0 = meanRate(F0, X, Y, 2);
     for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
-      const d = [d0], r = [r0];
-      for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); }
-      out.push({ d, r });
+      const d = [d0], r = [r0], p = [[X, Y]];
+      for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); p.push([sx, sy]); }
+      out.push({ d, r, p });
     }
     return out;
   }
@@ -712,6 +714,63 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { desde: obs[ini].time, mais: ini === 0, mm };
   }
 
+  /* Origem: onde está AGORA a chuva que vai passar aqui. Em cada cenário que chega, os passos de [chegada, chegada+30 min]
+     (já chovendo: [agora, +60 min]); em cada passo, os pixels ≥20 dBZ a 1 px da posição (os mesmos que fazem a régua de
+     "chovendo" disparar). Sem repetir pixel. Rastro: cada ponto da origem levado 10…60 min para trás pelo campo médio
+     (por onde essa chuva passou na última hora), para achar as estações que a mediram. */
+  function origemChuva(F0, sc, raining, mv, g) {
+    const px = new Map(); let nCen = 0;
+    for (const c of sc) {
+      let k0 = 0, k1 = 12;
+      if (!raining) { const k = c.d.findIndex((v, i) => i > 0 && v >= 20); if (k < 0) continue; k0 = k; k1 = Math.min(PASSOS, k + 6); }
+      nCen++;
+      for (let k = k0; k <= k1; k++) {
+        const xi = Math.round(c.p[k][0]), yi = Math.round(c.p[k][1]);
+        for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = xi + i, y = yi + j, v = at(F0, x, y); if (v >= 20) px.set(y * W + x, v); }
+      }
+    }
+    if (!px.size) return null;
+    const pts = []; let sx = 0, sy = 0, mx = 0;
+    for (const [k, v] of px) { const x = k % W, y = (k / W) | 0, [lat, lon] = g.toLL(x, y); pts.push({ x, y, lat, lon, dbz: v }); sx += x; sy += y; if (v > mx) mx = v; }
+    const cx = sx / pts.length, cy = sy / pts.length, rx = cx - g.cx, ry = cy - g.cy, [lat, lon] = g.toLL(cx, cy);
+    const passo = Math.max(1, Math.ceil(pts.length / 80)), rastro = [];
+    for (let k = 0; k < pts.length; k += passo) for (let t = 10; t <= 60; t += 10) { const [bx, by] = backtrack(mv, pts[k].x, pts[k].y, t); const [la, lo] = g.toLL(bx, by); rastro.push({ lat: la, lon: lo, t }); }
+    return { pts, n: pts.length, nCen, cx, cy, lat, lon, km: Math.round(Math.hypot(rx, ry) * g.kmpx), dir: compass(rx, -ry), dbzMax: mx, rastro };
+  }
+  /* Forma do eco: blocos ≥35 dBZ que tocam a origem (a ≤2 px de um pixel dela), ligando pixels a até 3 px um do outro
+     (buracos de ~2 px no meio de uma linha não a partem). Do maior bloco: comprimento e largura pela PCA dos pixels em km
+     (lado de um retângulo uniforme com a mesma variância: √(12λ)), área e dBZ máximo; e a cobertura ≥20 e ≥40 dBZ num
+     raio de 50 km do centro da origem. Classes (nessa ordem; senão, nenhuma):
+       linha     comprimento ≥100 km, ≥3× a largura e ≥45 dBZ ("linha de temporais")
+       area      ≥20 dBZ em ≥50% do círculo e ≥40 dBZ em <5% ("chuva contínua numa área grande")
+       faixa     comprido como a linha, sem 45 dBZ ("faixa organizada de chuva")
+       pancadas  ≥20 dBZ em <25% do círculo, bloco ≥35 dBZ existe e tem <1500 km² */
+  const VIZ3 = []; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if ((i || j) && i * i + j * j <= 9) VIZ3.push([i, j]);
+  function formaEco(F0, org, g) {
+    if (!org) return null;
+    const lab = new Int32Array(W * W), comps = []; const k2 = g.kmpx * g.kmpx;
+    for (const o of org.pts) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      if (i * i + j * j > 4) continue; const x = o.x + i, y = o.y + j; if (at(F0, x, y) < 35) continue; const k0 = y * W + x; if (lab[k0]) continue;
+      const id = comps.length + 1, st = [k0]; lab[k0] = id; let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, mx = 0;
+      while (st.length) {
+        const q = st.pop(), qx = q % W, qy = (q / W) | 0, v = F0[q]; n++; sx += qx; sy += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy; if (v > mx) mx = v;
+        for (const [a, b] of VIZ3) { const X = qx + a, Y = qy + b; if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!lab[kk] && F0[kk] >= 35) { lab[kk] = id; st.push(kk); } }
+      }
+      const mxx = sxx / n - (sx / n) ** 2, myy = syy / n - (sy / n) ** 2, mxy = sxy / n - (sx / n) * (sy / n), tr = mxx + myy, dt = Math.sqrt(Math.max(0, (mxx - myy) ** 2 / 4 + mxy * mxy));
+      const l1 = tr / 2 + dt + 1 / 12, l2 = Math.max(0, tr / 2 - dt) + 1 / 12; // + variância do próprio pixel
+      comps.push({ n, areaKm2: Math.round(n * k2), comp: Math.sqrt(12 * l1) * g.kmpx, larg: Math.sqrt(12 * l2) * g.kmpx, dbzMax: mx });
+    }
+    const r50 = 50 / g.kmpx, cov20 = frac(F0, org.cx, org.cy, r50, 20), cov40 = frac(F0, org.cx, org.cy, r50, 40);
+    const b = comps.sort((a, c) => c.n - a.n)[0] || null;
+    let classe = null;
+    const alongado = b && b.comp >= 100 && b.comp >= 3 * b.larg;
+    if (alongado && b.dbzMax >= 45) classe = 'linha';
+    else if (cov20 >= 0.5 && cov40 < 0.05) classe = 'area'; // faixa de 35–44 dBZ no meio de chuva espalhada é "área"
+    else if (alongado) classe = 'faixa';
+    else if (b && cov20 < 0.25 && b.areaKm2 < 1500) classe = 'pancadas';
+    return { classe, cov20, cov40, nComp: comps.length, bloco: b && { comp: Math.round(b.comp), larg: Math.round(b.larg), areaKm2: b.areaKm2, dbzMax: b.dbzMax } };
+  }
+
   function cells(F0, Fold, dtOld, mv, g) {
     const R = 115, cx = Math.round(g.cx), cy = Math.round(g.cy), seen = new Uint8Array(W * W), out = [];
     for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
@@ -779,9 +838,10 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, dbz2: F[k] ? dmax(F[k], X, Y, 1) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null;
+    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null, origem = null, forma = null;
     if (mv) {
       const sc = cenarios(F0, mvs, X, Y);
+      origem = origemChuva(F0, sc, raining, mv, g); forma = formaEco(F0, origem, g);
       cen = resumoCenarios(sc, raining); dir = concordaDirecao(mvs, X, Y, g.kmpx);
       // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
       if (!raining) { etaEns = chegadaConjunto(sc); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
@@ -804,7 +864,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
-      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, origem, forma, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
     };
   }
@@ -1007,6 +1067,208 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 
 </script>
 <script>
+/* narrativa.js — as frases do Resumo (o topo do site), iguais no site e no robô (como o combina.js).
+   Cada frase é uma regra com limiar: se a regra não fecha ou falta dado, a frase não aparece. O método de cada uma
+   está no item "Frases do Resumo" e "Raios, nuvem de tempestade e tipo de chuva" do como.js; o robô grava o que
+   foi dito (robo/previsao.mjs) e o placar confere (robo/verifica.py).
+
+   Entradas (todas opcionais menos N):
+     N        resultado de Nowcast.radar (origem, forma, cenários…)
+     raios    { lista: [{ la, lo, t (ms) }], gerado (ms) }        raios do GLM (raios.json do robô)
+     topo     Narrativa.topoGrade(…)                               temperatura do topo da nuvem (temp.png do robô)
+     estacoes [{ nome, la, lo, t (fim da hora, ms), rain (mm), gust (km/h) }]   INMET, última hora fechada
+     agora    ms (padrão Date.now())
+   Uso: const A = Narrativa.avalia({ N, raios, topo, estacoes }); const F = Narrativa.frases(A, { fmtT });
+   F = [{ id, texto, grau, detalhe, t }] em ordem de tempo (t em min: passado < 0 < futuro). */
+(function (G) {
+  'use strict';
+  const RAD = Math.PI / 180;
+  const km = (a, b, c, d) => 6371 * Math.hypot((d - b) * RAD * Math.cos((a + c) / 2 * RAD), (c - a) * RAD);
+  const f1 = v => v == null || !Number.isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR');
+  const f0 = v => v == null || !Number.isFinite(v) ? '—' : Math.round(v).toLocaleString('pt-BR');
+  const pc = v => Math.round(v * 100) + '%';
+  const COMP = ['N', 'NE', 'L', 'SE', 'S', 'SO', 'O', 'NO'];
+  const opp = d => COMP[(COMP.indexOf(d) + 4) % 8];
+  const NOME_DIR = { N: 'norte', NE: 'nordeste', L: 'leste', SE: 'sudeste', S: 'sul', SO: 'sudoeste', O: 'oeste', NO: 'noroeste' };
+  const kmh5 = v => Math.max(5, Math.round(v / 5) * 5);
+  const fmtPadrao = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  // minutos arredondados (5 min até 1 h, 10 min depois): o minuto exato seria precisão falsa
+  const emQuanto = mins => mins <= 5 ? null : mins < 58 ? `${Math.round(mins / 5) * 5} min` : (m => m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : m === 60 ? '1 hora' : `${m / 60} horas`)(Math.round(mins / 10) * 10);
+  const NC = () => G.Nowcast;
+  const forcaNome = d => NC().FORCAS[NC().forca(d)] + (d >= 55 ? ' (pode ter granizo)' : '');
+
+  // Limiares (o como.js mostra estes mesmos números)
+  const R = {
+    raiosMin: 15,        // raios dos últimos 15 min…
+    raiosKm: 12,         // …a até 12 km de um pixel da origem
+    raiosVelho: 20,      // raios.json com mais de 20 min: sem dado (nem diz que tem, nem que não tem)
+    topoFrio: -50,       // nuvem de tempestade sem raios: topo ≤ −50 °C…
+    topoKm: 15,          // …no mínimo num raio de 15 km (paralaxe do GOES)…
+    topoDbz: 45,         // …de um pixel da origem com eco ≥45 dBZ
+    topoVelho: 60,       // imagem do satélite com até 60 min
+    estKm: 10,           // estação a até 10 km do rastro de 60 min da chuva…
+    estMm: 1,            // …com ≥1 mm na última hora fechada…
+    estVelho: 90         // …e dado com até 90 min
+  };
+  const TIPOS = {
+    linha: 'uma linha de temporais', faixa: 'uma faixa organizada de chuva',
+    area: 'chuva contínua numa área grande', pancadas: 'pancadas de chuva espalhadas'
+  };
+
+  /* Temperatura do topo da nuvem lida do temp.png do robô (°C = valor/1,5 − 110; 0 = sem dado), Web Mercator na caixa
+     [lat0, lon0, lat1, lon1]. dados = RGBA (o canal vermelho basta). min(lat, lon, km) = o mais frio num raio. */
+  function topoGrade(dados, w, h, caixa, tempo) {
+    const [la0, lo0, la1, lo1] = caixa, merc = la => Math.log(Math.tan(Math.PI / 4 + la * RAD / 2)), m0 = merc(la0), m1 = merc(la1);
+    const v = (x, y) => { if (x < 0 || y < 0 || x >= w || y >= h) return NaN; const c = dados[(y * w + x) * 4]; return c ? c / 1.5 - 110 : NaN; };
+    const xy = (lat, lon) => [Math.floor((lon - lo0) / (lo1 - lo0) * w), Math.floor((m1 - merc(lat)) / (m1 - m0) * h)];
+    const kmpx = lat => 111.32 * Math.cos(lat * RAD) * (lo1 - lo0) / w;
+    return {
+      tempo, kmpx,
+      em: (lat, lon) => { const [x, y] = xy(lat, lon); return v(x, y); },
+      min: (lat, lon, r) => {
+        const [x, y] = xy(lat, lon), rp = r / kmpx(lat), Rp = Math.ceil(rp); let m = Infinity;
+        for (let j = -Rp; j <= Rp; j++) for (let i = -Rp; i <= Rp; i++) if (i * i + j * j <= rp * rp) { const t = v(x + i, y + j); if (t < m) m = t; }
+        return Number.isFinite(m) ? m : NaN;
+      }
+    };
+  }
+
+  /* Avalia as regras; não escreve texto (o robô usa só isto). */
+  function avalia({ N, raios, topo, estacoes, agora = Date.now() }) {
+    const A = { N, agora, aplica: false, origem: null, raios: null, cb: null, tipo: null, passou: null };
+    if (!N || !N.mv) return A;
+    A.aplica = N.raining || N.eta != null; // só se fala da chuva que está aqui ou que vem (≥50% dos cenários)
+    const O = N.origem; A.origem = O;
+    if (!A.aplica || !O) return A;
+    // caixa da origem com folga, para filtrar raios e estações rápido
+    let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+    for (const p of O.pts) { if (p.lat < la0) la0 = p.lat; if (p.lat > la1) la1 = p.lat; if (p.lon < lo0) lo0 = p.lon; if (p.lon > lo1) lo1 = p.lon; }
+    const perto = (lat, lon, pts) => { let m = Infinity; for (const p of pts) { const d = km(lat, lon, p.lat, p.lon); if (d < m) m = d; } return m; };
+
+    // 1) raios do GLM nos últimos 15 min a ≤12 km da origem
+    if (raios && Number.isFinite(raios.gerado)) {
+      const idade = (agora - raios.gerado) / 60000, ref = raios.gerado, de = ref - R.raiosMin * 60000, g = R.raiosKm / 111;
+      if (idade <= R.raiosVelho) {
+        let n = 0, dmin = Infinity;
+        for (const r of raios.lista || []) {
+          if (r.t < de || r.t > ref + 60000 || r.la < la0 - g || r.la > la1 + g || r.lo < lo0 - g * 1.2 || r.lo > lo1 + g * 1.2) continue;
+          const d = perto(r.la, r.lo, O.pts); if (d <= R.raiosKm) n++; if (d < dmin) dmin = d;
+        }
+        A.raios = { ok: n >= 1, n, dmin: Number.isFinite(dmin) ? dmin : null, de, ate: ref, idade: Math.round(idade) };
+      } else A.raios = { ok: false, velho: true, idade: Math.round(idade) };
+    }
+
+    // 2) nuvem de tempestade: raios, ou topo ≤ −50 °C (mínimo a 15 km) sobre eco ≥45 dBZ da origem
+    let topoCb = null, nFortes = 0;
+    if (topo && Number.isFinite(topo.tempo) && (agora - topo.tempo) / 60000 <= R.topoVelho) {
+      for (const p of O.pts) if (p.dbz >= R.topoDbz) { nFortes++; const t = topo.min(p.lat, p.lon, R.topoKm); if (Number.isFinite(t) && (topoCb == null || t < topoCb)) topoCb = t; }
+    }
+    const topoOk = topoCb != null && topoCb <= R.topoFrio;
+    A.cb = { ok: !!(A.raios && A.raios.ok) || topoOk, porRaios: !!(A.raios && A.raios.ok), topoOk, topoMin: topoCb, nFortes,
+      topoIdade: topo && Number.isFinite(topo.tempo) ? Math.round((agora - topo.tempo) / 60000) : null };
+
+    // 3) tipo pela forma do eco (nowcast.js, formaEco)
+    if (N.forma) A.tipo = { ...N.forma, ok: !!N.forma.classe };
+
+    // 4) estações do INMET por onde a chuva passou: a ≤10 km do rastro (origem agora e 10…60 min antes)
+    if (estacoes && estacoes.length) {
+      const rastro = O.pts.map(p => ({ lat: p.lat, lon: p.lon })).concat(O.rastro || []);
+      const lista = [];
+      for (const s of estacoes) {
+        if (!Number.isFinite(s.la) || !Number.isFinite(s.t) || (agora - s.t) / 60000 > R.estVelho) continue;
+        const d = perto(s.la, s.lo, rastro);
+        if (d <= R.estKm) lista.push({ ...s, dRastro: d, ok: s.rain >= R.estMm });
+      }
+      lista.sort((a, b) => (b.rain ?? -1) - (a.rain ?? -1));
+      A.passou = { ok: lista.some(s => s.ok), lista };
+    }
+    return A;
+  }
+
+  /* Fim da chuva pelos 36 cenários: só dá horário se ≥50% dos cenários acabam em 3 h. */
+  function fraseFim(N, fmtT = fmtPadrao, agora = Date.now()) {
+    const F = N && N.fimEns; if (!F) return null;
+    const t = m => fmtT(N.time + m * 60000);
+    if (F.pAcaba < .5) return `Deve continuar por mais de 3 horas (até depois das ${t(180)}).`;
+    if (N.time + F.med * 60000 <= agora) return 'Deve parar ou enfraquecer a qualquer momento.';
+    const fx = F.p90 - F.p10 >= 10 ? (Number.isFinite(F.p90) ? `entre ${t(F.p10)} e ${t(F.p90)}` : `entre ${t(F.p10)} e depois das ${t(180)}`) : null;
+    return `Deve parar por volta das ${t(F.med)}` + (fx ? ` (${fx})` : '') + '.';
+  }
+
+  /* Texto das frases, em ordem de tempo. */
+  function frases(A, { fmtT = fmtPadrao } = {}) {
+    const out = [], N = A.N, agora = A.agora; if (!N || !N.mv) return out;
+    const add = (id, t, grau, texto, detalhe) => out.push({ id, t, grau, texto, detalhe });
+    const cen = N.cen, pico = cen && cen.pico, d0 = N.series[0].dbz, O = A.origem;
+    const onde = O ? `a ~${f0(O.km)} km para o ${NOME_DIR[O.dir]} daqui` : '';
+
+    // chovendo agora: força e há quanto tempo
+    if (N.raining) {
+      const D = N.desde;
+      if (D) {
+        const m = Math.round((agora - D.desde) / 60000), q = emQuanto(m);
+        add('desde', -Math.max(1, m), 'radar', `Chuva ${forcaNome(d0)} agora. ` + (D.mais ? `Chove há mais de ${emQuanto(Math.round((agora - N.frames[0]) / 60000)) || '2 horas'}` : q ? `Começou há cerca de ${q} (às ${fmtT(D.desde)})` : 'Começou há poucos minutos') + (D.mm >= .2 ? `; ~${f1(D.mm)} mm até agora (estimativa do radar).` : '.'),
+          `${d0} dBZ a ~2 km; chove (≥20 dBZ) desde o quadro das ${fmtT(D.desde)}${D.mais ? ' ou antes' : ''}; ~${f1(D.mm)} mm pelo radar.`);
+      } else add('desde', -1, 'radar', `Chuva ${forcaNome(d0)} agora.`, `${d0} dBZ a ~2 km.`);
+    }
+    // por onde passou (estações do INMET)
+    if (A.passou && A.passou.ok) {
+      const L = A.passou.lista.filter(s => s.ok).slice(0, 2), h = L[0].t;
+      const um = s => `${s.nome} mediu ${f1(s.rain)} mm` + (Number.isFinite(s.gust) ? `, com rajada de ${f0(s.gust)} km/h` : '');
+      add('passou', -60, 'medido', `Por onde essa chuva passou, entre ${fmtT(h - 3600000)} e ${fmtT(h)}: ${L.map(um).join('; ')} (estação${L.length > 1 ? 'ões' : ''} do INMET).`,
+        A.passou.lista.map(s => `${s.nome}: ${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'}, rajada ${f0(s.gust)} km/h, a ${f1(s.dRastro)} km do rastro, hora até ${fmtT(s.t)}${s.ok ? '' : ' (menos de 1 mm: não entra)'}`).join('; ') + '.');
+    }
+    // tipo pela forma do eco
+    if (A.tipo && A.tipo.ok) {
+      const T = A.tipo, b = T.bloco, cl = T.classe;
+      const texto = cl === 'pancadas' ? `São pancadas de chuva espalhadas (núcleos pequenos), que podem crescer ou sumir ${N.raining ? 'de repente' : 'no caminho'}.`
+        : cl === 'area' ? `É chuva contínua numa área grande${N.raining ? '' : ' (vem uma área inteira de chuva, não uma pancada só)'}.`
+        : `No radar, ela é ${TIPOS[cl]}, com ~${f0(Math.round(b.comp / 10) * 10)} km de comprimento.`;
+      add('tipo', 0, 'radar', texto, detalheTipo(T));
+    }
+    // raios e nuvem de tempestade
+    if (A.raios && A.raios.ok) {
+      const r = A.raios;
+      add('raios', 0.1, 'medido', `${N.raining ? 'Esta chuva' : 'A chuva que vem'} tem raios (nuvem de tempestade): ${r.n === 1 ? '1 raio' : f0(r.n) + ' raios'} nos últimos 15 minutos${N.raining ? '' : ', ' + onde}.`,
+        `${r.n} raio(s) do GLM a ≤${R.raiosKm} km dos ${O.n} pixels da origem entre ${fmtT(r.de)} e ${fmtT(r.ate)}.`);
+    } else if (A.cb && A.cb.ok) {
+      add('cb', 0.1, 'radar', `${N.raining ? 'É chuva' : 'Vem chuva'} de nuvem de tempestade (cumulonimbus): topo da nuvem muito frio (${f0(A.cb.topoMin)} °C) e chuva forte no radar${A.raios && !A.raios.velho ? ', mas sem raios nos últimos 15 minutos' : ''}.`,
+        `Topo mín. ${f1(A.cb.topoMin)} °C a ≤${R.topoKm} km de pixels ≥${R.topoDbz} dBZ da origem (${A.cb.nFortes} pixels); satélite de ${A.cb.topoIdade} min atrás.`);
+    }
+    // direção e velocidade
+    if (A.aplica && N.dir && N.dir.ok) add('dir', 0.2, 'radar', `A chuva vem do ${NOME_DIR[opp(N.dirTo)]}, andando a ~${kmh5(N.spd)} km/h.`, `Movimento para ${N.dirTo} a ${N.spd} km/h; os ${N.nMov} campos diferem em até ${N.dir.desvio}°.`);
+    // força prevista
+    if (N.raining) {
+      const k0 = NC().forca(d0);
+      if (pico && pico.t >= 10 && NC().forca(pico.dbz) > k0) add('piora', pico.t, 'previsao', `Deve piorar (chuva ${forcaNome(pico.dbz)}) por volta das ${fmtT(N.time + pico.t * 60000)}.`, `Pico da próxima 1 h: ${pico.dbz} dBZ (mediana de ${pico.n} cenários), ${pico.t} min depois do quadro.`);
+      else if (cen) { const k30 = NC().forca(cen.serie[6].dbz); if (k30 > 0 && k30 < k0) add('enfraquece', 30, 'previsao', 'Deve ir enfraquecendo na próxima meia hora.', `Mediana dos cenários em 30 min: ${cen.serie[6].dbz} dBZ (agora ${d0}).`); }
+    } else if (N.eta != null && pico) {
+      // o gráfico mostra a mediana passo a passo (suaviza o pico); a frase junta as duas leituras para não se contradizerem
+      const kMed = NC().forca(Math.max(...cen.serie.filter(s => s.t >= N.eta && s.t <= N.eta + 30).map(s => s.dbz))), kPico = NC().forca(pico.dbz);
+      add('forca', N.eta, 'previsao', kMed > 0 && kMed < kPico ? `Deve vir chuva ${NC().FORCAS[kMed]}, com momentos de chuva ${forcaNome(pico.dbz)}.` : `Deve vir chuva ${forcaNome(pico.dbz)}.`,
+        `Mais forte nos 30 min após a chegada: ${pico.dbz} dBZ (mediana de ${pico.n} cenários).`);
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  function detalheTipo(T) {
+    const b = T.bloco;
+    return (b ? `Maior bloco ≥35 dBZ que toca a origem: ${b.comp} × ${b.larg} km (${f1(b.comp / Math.max(1, b.larg))}:1), ${f0(b.areaKm2)} km², máx. ${b.dbzMax} dBZ` : 'Nenhum bloco ≥35 dBZ toca a origem')
+      + `; a 50 km do centro da origem: ≥20 dBZ em ${pc(T.cov20)}, ≥40 dBZ em ${pc(T.cov40)} → ${T.classe ? TIPOS[T.classe] : 'nenhuma classe'}.`;
+  }
+
+  /* O que o robô grava no nowcast/*.csv: diz_raios (1 disse "tem raios", 0 não disse, vazio = não se aplica ou sem dado
+     de raios), raios_origem (nº de raios na origem) e tipo (classe da forma do eco quando a frase aparece). */
+  function registro(A) {
+    const r = A.aplica && A.origem && A.raios && !A.raios.velho ? A.raios : null;
+    return { diz_raios: r ? (r.ok ? 1 : 0) : '', raios_origem: r ? r.n : '', tipo: A.tipo && A.tipo.ok ? A.tipo.classe : '' };
+  }
+
+  G.Narrativa = { avalia, frases, fraseFim, registro, topoGrade, detalheTipo, emQuanto, km, REGRAS: R, TIPOS };
+})(globalThis);
+
+</script>
+<script>
 /* app.js — orquestra dados, cálculos e interface do painel. */
 {
 'use strict';
@@ -1041,41 +1303,13 @@ function saveLoc(l) {
 /* ---------------- utilidades ---------------- */
 const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' });
 // Chegada da chuva: minutos arredondados (5 min até 1 h, 10 min depois) — o minuto exato seria precisão falsa.
-const emQuanto = mins => mins <= 5 ? null : mins < 58 ? `${Math.round(mins / 5) * 5} min` : (m => m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : m === 60 ? '1 hora' : `${m / 60} horas`)(Math.round(mins / 10) * 10);
+const emQuanto = Narrativa.emQuanto;
 const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.etaEns.p10 >= 10 ? `entre ${fmtT(N.time + N.etaEns.p10 * 60000)} e ${fmtT(N.time + N.etaEns.p90 * 60000)}` : null;
-/* Frases do Resumo sobre a chuva. Cada frase é uma regra com limiar (método no item "Frases do Resumo" do como.js);
-   se a regra não fecha ou falta dado, a frase não aparece. */
-const NOME_DIR = { N: 'norte', NE: 'nordeste', L: 'leste', SE: 'sudeste', S: 'sul', SO: 'sudoeste', O: 'oeste', NO: 'noroeste' };
-const kmh5 = v => Math.max(5, Math.round(v / 5) * 5);
+/* Frases do Resumo: regras em narrativa.js (iguais no site e no robô). Aqui só o que o gráfico usa. */
 const forcaNome = d => Nowcast.FORCAS[Nowcast.forca(d)] + (d >= 55 ? ' (pode ter granizo)' : '');
-function fraseFim(N) { // fim da chuva pelos 36 cenários: só dá horário se ≥50% dos cenários acabam em 3 h
-  const F = N && N.fimEns; if (!F) return null;
-  const t = m => fmtT(N.time + m * 60000);
-  if (F.pAcaba < .5) return `Deve continuar por mais de 3 horas (até depois das ${t(180)}).`;
-  if (N.time + F.med * 60000 <= Date.now()) return 'Deve parar ou enfraquecer a qualquer momento.';
-  const fx = F.p90 - F.p10 >= 10 ? (Number.isFinite(F.p90) ? `entre ${t(F.p10)} e ${t(F.p90)}` : `entre ${t(F.p10)} e depois das ${t(180)}`) : null;
-  return `Deve parar por volta das ${t(F.med)}` + (fx ? ` (${fx})` : '') + '.';
-}
-function frasesChuva(N) {
-  const out = []; if (!N || !N.mv) return out;
-  const agora = N.series[0].dbz, cen = N.cen, pico = cen && cen.pico;
-  if (N.raining) {
-    const D = N.desde;
-    if (D) {
-      const m = Math.round((Date.now() - D.desde) / 60000), q = emQuanto(m);
-      out.push(`Chuva ${forcaNome(agora)} agora. ` + (D.mais ? `Chove há mais de ${emQuanto(Math.round((Date.now() - N.frames[0]) / 60000)) || '2 horas'}` : q ? `Começou há cerca de ${q} (às ${fmtT(D.desde)})` : 'Começou há poucos minutos') + (D.mm >= .2 ? `; ~${f1(D.mm)} mm até agora (estimativa do radar).` : '.'));
-    } else out.push(`Chuva ${forcaNome(agora)} agora.`);
-    const k0 = Nowcast.forca(agora);
-    if (pico && pico.t >= 10 && Nowcast.forca(pico.dbz) > k0) out.push(`Deve piorar (chuva ${forcaNome(pico.dbz)}) por volta das ${fmtT(N.time + pico.t * 60000)}.`);
-    else if (cen) { const k30 = Nowcast.forca(cen.serie[6].dbz); if (k30 > 0 && k30 < k0) out.push('Deve ir enfraquecendo na próxima meia hora.'); }
-  } else if (N.eta != null && pico) {
-    // o gráfico mostra a mediana passo a passo (suaviza o pico); a frase junta as duas leituras para não se contradizerem
-    const kMed = Nowcast.forca(Math.max(...cen.serie.filter(s => s.t >= N.eta && s.t <= N.eta + 30).map(s => s.dbz))), kPico = Nowcast.forca(pico.dbz);
-    out.push(kMed > 0 && kMed < kPico ? `Deve vir chuva ${Nowcast.FORCAS[kMed]}, com momentos de chuva ${forcaNome(pico.dbz)}.` : `Deve vir chuva ${forcaNome(pico.dbz)}.`);
-  }
-  if ((N.raining || N.eta != null) && N.dir && N.dir.ok) out.push(`A chuva vem do ${NOME_DIR[opp(N.dirTo)]}, andando a ~${kmh5(N.spd)} km/h.`);
-  return out;
-}
+const GRAU = { medido: 'medido', radar: 'visto no radar', previsao: 'previsão do radar' };
+const narra = () => { const N = S.radar; if (!N) return null;
+  return Narrativa.avalia({ N, raios: S.raios, topo: S.prod && S.prod.topo, estacoes: S.stations, agora: Date.now() }); };
 // Gráfico do Resumo: intensidade no ponto, 1 h medida pelo radar + 2 h previstas (mediana dos 36 cenários).
 const COR_FORCA = ['transparent', '#7cc8ff', '#2f8fff', '#ffb000', '#ff3b3b'];
 function renderGrafico(N) {
@@ -1157,11 +1391,13 @@ const PROD = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/prod
 async function loadProdutos() {
   const v = Math.floor(Date.now() / 60000);
   const [sat, ra] = await Promise.allSettled([getJ(PROD + 'satelite.json?t=' + v, 20000, 1), getJ(PROD + 'raios.json?t=' + v, 25000, 1)]);
+  const topoAntes = S.prod && S.prod.topo; // a grade do topo só é lida de novo quando a imagem muda
   S.prod = { sat: sat.status === 'fulfilled' && sat.value.tempo ? sat.value : null, v };
   if (S.prod.sat) {
     const t = Date.parse(S.prod.sat.tempo); S.prod.sat.t = t;
     setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás`, t);
-    S.prod.topoAqui = await topoNoPonto(S.prod.sat, v).catch(() => null);
+    S.prod.topo = topoAntes && topoAntes.tempo === t ? topoAntes : await topoGrade(S.prod.sat).catch(() => null);
+    S.prod.topoAqui = S.prod.topo ? S.prod.topo.em(LOC.lat, LOC.lon) : null;
   } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
   if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, 'o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
   else if (ra.status === 'fulfilled') {
@@ -1172,18 +1408,16 @@ async function loadProdutos() {
     setStatus('Raios (GOES-19 GLM)', Date.now() - S.raios.gerado < 60 * 60000, `${S.raios.n50} raio(s) a até 50 km em 30 min`, S.raios.gerado);
   } else { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, String(ra.reason)); }
 }
-// Temperatura do topo da nuvem no ponto, lida do temp.png do robô (°C = valor/1,5 − 110).
-function topoNoPonto(sat, v) {
+// Temperatura do topo da nuvem (temp.png do robô, °C = valor/1,5 − 110), lida inteira uma vez por imagem: o Resumo
+// procura o topo mais frio perto da chuva que vem (narrativa.js), não só no ponto.
+function topoGrade(sat) {
   return new Promise((res, rej) => {
     const im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = () => { try {
-      const [la0, lo0, la1, lo1] = sat.caixa, merc = la => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
-      const x = Math.floor((LOC.lon - lo0) / (lo1 - lo0) * im.width), y = Math.floor((merc(la1) - merc(LOC.lat)) / (merc(la1) - merc(la0)) * im.height);
-      if (x < 0 || y < 0 || x >= im.width || y >= im.height) return res(null);
-      const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(im, -x, -y);
-      const val = g.getImageData(0, 0, 1, 1).data[0]; res(val ? val / 1.5 - 110 : null);
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+      res(Narrativa.topoGrade(g.getImageData(0, 0, im.width, im.height).data, im.width, im.height, sat.caixa, sat.t));
     } catch (e) { rej(e); } };
-    im.onerror = rej; im.src = PROD + 'satelite/temp.png?t=' + v;
+    im.onerror = rej; im.src = PROD + 'satelite/temp.png?t=' + sat.t;
   });
 }
 async function loadPlacar() {
@@ -1315,7 +1549,7 @@ function renderResumo() {
   const firstWet = H.find(h => h.p >= .5);
   if (N && N.raining) {
     const c = N.series[0].dbz; icon = c >= 45 ? '⛈️' : '🌧️'; big = 'Chovendo agora';
-    sub = fraseFim(N) || `Chuva ${forcaNome(c)}.`;
+    sub = Narrativa.fraseFim(N, fmtT) || `Chuva ${forcaNome(c)}.`;
   } else if (N && N.eta != null) {
     const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)), fx = faixaChegada(N); icon = '🌦️';
     big = emQuanto(mins) ? `Chuva em cerca de ${emQuanto(mins)}` : 'A chuva está chegando';
@@ -1328,7 +1562,8 @@ function renderResumo() {
   let tNow = null, tMax = null, tMin = null;
   if (D) { const col = k => D.h ? DET.map(([m]) => (D.h['temperature_2m_' + m] || [])[k]) : []; tNow = median(col(D.i0)); const fut = []; for (let k = D.i0; k <= D.i0 + 24 && k < D.T.length; k++) fut.push(median(col(k))); tMax = Math.max(...fut.filter(Number.isFinite)); tMin = Math.min(...fut.filter(Number.isFinite)); }
   $('ricon').textContent = icon; $('rbig').textContent = big; $('rsub').textContent = sub;
-  const fr = frasesChuva(N); $('rnarr').innerHTML = fr.map(t => `<li>${esc(t)}</li>`).join(''); $('rnarr').hidden = !fr.length;
+  S.narr = narra(); const fr = S.narr ? Narrativa.frases(S.narr, { fmtT }) : [];
+  $('rnarr').innerHTML = fr.map(f => `<li data-id="${esc(f.id)}">${esc(f.texto)} <span class="grau">${esc(GRAU[f.grau] || '')}</span></li>`).join(''); $('rnarr').hidden = !fr.length;
   renderGrafico(N);
   $('rtemp').innerHTML = tNow == null ? '' : `<b>${f0(tNow)}°</b><span>próximas 24h: máx ${f0(tMax)}° · mín ${f0(tMin)}°</span>`;
   // conselhos em linguagem simples
@@ -1361,6 +1596,24 @@ function renderResumo() {
     $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
       : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
+}
+
+/* Detalhe técnico das frases do Resumo (narrativa.js): o que cada regra viu, mesmo quando a frase não aparece. */
+function detalheNarrativa(A) {
+  const L = []; if (!A || !A.aplica || !A.origem) return L;
+  const O = A.origem, R = Narrativa.REGRAS;
+  L.push(`Origem da chuva ${A.N.raining ? 'da próxima 1 h' : 'que chega (30 min após a chegada)'}: ${O.n} pixels ≥20 dBZ em ${O.nCen} cenários; centro a ${O.km} km para o ${O.dir}, máx. ${O.dbzMax} dBZ.`);
+  for (const f of Narrativa.frases(A, { fmtT })) if (['raios', 'cb', 'tipo', 'passou'].includes(f.id)) L.push(`“${f.texto}” — ${f.detalhe}`);
+  const r = A.raios;
+  if (!r) L.push('Raios: sem dado do robô (GLM).');
+  else if (r.velho) L.push(`Raios: dado do robô com ${r.idade} min (mais de ${R.raiosVelho}): a frase não sai, nem para dizer que não tem.`);
+  else if (!r.ok) L.push(`Raios: nenhum a ≤${R.raiosKm} km da origem entre ${fmtT(r.de)} e ${fmtT(r.ate)}${r.dmin != null ? ` (o mais perto a ${f0(r.dmin)} km dela)` : ''}.`);
+  if (A.cb && !A.cb.ok) L.push(`Nuvem de tempestade: ${A.cb.topoIdade == null ? 'sem imagem do satélite do robô' : A.cb.topoIdade > R.topoVelho ? `satélite do robô com ${A.cb.topoIdade} min (velho)` : !A.cb.nFortes ? `nenhum pixel ≥${R.topoDbz} dBZ na origem` : `topo mín. ${f0(A.cb.topoMin)} °C perto do eco ≥${R.topoDbz} dBZ (precisa ≤ ${R.topoFrio} °C)`}.`);
+  if (A.tipo && !A.tipo.ok) L.push('Tipo: ' + Narrativa.detalheTipo(A.tipo));
+  if (!A.passou) L.push('Estações do INMET: sem dado.');
+  else if (!A.passou.lista.length) L.push(`Estações: nenhuma do INMET (com dado de até ${R.estVelho} min) a ≤${R.estKm} km do rastro de 60 min da chuva.`);
+  else if (!A.passou.ok) L.push(`Estações perto do rastro, sem 1 mm na última hora: ${A.passou.lista.map(s => `${s.nome} (${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'})`).join(', ')}.`);
+  return L.filter(Boolean);
 }
 
 /* ---------------- render: topo ---------------- */
@@ -1399,6 +1652,7 @@ function renderHero() {
   if (B) L.push(`Próximas 3h: ${pct(B.p3)} · 12h: ${pct(B.p12)}.`);
   if (S.dry) L.push(S.dry);
   $('vtxt').textContent = L.join(' ');
+  const DN = detalheNarrativa(S.narr || narra()); $('vnarr').innerHTML = DN.map(t => `<li>${esc(t)}</li>`).join(''); $('vnarr').hidden = !DN.length;
   $('drywin').textContent = S.dry || '';
   const chips = [];
   for (const a of (S.alerts || []).filter(activeNow)) chips.push(`<span class="chip" style="background:${['', 'var(--y)', 'var(--o)', 'var(--r)'][a.lvl]};color:#111">INMET: ${esc(a.ev)} · ${esc(a.sev)}</span>`);
@@ -1632,7 +1886,8 @@ function renderPlacar() {
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
     + `<li>Chuva que veio sem aviso (o site não deu horário e choveu em até 2 h): ${N.casos_sem_horario ? `${N.chuva_sem_aviso} de ${N.casos_sem_horario} casos` : 'ainda sem casos'}.</li>`
     + `<li>"Deve parar por volta das…": ${N.fim_casos_faixa ? `parou dentro da faixa <b>${pct(N.fim_na_faixa)}</b> das vezes (${N.fim_casos_faixa} casos; meta ~80%)` + (N.fim_casos_erro ? `; erro típico de ${f0(N.fim_erro_mediano_min)} min, em média ${N.fim_vies_min >= 0 ? f0(N.fim_vies_min) + ' min depois' : f0(-N.fim_vies_min) + ' min antes'} do previsto` : '') : 'ainda sem casos'}${N.fim_mais3h_casos ? `. "Mais de 3 horas": certo em ${pct(N.fim_mais3h_acerto)} (${N.fim_mais3h_casos} casos)` : ''}.</li>`
-    + `<li>Força da chuva (fraca, moderada, forte, muito forte) no momento mais forte: ${N.forca_casos ? `acertou a classe em <b>${pct(N.forca_acerto)}</b> e errou por no máximo uma classe em ${pct(N.forca_ate1classe)} (${N.forca_casos} casos)` : 'ainda sem casos'}.</li></ul>`;
+    + `<li>Força da chuva (fraca, moderada, forte, muito forte) no momento mais forte: ${N.forca_casos ? `acertou a classe em <b>${pct(N.forca_acerto)}</b> e errou por no máximo uma classe em ${pct(N.forca_ate1classe)} (${N.forca_casos} casos)` : 'ainda sem casos'}.</li>`
+    + `<li>"Esta chuva tem raios": ${N.raios_casos_aviso ? `houve raio a até 15 km em <b>${pct(N.raios_aviso_certo)}</b> das vezes (${N.raios_casos_aviso} avisos)` : 'ainda sem casos'}${N.raios_casos_sem_aviso ? `. Trovoada sem aviso (chovia ou a chuva vinha, o site não falou de raios e houve raio a até 15 km): ${N.raios_trovoada_sem_aviso} de ${N.raios_casos_sem_aviso} casos` : ''}${N.raios_trovoadas ? `; ${pct(N.raios_trovoadas_avisadas)} das ${N.raios_trovoadas} trovoadas foram avisadas` : ''}. <a class="comolink" href="#como-tipo">como?</a></li></ul>`;
   const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
   el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
@@ -1957,6 +2212,32 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li>${pico ? `${N.raining ? 'Pico da próxima 1 h' : 'Mais forte nos 30 min após a chegada'}: <b>${pico.dbz} dBZ</b> (${Nowcast.FORCAS[Nowcast.forca(pico.dbz)]}), por volta de ${pico.t} min depois do quadro, mediana de ${pico.n} cenários.` : 'Nenhum cenário traz chuva: sem frase de força.'}</li>
       ${N.desde ? `<li>Chovendo desde o quadro das ${fmtT(N.desde.desde)}${N.desde.mais ? ' (ou antes)' : ''}; ~${f1(N.desde.mm)} mm pelo radar.</li>` : ''}</ul>`) : comoAgora('Agora', '<p class="sm">Sem movimento medido no radar: nenhuma dessas frases aparece.</p>')}
     ${comoConf('media', `Direção, velocidade e "começou há" são medições do radar (boas). A força e o fim são previsão do radar: bons na 1ª hora quando a chuva só se desloca; fracos em pancadas que nascem e morrem no lugar. O robô confere no placar ${nowcastPl && (nowcastPl.fim_casos_faixa || nowcastPl.forca_casos) ? `— fim dentro da faixa: ${nowcastPl.fim_casos_faixa ? pct(nowcastPl.fim_na_faixa) + ` (${nowcastPl.fim_casos_faixa} casos)` : 'sem casos'}; força certa: ${nowcastPl.forca_casos ? pct(nowcastPl.forca_acerto) + ` (${nowcastPl.forca_casos} casos)` : 'sem casos'}.` : 'o fim (dentro da faixa?) e a força no momento mais forte; ainda sem casos.'}`)}`]);
+
+  /* 1c. Raios, nuvem de tempestade, tipo de chuva e por onde passou (narrativa.js) */
+  const A = S.narr, RG = Narrativa.REGRAS, O = A && A.aplica ? A.origem : null, ra = A && A.raios, TT = A && A.tipo;
+  const fr = A ? Narrativa.frases(A, { fmtT }) : [], tem = id => fr.some(f => f.id === id);
+  const sim = (ok, txt) => `${ok ? '<b>frase mostrada</b>' : 'frase escondida'}: ${txt}`;
+  itens.push(['tipo', 'Raios, "nuvem de tempestade", tipo de chuva (linha, área, pancadas) e "por onde ela passou"', `
+    <p>Estas frases só falam da chuva que está aqui ou que vem (a chegada prevista pelo radar). Todas partem da <b>origem</b>: o lugar onde está agora a chuva que vai passar aqui. Nos 36 cenários de movimento do radar, são os pontos de onde vem a chuva dos 30 min depois da chegada (ou da próxima 1 h, se já chove), só onde o radar marca 20 dBZ ou mais.</p>
+    <ol>
+      <li><b>"Esta chuva tem raios":</b> pelo menos 1 raio do sensor de raios do satélite GOES-19 (GLM) nos últimos ${RG.raiosMin} min a até ${RG.raiosKm} km de um ponto da origem. Se a lista de raios do robô tem mais de ${RG.raiosVelho} min, a frase não sai (nem para dizer que não tem). Raio só sai de nuvem de tempestade (cumulonimbus), por isso a frase diz as duas coisas.</li>
+      <li><b>"Nuvem de tempestade (cumulonimbus)" sem raios:</b> topo da nuvem a ${RG.topoFrio} °C ou mais frio (o mais frio num raio de ${RG.topoKm} km, porque o satélite vê o topo deslocado em relação à chuva) em cima de um ponto da origem com ${RG.topoDbz} dBZ ou mais (chuva forte). Imagem do satélite do robô (GOES-19 direto da NOAA) com até ${RG.topoVelho} min.</li>
+      <li><b>Tipo de chuva, pela forma no radar:</b> o maior bloco contínuo de 35 dBZ ou mais que encosta na origem (buracos de até ~2 pixels não o partem). O comprimento e a largura saem da "elipse" que melhor descreve o bloco (análise de componentes principais). Também se mede, num círculo de 50 km em volta do centro da origem, a fração com chuva (≥20 dBZ) e com chuva forte (≥40 dBZ).
+        <ul><li><b>Linha de temporais:</b> bloco com 100 km ou mais, pelo menos 3 vezes mais comprido que largo, com 45 dBZ ou mais em algum ponto.</li>
+        <li><b>Chuva contínua numa área grande:</b> chuva em 50% ou mais do círculo e chuva forte em menos de 5%.</li>
+        <li><b>Faixa organizada de chuva:</b> comprida como a linha, mas sem 45 dBZ (e sem ser área grande).</li>
+        <li><b>Pancadas espalhadas:</b> chuva em menos de 25% do círculo e o bloco de 35 dBZ tem menos de 1500 km².</li>
+        <li>Nada disso: a frase não aparece (por exemplo, área grande com núcleos fortes no meio).</li></ul></li>
+      <li><b>"Por onde essa chuva passou":</b> cada ponto da origem é levado para trás pelo movimento do radar, de 10 em 10 min, até 60 min (o rastro da última hora). Entram as estações do INMET a até ${RG.estKm} km desse rastro, com ${RG.estMm} mm ou mais na última hora fechada e dado de até ${RG.estVelho} min. A frase diz a chuva e a rajada que elas mediram (no máximo duas).</li>
+    </ol>
+    ${O ? comoAgora('Agora', `<ul class="sm">
+      <li>Origem: ${O.n} pontos de radar em ${O.nCen} cenários, centro a ${O.km} km para o ${O.dir}, máx. ${O.dbzMax} dBZ.</li>
+      <li>Raios: ${!ra ? 'sem a lista do robô' : ra.velho ? `lista com ${ra.idade} min (velha)` : sim(ra.ok, `${ra.n} raio(s) na origem entre ${fmtT(ra.de)} e ${fmtT(ra.ate)}`)}.</li>
+      <li>Topo da nuvem: ${A.cb && A.cb.topoMin != null ? `${f0(A.cb.topoMin)} °C sobre a chuva forte da origem` : A.cb && A.cb.topoIdade != null && A.cb.topoIdade <= RG.topoVelho ? `sem ponto de ${RG.topoDbz} dBZ na origem` : 'sem imagem recente do robô'}${A.cb ? ` → ${A.cb.porRaios ? 'cumulonimbus pelos raios' : sim(tem('cb'), A.cb.topoOk ? 'topo frio e chuva forte' : 'não fecha a regra')}` : ''}.</li>
+      <li>Tipo: ${TT ? sim(TT.ok, esc(Narrativa.detalheTipo(TT))) : 'sem bloco medido'}</li>
+      <li>Estações: ${!A.passou ? 'sem dado do INMET' : A.passou.lista.length ? sim(A.passou.ok, A.passou.lista.map(x => `${esc(x.nome)} ${x.rain == null ? '(sem dado de chuva)' : f1(x.rain) + ' mm'}`).join(', ')) : `nenhuma a até ${RG.estKm} km do rastro`}.</li></ul>`)
+      : comoAgora('Agora', '<p class="sm">Não chove aqui e não há chegada prevista: estas frases não se aplicam.</p>')}
+    ${comoConf('media', `Raios são medição (boa), mas o GLM perde ~10–30% dos raios e a lista chega com o atraso do robô. A forma do eco é uma <b>descrição</b> do radar, não uma previsão: conferida a olho contra o radar real em 02/12/2026 (MS, SP, MG e RJ), e os limiares podem mudar. A estação mostra o que já aconteceu em outro lugar; a chuva pode mudar até chegar aqui. ${nowcastPl && nowcastPl.raios_casos_aviso ? `No placar, quando o site disse "tem raios", houve raio a até 15 km em ${pct(nowcastPl.raios_aviso_certo)} das vezes (${nowcastPl.raios_casos_aviso} casos); trovoada sem aviso: ${nowcastPl.raios_trovoada_sem_aviso} de ${nowcastPl.raios_casos_sem_aviso}.` : 'O placar confere "tem raios" (houve raio a até 15 km na hora seguinte?); ainda sem casos.'}`)}`]);
 
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];

@@ -141,14 +141,15 @@
   }
   /* Cenários no ponto: cada campo de movimento (pares de quadros diferentes) × velocidade ×0,85/1/1,15 × direção
      −15°/0/+15° (36 cenários com 4 campos). Para cada um, de 5 em 5 min até 3 h: dBZ a ~2 km (régua de "chovendo") e
-     mm/h médio a ~4 km. Chegada, fim, força e o gráfico do Resumo saem daqui. */
+     mm/h médio a ~4 km, e a posição (p, em px do quadro atual) de onde vem a chuva daquele passo. Chegada, fim, força,
+     o gráfico do Resumo e a origem da chuva saem daqui. */
   const PASSOS = 36; // 5, 10, …, 180 min (índice 0 = agora)
   function cenarios(F0, mvs, X, Y) {
     const out = [], d0 = dmax(F0, X, Y, 1), r0 = meanRate(F0, X, Y, 2);
     for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
-      const d = [d0], r = [r0];
-      for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); }
-      out.push({ d, r });
+      const d = [d0], r = [r0], p = [[X, Y]];
+      for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); p.push([sx, sy]); }
+      out.push({ d, r, p });
     }
     return out;
   }
@@ -218,6 +219,63 @@
     return { desde: obs[ini].time, mais: ini === 0, mm };
   }
 
+  /* Origem: onde está AGORA a chuva que vai passar aqui. Em cada cenário que chega, os passos de [chegada, chegada+30 min]
+     (já chovendo: [agora, +60 min]); em cada passo, os pixels ≥20 dBZ a 1 px da posição (os mesmos que fazem a régua de
+     "chovendo" disparar). Sem repetir pixel. Rastro: cada ponto da origem levado 10…60 min para trás pelo campo médio
+     (por onde essa chuva passou na última hora), para achar as estações que a mediram. */
+  function origemChuva(F0, sc, raining, mv, g) {
+    const px = new Map(); let nCen = 0;
+    for (const c of sc) {
+      let k0 = 0, k1 = 12;
+      if (!raining) { const k = c.d.findIndex((v, i) => i > 0 && v >= 20); if (k < 0) continue; k0 = k; k1 = Math.min(PASSOS, k + 6); }
+      nCen++;
+      for (let k = k0; k <= k1; k++) {
+        const xi = Math.round(c.p[k][0]), yi = Math.round(c.p[k][1]);
+        for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = xi + i, y = yi + j, v = at(F0, x, y); if (v >= 20) px.set(y * W + x, v); }
+      }
+    }
+    if (!px.size) return null;
+    const pts = []; let sx = 0, sy = 0, mx = 0;
+    for (const [k, v] of px) { const x = k % W, y = (k / W) | 0, [lat, lon] = g.toLL(x, y); pts.push({ x, y, lat, lon, dbz: v }); sx += x; sy += y; if (v > mx) mx = v; }
+    const cx = sx / pts.length, cy = sy / pts.length, rx = cx - g.cx, ry = cy - g.cy, [lat, lon] = g.toLL(cx, cy);
+    const passo = Math.max(1, Math.ceil(pts.length / 80)), rastro = [];
+    for (let k = 0; k < pts.length; k += passo) for (let t = 10; t <= 60; t += 10) { const [bx, by] = backtrack(mv, pts[k].x, pts[k].y, t); const [la, lo] = g.toLL(bx, by); rastro.push({ lat: la, lon: lo, t }); }
+    return { pts, n: pts.length, nCen, cx, cy, lat, lon, km: Math.round(Math.hypot(rx, ry) * g.kmpx), dir: compass(rx, -ry), dbzMax: mx, rastro };
+  }
+  /* Forma do eco: blocos ≥35 dBZ que tocam a origem (a ≤2 px de um pixel dela), ligando pixels a até 3 px um do outro
+     (buracos de ~2 px no meio de uma linha não a partem). Do maior bloco: comprimento e largura pela PCA dos pixels em km
+     (lado de um retângulo uniforme com a mesma variância: √(12λ)), área e dBZ máximo; e a cobertura ≥20 e ≥40 dBZ num
+     raio de 50 km do centro da origem. Classes (nessa ordem; senão, nenhuma):
+       linha     comprimento ≥100 km, ≥3× a largura e ≥45 dBZ ("linha de temporais")
+       area      ≥20 dBZ em ≥50% do círculo e ≥40 dBZ em <5% ("chuva contínua numa área grande")
+       faixa     comprido como a linha, sem 45 dBZ ("faixa organizada de chuva")
+       pancadas  ≥20 dBZ em <25% do círculo, bloco ≥35 dBZ existe e tem <1500 km² */
+  const VIZ3 = []; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if ((i || j) && i * i + j * j <= 9) VIZ3.push([i, j]);
+  function formaEco(F0, org, g) {
+    if (!org) return null;
+    const lab = new Int32Array(W * W), comps = []; const k2 = g.kmpx * g.kmpx;
+    for (const o of org.pts) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      if (i * i + j * j > 4) continue; const x = o.x + i, y = o.y + j; if (at(F0, x, y) < 35) continue; const k0 = y * W + x; if (lab[k0]) continue;
+      const id = comps.length + 1, st = [k0]; lab[k0] = id; let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, mx = 0;
+      while (st.length) {
+        const q = st.pop(), qx = q % W, qy = (q / W) | 0, v = F0[q]; n++; sx += qx; sy += qy; sxx += qx * qx; syy += qy * qy; sxy += qx * qy; if (v > mx) mx = v;
+        for (const [a, b] of VIZ3) { const X = qx + a, Y = qy + b; if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!lab[kk] && F0[kk] >= 35) { lab[kk] = id; st.push(kk); } }
+      }
+      const mxx = sxx / n - (sx / n) ** 2, myy = syy / n - (sy / n) ** 2, mxy = sxy / n - (sx / n) * (sy / n), tr = mxx + myy, dt = Math.sqrt(Math.max(0, (mxx - myy) ** 2 / 4 + mxy * mxy));
+      const l1 = tr / 2 + dt + 1 / 12, l2 = Math.max(0, tr / 2 - dt) + 1 / 12; // + variância do próprio pixel
+      comps.push({ n, areaKm2: Math.round(n * k2), comp: Math.sqrt(12 * l1) * g.kmpx, larg: Math.sqrt(12 * l2) * g.kmpx, dbzMax: mx });
+    }
+    const r50 = 50 / g.kmpx, cov20 = frac(F0, org.cx, org.cy, r50, 20), cov40 = frac(F0, org.cx, org.cy, r50, 40);
+    const b = comps.sort((a, c) => c.n - a.n)[0] || null;
+    let classe = null;
+    const alongado = b && b.comp >= 100 && b.comp >= 3 * b.larg;
+    if (alongado && b.dbzMax >= 45) classe = 'linha';
+    else if (cov20 >= 0.5 && cov40 < 0.05) classe = 'area'; // faixa de 35–44 dBZ no meio de chuva espalhada é "área"
+    else if (alongado) classe = 'faixa';
+    else if (b && cov20 < 0.25 && b.areaKm2 < 1500) classe = 'pancadas';
+    return { classe, cov20, cov40, nComp: comps.length, bloco: b && { comp: Math.round(b.comp), larg: Math.round(b.larg), areaKm2: b.areaKm2, dbzMax: b.dbzMax } };
+  }
+
   function cells(F0, Fold, dtOld, mv, g) {
     const R = 115, cx = Math.round(g.cx), cy = Math.round(g.cy), seen = new Uint8Array(W * W), out = [];
     for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
@@ -285,9 +343,10 @@
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, dbz2: F[k] ? dmax(F[k], X, Y, 1) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null;
+    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null, origem = null, forma = null;
     if (mv) {
       const sc = cenarios(F0, mvs, X, Y);
+      origem = origemChuva(F0, sc, raining, mv, g); forma = formaEco(F0, origem, g);
       cen = resumoCenarios(sc, raining); dir = concordaDirecao(mvs, X, Y, g.kmpx);
       // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
       if (!raining) { etaEns = chegadaConjunto(sc); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
@@ -310,7 +369,7 @@
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
-      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, origem, forma, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
     };
   }

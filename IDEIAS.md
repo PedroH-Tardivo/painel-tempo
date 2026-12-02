@@ -77,6 +77,13 @@ Vale fazer, nesta ordem:
 - Achado no teste: o fim antigo (18 dBZ) dizia "para às 13:30" com o gráfico (≥20 dBZ) já seco às 12:50, por causa de um rabo de 18–19 dBZ. O fim novo usa 20 dBZ, igual a "chovendo" e ao gráfico. Também: a mediana passo a passo suaviza o pico (gráfico "moderada", pico dos cenários "forte"); a frase agora diz as duas coisas.
 - Robô grava fim e força dos cenários; placar confere (fim dentro da faixa, erro e viés; "mais de 3 h"; força: classe certa e "até uma classe").
 
+### ✅ Etapa 2 feita (02/12, no branch `claude/resumo-etapa2-*`, esperando o OK do Pedro para a main)
+- **Origem da chuva** (`nowcast.js`): em vez de olhar só o ponto, o site acha onde está AGORA a chuva que vai passar aqui (pixels ≥20 dBZ das posições dos 36 cenários nos 30 min depois da chegada, ou na próxima 1 h se já chove). Raios, topo da nuvem e forma do eco são procurados ali.
+- **Frases novas** (`narrativa.js`, mesmo código no site e no robô): "Esta chuva tem raios (nuvem de tempestade): 24 raios nos últimos 15 minutos"; "Vem chuva de nuvem de tempestade (cumulonimbus)" (topo ≤ −50 °C + eco ≥45 dBZ, sem raios); "No radar, ela é uma linha de temporais, com ~160 km de comprimento" / "chuva contínua numa área grande" / "pancadas de chuva espalhadas…"; "Por onde essa chuva passou, entre 17:00 e 18:00: Goioerê mediu 12 mm, com rajada de 61 km/h" (exemplo do formato: a regra foi testada com estações de teste, porque nenhuma estação real estava no rastro de uma chuva naquela hora).
+- **Testado ao vivo em 02/12 à noite** (Paraná seco; temporais em MS, SP, MG e RJ): linha de núcleos de 55 dBZ em MS (155 × 46 km) → "linha de temporais" com 24 raios; célula isolada em MS (19 × 9 km, 141 raios) → "pancadas" com raios; área de chuva fraca em SP (cobertura 72%, nada ≥40) → "área grande", sem raios; área grande com núcleos fortes no RJ (cobertura 93%, 6,5% ≥40 dBZ) → sem classe (ficou de fora de propósito). Achado: uma faixa de 35–44 dBZ no meio de chuva espalhada saía como "faixa organizada"; agora "área" vem antes de "faixa" (só a linha de temporais, com 45 dBZ, passa na frente).
+- **Placar:** o robô grava `diz_raios`/`raios_origem`/`tipo` e confere "tem raios" contra os raios do GLM a ≤15 km do ponto (blocos de 5 min com ≥10 arquivos do GLM, ≥80% da janela). Ainda sem casos: o Paraná estava seco e a cópia dos raios para a `dados` só começa quando o branch for para a main.
+- **O que não foi feito (fica para a Etapa 3):** "chega com vento forte" (precisa de estação no caminho com rajada e dos modelos); "depois esfria"; desligar sozinho a frase que erra.
+
 ---
 
 ## 02/12/2026 (11h) — "Chuva em 105 min, depois 127… Quero que acerte. Dá para usar o vento, a chuva nas cidades de onde ela vem, pluviômetros?"

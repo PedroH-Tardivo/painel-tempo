@@ -15,6 +15,7 @@ Evento verificado: "chove ≥ 0,2 mm na hora". Só entram horas que começam dep
 - Calibração do painel: tabela de confiabilidade em faixas de 10% (probabilidade antes da correção × frequência
   observada), suavizada em direção à diagonal e forçada a ser crescente; só é aplicada com casos suficientes.
 - Nowcast: erro do horário de chegada da chuva e acerto de "chove / não chove na próxima 1 h".
+- Frases do Resumo (narrativa.js): fim e força da chuva; "tem raios" contra os raios do GLM por ponto (raios/*.csv).
 """
 import collections
 import datetime as dt
@@ -219,7 +220,7 @@ def calibracao(cs):
 
 
 # ---------------------------------------------------------------- nowcast
-def nowcast(now_rows, radar_rows):
+def nowcast(now_rows, radar_rows, raios_rows=(), agora=None):
     """Confere o nowcast contra os quadros de radar seguintes no próprio ponto.
     Verdade = eco ≥20 dBZ num raio de ~2 km (`dbz_2km`; linhas antigas sem ela usam `dbz`, ~4,5 km) — a mesma
     régua do site para "chovendo" e "chegada". Chegada: erro e viés da mediana, fração das chegadas dentro da faixa
@@ -272,11 +273,12 @@ def nowcast(now_rows, radar_rows):
     erros_eta.sort()
     med = lambda a: a[len(a) // 2] if a else None
     fim, forca = fim_e_forca(now_rows, serie)
+    ra = frase_raios(now_rows, raios_rows, agora or agora_utc())
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
             'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
-            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, **fim, **forca,
+            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, **fim, **forca, **ra,
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
 
 
@@ -345,6 +347,63 @@ def fim_e_forca(now_rows, serie):
             {'forca_casos': f_n, 'forca_acerto': round(f_ok / f_n, 3) if f_n else None,
              'forca_ate1classe': round(f_perto / f_n, 3) if f_n else None,
              'forca_vies_classes': round(f_vies / f_n, 2) if f_n else None})
+
+
+RAIOS_ARQ_MIN = 10   # bloco de 5 min só vale com ≥10 arquivos do GLM (são ~15; menos = o robô de satélite perdeu parte)
+RAIOS_COBERTURA = 0.8  # e a janela só é conferida com ≥80% dos blocos válidos
+def frase_raios(now_rows, raios_rows, agora):
+    """Confere "essa chuva tem raios" (diz_raios = 1 disse, 0 a chuva estava aqui ou vindo e a frase não saiu) contra
+    os raios do GLM a ≤15 km do ponto (n15 do raios/*.csv, blocos de 5 min). Janela: da emissão até +60 min se já chovia;
+    até a chegada prevista + 60 min se a chuva vinha. Houve trovoada = algum bloco com n15 > 0.
+    Métricas: avisos certos (disse e houve), trovoada sem aviso (não disse e houve) e quantas trovoadas foram avisadas."""
+    blocos = {}
+    for r in raios_rows:
+        n, a = num(r.get('n15')), num(r.get('arquivos'))
+        if n is not None and a is not None:
+            blocos[(r['ponto'], parse_iso(r['bin']))] = (n, a)
+    vistos = set()
+    av_n = av_ok = sem_n = sem_tro = 0
+    cinco = dt.timedelta(minutes=5)
+    for r in now_rows:
+        d = r.get('diz_raios')
+        if d not in ('0', '1'):
+            continue
+        k = (r['ponto'], r['quadro'])
+        if k in vistos:
+            continue
+        vistos.add(k)
+        t0 = parse_iso(r['emissao'])
+        if r.get('chovendo') == '1':
+            fim = t0 + dt.timedelta(minutes=60)
+        else:
+            eta = num(r.get('eta_min'))
+            if eta is None:
+                continue
+            fim = parse_iso(r['quadro']) + dt.timedelta(minutes=eta + 60)
+        if fim + dt.timedelta(minutes=45) > agora:
+            continue  # os blocos só chegam à branch dados ~40 min depois
+        b = t0.replace(minute=t0.minute - t0.minute % 5)
+        esperados = validos = 0
+        houve = False
+        while b < fim:
+            esperados += 1
+            x = blocos.get((r['ponto'], b))
+            if x and x[1] >= RAIOS_ARQ_MIN:
+                validos += 1
+                houve = houve or x[0] > 0
+            b += cinco
+        if not esperados or validos < RAIOS_COBERTURA * esperados:
+            continue  # faltou dado de raios na janela: não dá para conferir
+        if d == '1':
+            av_n += 1
+            av_ok += int(houve)
+        else:
+            sem_n += 1
+            sem_tro += int(houve)
+    tro = av_ok + sem_tro
+    return {'raios_casos_aviso': av_n, 'raios_aviso_certo': round(av_ok / av_n, 3) if av_n else None,
+            'raios_casos_sem_aviso': sem_n, 'raios_trovoada_sem_aviso': sem_tro,
+            'raios_trovoadas': tro, 'raios_trovoadas_avisadas': round(av_ok / tro, 3) if tro else None}
 
 
 # ---------------------------------------------------------------- erros relevantes
@@ -432,6 +491,7 @@ def main(base):
     radar_rows = ler_csvs(base, 'radar', JANELA + 1)
     obs = ler_csvs(base, 'obs', JANELA + 1)
     now_rows = ler_csvs(base, 'nowcast', JANELA + 1)
+    raios_rows = ler_csvs(base, 'raios', JANELA + 1)
 
     verd = verdades(obs, chuva_radar(radar_rows))
     cs = [c for c in pares(prev, verd, det_nomes, agora) if c['idade_d'] <= JANELA]
@@ -459,7 +519,7 @@ def main(base):
         'casos': len(painel), 'casos_chuva': sum(c['o'] for c in painel),
         'janela_dias': JANELA, 'meia_vida_dias': MEIA_VIDA, 'limiar_mm': LIMIAR,
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
-        'nowcast': nowcast(now_rows, radar_rows), 'erros': erros_recentes(cs, nomes_ponto),
+        'nowcast': nowcast(now_rows, radar_rows, raios_rows, agora), 'erros': erros_recentes(cs, nomes_ponto),
         'pontos': [{'id': p['id'], 'nome': p['nome'], 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
         'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }
