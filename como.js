@@ -1,0 +1,130 @@
+/* como.js — seção "Como cada número é calculado".
+   Cada item explica o método, mostra os números que entraram no cálculo AGORA e diz o quanto dá para confiar.
+   Os números da tela têm links "como?" que abrem o item certo (href="#como-...").
+   O app.js chama renderComo({ S, $, esc, … }) — ele guarda tudo num bloco fechado. */
+'use strict';
+
+const comoConf = (nivel, txt) => `<p class="conf conf-${nivel}"><b>Confiabilidade: ${{ boa: 'boa', media: 'média', baixa: 'baixa' }[nivel]}.</b> ${txt}</p>`;
+const comoLink = (id, txt = 'como?') => `<a class="comolink" href="#como-${id}">${txt}</a>`;
+const comoTab = (cab, linhas) => `<div class="scroll"><table><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const x2 = v => '×' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const comoAgora = (rotulo, html) => `<div class="agora"><span class="mut xs">${rotulo}</span>${html}</div>`;
+
+function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco fechado)
+  const { S, $, esc, f0, f1, pct, fmtT, fmtHH, DET, placarAqui } = C;
+  const el = $('comobox'); if (!el) return;
+  const N = S.radar, B = S.blend, D = S.det, P = placarAqui(), aberto = new Set([...el.querySelectorAll('details[open]')].map(d => d.id));
+  const nowcastPl = P && P.nowcast, kmpx = N ? N.g.kmpx : 2.2, raio4 = f1(2 * kmpx);
+  const itens = [];
+
+  /* 1. Chovendo agora / chuva em X min / para por volta das */
+  itens.push(['agora', 'Chovendo agora, "chuva em X minutos" e "deve parar às…"', `
+    <p><b>De onde vem:</b> o mosaico de radares do RainViewer (que junta os radares do Brasil, inclusive os do Paraná). Sai um quadro novo a cada 10 min, com ~10 min de atraso. O site usa os últimos 13 quadros (2 horas), lidos com ~${f1(kmpx)} km por pixel, numa área de ~${f0(768 * kmpx)} km de lado em volta de você.</p>
+    <ol>
+      <li><b>Cor → intensidade:</b> cada cor da imagem é convertida em refletividade (dBZ). 20 dBZ ≈ chuva fraca (~0,6 mm/h); 40 dBZ ≈ forte (~12 mm/h); 50+ dBZ ≈ muito forte, possível granizo.</li>
+      <li><b>"Chovendo agora"</b> = o eco mais forte num raio de ~${raio4} km em volta do ponto é de 20 dBZ ou mais.</li>
+      <li><b>Para onde a chuva anda:</b> o quadro atual é comparado com o de ~30 min atrás em blocos de ~${f0(80 * kmpx)} km. Em cada bloco procura-se o deslocamento que faz as duas imagens baterem melhor. Os blocos com pouca chuva herdam o movimento geral, e depois tudo é suavizado.</li>
+      <li><b>Chegada e fim:</b> o radar atual é "empurrado" por esse movimento, em passos de 5 min, até 3 horas à frente. A chegada é o primeiro passo em que o seu ponto fica com 20 dBZ ou mais. O fim é o primeiro em que fica abaixo de 18 dBZ duas vezes seguidas.</li>
+    </ol>
+    ${N ? comoAgora('Agora', `<ul class="sm">
+      <li>Quadro de radar das ${fmtT(N.time)} (${N.age} min atrás), ${N.frames.length} quadros lidos.</li>
+      <li>Eco sobre você: <b>${N.series[0].dbz < 0 ? 'nenhum' : N.series[0].dbz + ' dBZ'}</b> → ${N.raining ? 'conta como chovendo' : 'não conta como chuva'}.</li>
+      <li>Movimento: ${N.mv ? `<b>para ${N.dirTo} a ~${N.spd} km/h</b>` : 'chuva de menos na região para medir o movimento (aí não há previsão de chegada)'}.</li>
+      <li>${N.raining ? (N.end != null ? `Fim previsto: <b>${fmtT(N.time + N.end * 60000)}</b>.` : 'Sem fim previsto nas próximas 3 h.') : N.eta != null ? `Chegada prevista: <b>${fmtT(N.time + N.eta * 60000)}</b>.` : 'Nenhuma chuva projetada sobre você nas próximas 3 h.'}${N.near && !N.raining ? ` Chuva mais próxima: ${N.near.km} km para o ${N.near.dir}.` : ''}</li></ul>`) : '<p class="err">Radar indisponível agora.</p>'}
+    ${comoConf('media', `Boa para a próxima hora quando a chuva só se desloca (frentes, linhas de instabilidade). Fraca em pancadas de verão, que nascem e morrem no lugar: o método só move a chuva que já existe e não prevê nascimento. ${nowcastPl && nowcastPl.casos_chegada ? `No placar, o horário de chegada erra em média ${f0(nowcastPl.chegada_erro_mediano_min)} min (${nowcastPl.casos_chegada} casos).` : 'O placar ainda não tem casos para medir o erro do horário de chegada.'}`)}`]);
+
+  /* 2. Chance de chuva */
+  const H = B ? B.hours.slice(0, 12) : [];
+  const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;
+  itens.push(['chance', 'Chance de chuva (próxima 1 h, 3 h, 6 h, 12 h e hora a hora)', `
+    <p><b>O que significa:</b> a chance de cair pelo menos 0,2 mm (o mínimo que um pluviômetro registra) naquela hora ou naquele período.</p>
+    <ol>
+      <li><b>Pelo radar:</b> a chuva projetada (item anterior). Em vez de olhar só o ponto, o site olha um círculo em volta do lugar de onde a chuva viria, e o círculo cresce com o tempo (≈${f0(2 * kmpx)} km agora, ≈${f0((2 + 0.12 * 60) * kmpx)} km daqui a 1 h). A chance é a fração desse círculo com 20 dBZ ou mais. Isso representa a incerteza do movimento.</li>
+      <li><b>Pelos modelos:</b> ${nMem || 212} simulações (ensembles) de 6 centros: ECMWF, AIFS (IA do ECMWF), GFS, ICON, UKMO e GEM. Cada centro roda o mesmo modelo várias vezes, com pequenas diferenças no início. A chance de cada centro é a fração das simulações com 0,2 mm ou mais naquela hora.</li>
+      <li><b>Peso de cada centro:</b> ${B && B.fontePeso === 'placar' ? `aprendido pelo robô no placar (de ×0,5 a ×1,5 conforme o acerto, puxado para ×1 enquanto há poucos casos). Hoje ele tem ${P.casos.toLocaleString('pt-BR')} horas verificadas, ${P.casos_chuva} com chuva.` : 'por enquanto vem de quanto cada modelo acertou nas últimas 2 h, comparado com o radar (entre ×0,5 e ×1,5). Quando o placar tiver casos suficientes, passa a ser o peso aprendido pelo robô.'}</li>
+      <li><b>Mistura:</b> chance = peso do radar × chance do radar + (1 − peso do radar) × chance dos modelos. O peso do radar é e<sup>−t/120</sup>, com t = minutos entre o quadro de radar e o meio da hora: perto de 100% na hora em andamento, ~60% na seguinte, ~35% na outra (os valores de agora estão na tabela). A projeção do radar vai só até 3 h; depois disso, só os modelos.</li>
+      <li><b>Calibração:</b> ${P && P.calibracao && P.calibracao.aplicar ? 'ligada: as chances são corrigidas pela tabela do placar (se o site dizia 30% e choveu em 20% dessas horas, passa a dizer 20%).' : 'ainda desligada (precisa de ≥300 horas verificadas e ≥30 horas com chuva).'}</li>
+      <li><b>Períodos (3 h, 6 h, 12 h):</b> do radar vale a maior chance do período. Dos modelos vale a fração de simulações que chovem em pelo menos uma hora do período. Se já está chovendo, a chance da próxima hora fica em no mínimo 97%.</li>
+    </ol>
+    ${H.length ? comoAgora('Agora, hora a hora', comoTab(['Hora', 'Peso do radar', 'Chance pelo radar', 'Chance pelos modelos', 'Mistura', 'Mostrada'], H.map(h => [`${fmtHH(h.start)}–${fmtHH(h.end)}`, pct(h.w), h.pn == null ? '—' : pct(h.pn), pct(h.pe), pct(h.pb), `<b>${pct(h.p)}</b>`]))) : ''}
+    ${B ? comoAgora('Agora, por centro de previsão', comoTab(['Centro', 'Simulações', 'Peso', '1–3 h', '4–6 h', '7–12 h', '13–24 h', 'Mediana 24 h'], B.famTab.map(f => [esc(f.name), f.n, x2(f.w), pct(f.p03), pct(f.p36), pct(f.p612), pct(f.p1224), f1(f.med24) + ' mm']))) : ''}
+    ${S.verif && !(B && B.fontePeso === 'placar') ? comoAgora(`De onde veio o peso (últimos ${S.verif.mins} min, radar mediu ${f1(S.verif.obs)} mm)`, comoTab(['Modelo', 'Previu', 'Resultado', 'Peso'], S.verif.rows.map(r => [esc(r.label), f1(r.mod) + ' mm', esc(r.verdict), x2(r.w)]))) : ''}
+    ${comoConf(P && P.casos >= 2000 && P.casos_chuva >= 100 ? 'boa' : 'media', `Nas primeiras 1–2 h o radar costuma ser o melhor indicador; depois disso, os ensembles de vários centros são o que há de melhor. Mas ${P && P.casos ? `o placar só tem ${P.casos.toLocaleString('pt-BR')} horas verificadas` : 'o placar ainda não tem horas verificadas'}: até juntar algumas semanas com chuva, as porcentagens não foram conferidas contra a realidade.`)}`]);
+
+  /* 3. Quantidade de chuva */
+  itens.push(['mm', 'Quantidade de chuva (mm na hora, "última hora" e "≥20 mm em 12 h")', `
+    <ul>
+      <li><b>Última hora e últimas 2 h:</b> estimadas só pelo radar. Cada quadro vira mm/h pela fórmula de Marshall-Palmer (Z = 200·R<sup>1,6</sup>, limitada a 55 dBZ para o granizo não inflar a conta) num raio de ~${raio4} km, e os quadros são somados no tempo.</li>
+      <li><b>mm por hora na previsão:</b> peso do radar × chuva do radar projetado + (1 − peso) × mediana das simulações (ponderada pelo peso de cada centro).</li>
+      <li><b>"≥20 mm em 12 h":</b> fração das simulações (ponderada) que somam 20 mm ou mais nas próximas 12 h.</li>
+    </ul>
+    ${N ? comoAgora('Agora', `<p class="sm">Radar: ${f1(N.acc1)} mm na última hora, ${f1(N.acc2)} mm nas últimas 2 h. ${B ? `Chance de ≥20 mm em 12 h: ${pct(B.heavy)}.` : ''}</p>`) : ''}
+    ${comoConf('media', 'O radar acerta bem SE chove e ONDE chove, mas a quantidade pode errar 30–50% (a fórmula é genérica, o feixe passa alto longe do radar e o granizo engana). Em Campo Mourão o robô confere com 4 pluviômetros do CEMADEN (um deles é a estação do Simepar). Em 02/12/2026 o radar estimou ~9 mm onde a estação do Simepar mediu 11,2 mm. Modelos erram mais na quantidade do que na chance.')}`]);
+
+  /* 4. Temperatura e vento */
+  const tAgora = D ? DET.map(([m, l]) => [l, (D.h['temperature_2m_' + m] || [])[D.i0], Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null))]).filter(x => Number.isFinite(x[1])) : [];
+  itens.push(['temp', 'Temperatura, máxima/mínima e rajadas de vento', `
+    <ul>
+      <li><b>Temperatura agora e em cada hora:</b> a mediana (o valor do meio) dos ${DET.length} modelos determinísticos. A mediana não se deixa levar por um modelo maluco.</li>
+      <li><b>Máxima e mínima das próximas 24 h:</b> a maior e a menor dessas medianas hora a hora.</li>
+      <li><b>Rajadas:</b> para cada modelo, a maior rajada das próximas 12 h; o aviso usa a mediana entre os modelos (45 km/h = "vento forte", 60 km/h = "ventania").</li>
+    </ul>
+    ${tAgora.length ? comoAgora('Agora, modelo por modelo', comoTab(['Modelo', 'Temperatura agora', 'Maior rajada em 12 h'], tAgora.map(([l, t, g]) => [esc(l), f1(t) + ' °C', Number.isFinite(g) ? f0(g) + ' km/h' : '—']))) : ''}
+    ${comoConf('boa', 'Temperatura costuma errar 1–2 °C nas próximas 24 h. A rajada é a parte fraca: nenhum desses modelos "enxerga" uma tempestade isolada, então a rajada de um temporal real pode passar muito do previsto. Ainda não é conferida pelo placar (está nas pendências).')}`]);
+
+  /* 5. Confiança */
+  itens.push(['confianca', '"Confiança da previsão: alta / média / baixa"', `
+    <p>É a média, nas próximas 12 horas, de quão longe as chances estão de 50%. Se todas as horas dizem 5% ou 95%, os modelos concordam (alta). Se ficam perto de 50%, eles discordam (baixa). Limites: ≥65% alta, ≥35% média.</p>
+    ${comoConf('media', 'Mede se os modelos concordam entre si, não se acertaram. Às vezes todos concordam e erram juntos. A medida de acerto de verdade é o placar.')}`]);
+
+  /* 6. Tempo severo */
+  const V = S.sev;
+  itens.push(['severo', 'Risco de tempo severo: granizo, vento forte, chuva intensa e supercélula/tornado', `
+    <p><b>De onde vem:</b> o perfil vertical previsto pelo GFS (temperatura, umidade e vento em 21 níveis, do chão até ~16 km), hora a hora, vindo da Open-Meteo. O site calcula os índices sozinho (conferido contra o MetPy, biblioteca de referência) e pega o pior valor das próximas 12 h. Também usa o radar (para granizo) e as rajadas e simulações (para vento e chuva).</p>
+    ${comoTab(['Risco', 'Fica "moderado" se…', 'Fica "alto" se…'], [
+      ['Granizo', 'SHIP ≥ 0,5; ou CAPE ≥ 1500 J/kg com isoterma de 0 °C abaixo de 4300 m e cisalhamento ≥ 24 kt', 'SHIP ≥ 1; ou eco de 55 dBZ ou mais a menos de 50 km'],
+      ['Vento forte', 'rajada prevista ≥ 50 km/h; ou cisalhamento ≥ 25 kt com CAPE ≥ 1000; ou gradiente 0–3 km ≥ 7,5 °C/km com CAPE ≥ 1000', 'rajada ≥ 70 km/h; ou cisalhamento ≥ 35 kt com CAPE ≥ 1000'],
+      ['Chuva intensa', 'água precipitável ≥ 50 mm; ou ≥30% das simulações com 20 mm ou mais em 12 h', 'água precipitável ≥ 55 mm com a chuva andando a menos de 25 km/h'],
+      ['Supercélula / tornado', 'SCP ≥ 1; ou SRH 0–3 km ≤ −200 m²/s² com CAPE ≥ 1500', 'SCP ≥ 4']])}
+    <ul class="sm">
+      <li><b>CAPE:</b> energia disponível para a nuvem subir (combustível da tempestade). <b>Cisalhamento 0–6 km:</b> diferença de vento entre o chão e 6 km; organiza e faz a tempestade durar.</li>
+      <li><b>SRH 0–3 km:</b> o quanto o vento "gira" com a altura, em relação à tempestade. No Hemisfério Sul, quanto mais negativo, mais favorável à rotação.</li>
+      <li><b>SCP</b> (Supercell Composite Parameter) = (CAPE/1000) × (−SRH/50) × (cisalhamento/20 m/s). Acima de 1, o ambiente favorece supercélulas (as tempestades que giram e podem dar tornado e granizo grande).</li>
+      <li><b>SHIP:</b> índice de granizo grande (≥5 cm) do serviço americano SPC; acima de 1 é favorável.</li>
+    </ul>
+    ${V ? comoAgora('Agora', comoTab(['Risco', 'Nível', 'Por quê'], V.R.map(([n, l, w]) => [n, ['baixo', 'baixo', 'moderado', 'alto'][l], esc(w)]))) : '<p class="err">Perfil vertical indisponível agora.</p>'}
+    ${comoConf('baixa', '<b>É um indicativo do ambiente, não uma previsão de que vai acontecer.</b> "Alto" quer dizer que, SE uma tempestade nascer, ela tem condições de ficar severa; muitas vezes nenhuma nasce. Vem de um modelo só (GFS), num ponto só, e esses índices foram criados nos EUA. Tornado é raro e nenhum modelo prevê tornado diretamente. Ainda não é conferido pelo placar.')}`]);
+
+  /* 7. Células */
+  itens.push(['celulas', 'Células de tempestade (≥40 dBZ)', `
+    <p>No quadro de radar mais recente, o site procura manchas contínuas de 40 dBZ ou mais (chuva forte) até ~${f0(115 * kmpx)} km. Para cada uma: posição, intensidade máxima, área e o movimento do campo de vento do radar naquele lugar. A <b>tendência</b> compara com o quadro de ~20 min atrás, já deslocado pelo movimento: o eco máximo subiu 3 dBZ ou mais, ou a área cresceu 35% ou mais = "crescendo". A <b>chegada</b> é quando a trajetória em linha reta passa a menos de 15 km de você, em até 3 h.</p>
+    ${N ? comoAgora('Agora', `<p class="sm">${N.cells.length} célula(s) encontrada(s); eco máximo a menos de 50 km: ${N.max50 < 15 ? 'nenhum' : N.max50 + ' dBZ'}.</p>`) : ''}
+    ${comoConf('media', 'Boa para acompanhar células já formadas na próxima hora. Tempestades mudam de direção, se dividem e morrem; a trajetória em linha reta perde valor depois de ~1 h.')}`]);
+
+  /* 8. Satélite */
+  const s = S.sat, ps = S.prod && S.prod.sat;
+  itens.push(['satelite', 'Satélite: topo das nuvens e "nuvem crescendo rápido"', `
+    <p>O satélite GOES-19 mede a temperatura do topo das nuvens (canal infravermelho 13). Quanto mais frio o topo, mais alta e forte a nuvem: −30 °C = nuvem já alta; −65 °C ou menos = tempestade profunda. <b>"Crescendo rápido"</b> = topo de −30 °C ou mais frio que esfriou 6 °C ou mais em 20 min. É uma nuvem subindo depressa, muitas vezes 10–30 min antes de a chuva aparecer forte no radar.</p>
+    <ul class="sm"><li><b>Pela NASA (GIBS):</b> o site lê as cores da imagem e converte em °C pela tabela oficial. Imagem a cada 10 min, ~30 min de atraso.</li>
+    <li><b>Pelo robô:</b> baixa o dado original direto da NOAA, com menos atraso (~10–15 min) quando o agendamento do GitHub funciona.</li></ul>
+    ${comoAgora('Agora', `<p class="sm">${s ? `NASA: imagem das ${fmtT(s.time)} (${s.age} min), topo sobre você ${Number.isFinite(s.here) ? f0(s.here) + ' °C' : 'sem nuvem fria'}, ${s.cooling.length} núcleo(s) crescendo.` : 'Imagem da NASA indisponível.'} ${ps ? `Robô: imagem das ${fmtT(ps.t)} (${Math.round((Date.now() - ps.t) / 60000)} min).` : 'Robô: sem imagem.'}</p>`)}
+    ${comoConf('media', 'Bom sinal de alerta antecipado. Mas nuvem alta e fina (cirro) também é fria e pode enganar, e o satélite vê o topo, não a chuva embaixo.')}`]);
+
+  /* 9. Raios */
+  const R = S.raios;
+  itens.push(['raios', 'Raios', `
+    <p>Vêm do sensor de raios do satélite GOES-19 (GLM), que enxerga os clarões de cima. O robô junta os raios dos últimos 30 min e publica a lista. O site calcula a distância de cada um até você. A cor no mapa mostra a idade (branco: até 5 min; amarelo: até 15 min; laranja: até 30 min).</p>
+    ${comoAgora('Agora', `<p class="sm">${R ? `Lista do robô gerada às ${fmtT(R.gerado)} (${Math.round((Date.now() - R.gerado) / 60000)} min atrás); ${R.n50} raio(s) a até 50 km em 30 min.` : 'Sem a lista de raios do robô agora.'}</p>`)}
+    ${comoConf('media', 'O GLM detecta ~70–90% dos raios, com erro de posição de alguns km, e a lista sai com o atraso do robô (5 min no melhor caso; hoje mais, porque o agendamento do GitHub ainda não está disparando sozinho). Zero raios na lista não garante que não há raios.')}`]);
+
+  el.innerHTML = itens.map(([id, tit, html]) => `<details class="como" id="como-${id}"${aberto.has('como-' + id) ? ' open' : ''}><summary>${tit}</summary><div class="comobody">${html}</div></details>`).join('')
+    + `<p class="mut xs">Placar de acertos e os pesos aprendidos: <a href="#placar">seção Placar</a>. Estado de cada fonte agora: <a href="#fontes">Fontes</a>.</p>`;
+}
+
+// Links "como?": abrem o item certo e rolam até ele.
+document.addEventListener('click', ev => {
+  const a = ev.target.closest && ev.target.closest('a[href^="#como-"]'); if (!a) return;
+  const d = document.getElementById(a.getAttribute('href').slice(1)); if (!d) return;
+  ev.preventDefault(); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try { history.replaceState(null, '', a.getAttribute('href')); } catch (e) {}
+});

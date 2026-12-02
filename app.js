@@ -278,7 +278,7 @@ function renderResumo() {
     const [lv, tx] = c >= .65 ? ['alta', 'os modelos concordam entre si'] : c >= .35 ? ['média', 'há alguma divergência entre os modelos'] : ['baixa', 'os modelos discordam; vale acompanhar o radar'];
     const P = placarAqui(), pp = P && (P.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
     const onde = roboKm() <= 15 ? '' : `, em ${ROBO.nome} e arredores,`;
-    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
+    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
       : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
 }
@@ -322,12 +322,12 @@ function renderHero() {
   if (S.raios && S.raios.maisPerto && S.raios.maisPerto.d <= 100) { const r = S.raios.maisPerto; chips.push(`<span class="chip" style="background:#4a3a08">⚡ Raio mais próximo: ${f0(r.d)} km, há ${Math.max(0, Math.round((Date.now() - r.t) / 60000))} min · ${S.raios.n50} a até 50 km em 30 min</span>`); }
   if (LOC.geoApprox) chips.push('<span class="chip">Avisos pelo município da estação mais próxima</span>');
   $('chips').innerHTML = chips.join('');
-  const g = (v, lbl, c, sub) => `<div class="g"><div class="num ${c}">${v}</div><p><b>${lbl}</b><br>${sub}</p></div>`;
+  const g = (v, lbl, c, sub, id) => `<div class="g"><div class="num ${c}">${v}</div><p><b>${lbl}</b><br>${sub}${id ? ` · <a class="comolink" href="#como-${id}">como?</a>` : ''}</p></div>`;
   const sev = S.sev ? Math.max(...S.sev.R.map(r => r[1])) : null, SV = ['baixo', 'baixo', 'moderado', 'alto'];
   $('gauges').innerHTML = B ? (
-    g(pct(B.p1), 'Próxima 1h', tier(B.p1)[1], 'radar + ensembles') + g(pct(B.p3), 'Próximas 3h', tier(B.p3)[1], 'chance de ≥0,2 mm') + g(pct(B.p6), 'Próximas 6h', tier(B.p6)[1], 'chance de ≥0,2 mm') +
-    g(pct(B.p12), 'Próximas 12h', tier(B.p12)[1], `≥20 mm: ${pct(B.heavy)}`) + g(N ? f1(N.acc1) + ' mm' : '—', 'Última hora', N && N.acc1 >= .2 ? 't1' : 'mut', N ? `radar · 2h: ${f1(N.acc2)} mm` : 'radar indisponível') +
-    g(sev == null ? '—' : `<span style="font-size:.72em">${SV[sev]}</span>`, 'Tempo severo', ['t0', 't0', 't2', 't4'][sev ?? 0], 'ver seção Tempo severo')) : '<p class="mut">Carregando previsões…</p>';
+    g(pct(B.p1), 'Próxima 1h', tier(B.p1)[1], 'radar + ensembles', 'chance') + g(pct(B.p3), 'Próximas 3h', tier(B.p3)[1], 'chance de ≥0,2 mm', 'chance') + g(pct(B.p6), 'Próximas 6h', tier(B.p6)[1], 'chance de ≥0,2 mm', 'chance') +
+    g(pct(B.p12), 'Próximas 12h', tier(B.p12)[1], `≥20 mm: ${pct(B.heavy)}`, 'chance') + g(N ? f1(N.acc1) + ' mm' : '—', 'Última hora', N && N.acc1 >= .2 ? 't1' : 'mut', N ? `radar · 2h: ${f1(N.acc2)} mm` : 'radar indisponível', 'mm') +
+    g(sev == null ? '—' : `<span style="font-size:.72em">${SV[sev]}</span>`, 'Tempo severo', ['t0', 't0', 't2', 't4'][sev ?? 0], 'ver seção Tempo severo', 'severo')) : '<p class="mut">Carregando previsões…</p>';
 }
 
 /* ---------------- render: faixa no ponto ---------------- */
@@ -572,7 +572,7 @@ function renderSevere() {
   const V = S.sev; if (!V) { $('risks').innerHTML = '<p class="err">Perfil vertical indisponível.</p>'; $('sevtab').innerHTML = ''; return; }
   const LV = [['baixo', 't0'], ['baixo', 't0'], ['moderado', 't2'], ['alto', 't4']];
   $('risks').style.gridTemplateColumns = 'repeat(auto-fit,minmax(220px,1fr))';
-  $('risks').innerHTML = V.R.map(([n, l, w]) => `<div class="risk"><b>${n}</b><div class="lv ${LV[l][1]}">${LV[l][0]}</div><p>${esc(w)}</p></div>`).join('');
+  $('risks').innerHTML = V.R.map(([n, l, w]) => `<div class="risk"><b>${n}</b><div class="lv ${LV[l][1]}">${LV[l][0]}</div><p>${esc(w)} · <a class="comolink" href="#como-severo">como?</a></p></div>`).join('');
   const A = V.A, cols = A.map((a, i) => i);
   const rows = [
     ['MLCAPE', a => a.ml.cape, v => v >= 2500 ? 3 : v >= 1000 ? 2 : v >= 500 ? 1 : 0, f0], ['MUCAPE', a => a.mu.cape, v => v >= 2500 ? 3 : v >= 1000 ? 2 : v >= 500 ? 1 : 0, f0],
@@ -726,7 +726,7 @@ async function loadAll() {
     await Promise.all(tasks);
     await resolveGeo(); await loadInmet().catch(e => setStatus('Avisos INMET', false, e.message));
     for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
-    for (const f of [renderResumo, renderHero, renderPlacar, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
+    for (const f of [renderResumo, renderHero, renderPlacar, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus, renderComoApp]) try { f(); } catch (e) { console.error(f.name, e); }
     renderSounding().catch(e => console.error(e));
     checkAlerts();
     S.ultimaCompleta = Date.now(); S.ultimaVigia = Date.now(); S.ultimoSat = Date.now(); mostraHora();
@@ -767,13 +767,16 @@ async function vigia() {
     }
     if (novoRadar || novoProd || novoSat) {
       for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
-      for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderSevere, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
+      for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderSevere, renderStatus, renderComoApp]) try { f(); } catch (e) { console.error(f.name, e); }
       checkAlerts();
     }
     if (novoMedio) { for (const f of [renderOfficial, renderResumo, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); } if (!(novoRadar || novoProd || novoSat)) { try { renderMap(); } catch (e) {} checkAlerts(); } }
     S.ultimaVigia = Date.now(); mostraHora();
   } finally { busy = false; }
 }
+
+// Seção "Como cada número é calculado" (como.js)
+function renderComoApp() { if (typeof renderComo === 'function') renderComo({ S, $, esc, f0, f1, pct, fmtT, fmtHH, DET, placarAqui }); }
 
 /* ---------------- eventos ---------------- */
 function initUI() {

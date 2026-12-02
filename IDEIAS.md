@@ -5,6 +5,15 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 — Atualização dos dados, servidor próprio e "como calculamos"
+
+- **Com o site aberto** (feito): radar e satélite/raios do robô a cada 1 min; satélite da NASA, INMET e imagens a cada 5 min; modelos, sondagem e placar a cada 15 min. Só redesenha quando chega dado novo.
+- **Com o site fechado** só o robô trabalha (placar, pesos e médias são do robô, não do site). Problema em aberto: o agendamento do GitHub não disparou sozinho nenhuma vez em 02/12 (só rodou disparado à mão).
+- **Servidor próprio — DEPOIS** (o Pedro pediu para deixar para depois): ele tem **outro computador** (não o Mac) para deixar ligado. Plano: esse computador roda o robô no horário certo (a cada 1–5 min) e faz push para as branches `dados`/`produtos`; o site continua lendo do GitHub; nada de abrir portas para a internet; segredos guardados nesse computador; GitHub Actions fica como reserva. Alternativa sem computador: serviço externo de agendamento chamando o `workflow_dispatch` (precisa de um token do GitHub).
+- **"Como calculamos"** (feito): cada número da tela tem um link "como?" que abre a explicação com o método, os números de agora e a confiabilidade (`como.js`).
+- **Achado — pesos do placar cedo demais:** com 1 dia (54 horas, 8 com chuva) o robô já publicou pesos; todos os centros tiveram BSS muito negativo, foram para ×0,5 e ficaram em ×0,87 depois do encolhimento — iguais entre si. Efeito: o peso não diferencia ninguém e desliga a verificação de 2 h contra o radar (que diferenciava). **Sugestão:** só publicar pesos com ≥30 horas de chuva em ≥3 dias diferentes.
+- **Tempo severo vem de um modelo só (GFS).** Melhoria possível: calcular também com o ECMWF (o site já carrega o perfil dele na sondagem) e mostrar quando os dois concordam.
+
 ## 02/12/2026 — Estação Simepar de Campo Mourão, CEMADEN e o projeto "AgroRadar"
 
 - **Estação Simepar Campo Mourão** (`https://www.simepar.br/simepar/dados_estacoes/24075240`): a página traz as últimas 24 h, de hora em hora, com chuva, temperatura, umidade, pressão e vento, embutidas no HTML do gráfico. Em 02/12 marcou 11,2 mm (03–04 h) e 3,0 mm (04–05 h). O radar do robô estimou ~9,3 e ~2,6 mm (média dos quadros num raio de 4 km; no raio de 15 km, ~6,1 e ~3,0): **o radar como verdade está razoável aqui**.

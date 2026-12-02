@@ -72,6 +72,7 @@ ul.erros li{margin:6px 0}
 .g .num{font-size:34px;font-weight:700;line-height:1.05;overflow-wrap:anywhere}.g p{margin:2px 0 0;font-size:13.5px;color:var(--mut)}.g b{color:var(--ink)}
 .t0{color:var(--ok)}.t1{color:#9fd8ff}.t2{color:var(--y)}.t3{color:var(--o)}.t4{color:var(--r)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+details.como{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 10px;scroll-margin-top:70px}details.como summary{cursor:pointer;padding:13px 16px;font-weight:700}details.como[open] summary{border-bottom:1px solid var(--line)}.comobody{padding:4px 16px 14px}.comobody ol,.comobody ul{padding-left:20px}.comobody li{margin:4px 0}.agora{border-left:3px solid var(--rain);padding:2px 0 2px 12px;margin:12px 0}.conf{padding:9px 12px;border-radius:8px;margin:12px 0 4px}.conf-boa{background:#0f3326}.conf-media{background:#3a3208}.conf-baixa{background:#4a1a12}a.comolink{font-size:12.5px;font-weight:600;white-space:nowrap}h2 a.comolink{font-size:13px;margin-left:6px}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .fig{position:relative;height:260px;overflow:hidden}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
@@ -138,7 +139,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
 </header>
 <nav class="jump" aria-label="Seções"><div>
-  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#fontes">Fontes</a>
+  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#como">Como calculamos</a><a href="#fontes">Fontes</a>
 </div></nav>
 
 <section class="band" id="resumo" aria-live="polite">
@@ -152,7 +153,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <h3 class="rh3">Próximas 12 horas</h3>
     <div class="rhours" id="rhours"></div>
     <p class="mut sm" id="rconf" style="margin:10px 0 0"></p>
-    <p class="mut xs" style="margin:6px 0 0">Quer saber de onde vem isso? Desça a página: radar ao vivo, modelos, placar de acertos e dados técnicos.</p>
+    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
   </div>
 </section>
 
@@ -161,6 +162,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <p class="kick" id="vkick">Lendo radar, satélite e modelos…</p>
     <div class="big" id="vbig">—</div>
     <p class="bigsub" id="vsub"></p>
+    <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
     <p class="lead" id="vtxt"></p>
     <div class="chips" id="chips"></div>
   </div>
@@ -183,8 +185,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 </section>
 
 <section class="band grid2" id="celulas">
-  <div class="card"><h2>Células de tempestade (≥40 dBZ)</h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
-  <div class="card"><h2>Nuvens crescendo rápido (satélite)</h2><p class="mut sm" style="margin:0 0 8px">Topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><div id="satbox"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2>Células de tempestade (≥40 dBZ) <a class="comolink" href="#como-celulas">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2>Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><div id="satbox"><p class="mut">Carregando…</p></div></div>
 </section>
 
 <section class="band" id="previsao">
@@ -207,7 +209,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 </section>
 
 <section class="band" id="severo">
-  <h2>Risco de tempo severo (indicativo)</h2>
+  <h2>Risco de tempo severo (indicativo) <a class="comolink" href="#como-severo">como calculamos</a></h2>
   <div class="grid3" id="risks"></div>
   <h3>Parâmetros nas próximas 24h (GFS, calculados aqui)</h3>
   <p class="mut sm" style="margin:0 0 8px">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p>
@@ -237,6 +239,12 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
     <div class="card"><h3 style="margin-top:0">GOES-19 infravermelho (Sul da América do Sul)</h3><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
   </div>
+</section>
+
+<section class="band" id="como">
+  <h2>Como cada número é calculado</h2>
+  <p class="mut sm" style="margin:0 0 10px">Clique num item para abrir. Cada um explica o método, mostra os números que entraram no cálculo agora e diz o quanto dá para confiar.</p>
+  <div id="comobox"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="fontes">
@@ -270,5 +278,6 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 <script src="nowcast.js"></script>
 <script src="combina.js"></script>
 <script src="app.js"></script>
+<script src="como.js"></script>
 </body>
 </html>

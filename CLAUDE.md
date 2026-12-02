@@ -3,12 +3,13 @@
 Site estático (HTML + JS puro, sem build) publicado no GitHub Pages (https://pedroh-tardivo.github.io/painel-tempo/, repo público `PedroH-Tardivo/painel-tempo`). Mostra o tempo agora e nas próximas horas para um ponto (padrão: Campo Mourão/PR), juntando radar, satélite, modelos, ensembles, sondagem e dados oficiais. Um robô no GitHub Actions guarda o que cada fonte previu, verifica contra o que aconteceu e ajusta pesos e calibração sozinho.
 
 ## Estrutura
-- `index.html` — layout e CSS (tema escuro, fonte Barlow/Barlow Condensed). Carrega Leaflet 1.9.4 do cdnjs. Ordem: **Resumo** (linguagem simples para leigos) → agora em detalhe → mapa → células → previsão → **Placar** → severo → sondagem → oficial → fontes.
+- `index.html` — layout e CSS (tema escuro, fonte Barlow/Barlow Condensed). Carrega Leaflet 1.9.4 do cdnjs. Ordem: **Resumo** (linguagem simples para leigos) → agora em detalhe → mapa → células → previsão → **Placar** → severo → sondagem → oficial → mais mapas → **como calculamos** → fontes.
 - `thermo.js` — termodinâmica de sondagem: parcelas SB/ML/MU, CAPE/CIN (com temperatura virtual), LCL/LFC/EL, LI, K, TT, água precipitável, isotermas, bulbo úmido, cisalhamento, Bunkers, SRH, SCP, EHI, SHIP. Exporta `Thermo` (browser) ou `module.exports` (Node).
 - `nowcast.js` — leitura quantitativa do radar (RainViewer) e do satélite GOES-19 IR (NASA GIBS). `Nowcast.radar(rv, lat, lon, {images})`, `Nowcast.satellite(lat, lon)`, `irTiles/geoTiles` (camadas do mapa), `irPalette` (legenda).
 - `combina.js` — **lista de modelos (DET, ENSF), URLs do Open-Meteo, verificação de 2 h contra o radar e a combinação radar + ensembles**. É o mesmo código no site e no robô (Node), então a previsão registrada é a que o site mostra. Mudou a lista de modelos? Mude aqui.
 - `app.js` — carrega dados, chama `Combina`, desenha a interface.
-- `tempo-agora.html` — versão arquivo único (JS embutido). **Não editar à mão**: gerar com `python3 gerar-arquivo-unico.py` depois de mexer em index.html/JS.
+- `como.js` — seção "Como cada número é calculado" (método, números usados agora e confiabilidade de cada item). O `app.js` guarda tudo num bloco fechado e chama `renderComo({ S, $, esc, … })`. **Mudou um cálculo? Atualize o texto aqui.** Os números da tela têm links `#como-<id>` que abrem o item.
+- `tempo-agora.html` — versão arquivo único (os 5 JS embutidos). **Não editar à mão**: gerar com `python3 gerar-arquivo-unico.py` depois de mexer em index.html/JS.
 - `manifest.webmanifest`, `sw.js`, `icon*.png`, `icon.svg` — PWA (instalável no celular). O service worker NÃO faz cache: os dados são sempre ao vivo.
 - `robo/` — o robô (ver abaixo). `.github/workflows/` — os dois workflows.
 
