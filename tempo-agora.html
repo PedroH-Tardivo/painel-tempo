@@ -1353,7 +1353,7 @@ async function getJ(url, ms = 25000, tries = 2) {
 function setStatus(k, ok, note, time) { S.status[k] = { ok, note, time: time ?? Date.now() }; }
 const normName = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const kmBetween = (a, b, c, d) => { const R = Math.PI / 180, x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return 6371 * Math.hypot(x, y); };
-// O robô só verifica Campo Mourão e as estações até 150 km (robo/pontos.py). Longe disso, o placar não vale para o local escolhido.
+// O robô só verifica Campo Mourão, as estações do INMET até 150 km e as cidades com pluviômetro do CEMADEN até 200 km (robo/pontos.py). Longe disso, o placar não vale para o local escolhido.
 const ROBO = { lat: -24.0458, lon: -52.3831, nome: 'Campo Mourão', raio: 300 };
 const roboKm = () => kmBetween(LOC.lat, LOC.lon, ROBO.lat, ROBO.lon);
 const placarAqui = () => roboKm() <= ROBO.raio ? S.placar : null;
@@ -1371,7 +1371,7 @@ const ll = () => `latitude=${LOC.lat.toFixed(4)}&longitude=${LOC.lon.toFixed(4)}
 async function loadDet() {
   const extra = DET.filter(Combina.extraOM);
   // Modelos extras (passo de 3–6 h, às vezes lentos) vão em pedidos à parte: se falharem, os principais seguem.
-  // O WRF do INPE (modelo brasileiro) vem do robô: só existe nos pontos dele (Campo Mourão e estações até 150 km).
+  // O WRF do INPE (modelo brasileiro) vem do robô: só existe nos pontos dele (Campo Mourão, estações e cidades até 200 km).
   const [j, wrf, ...ex] = await Promise.all([getJ(Combina.detUrl(LOC.lat, LOC.lon, DET.filter(Combina.doOpenMeteo)), 40000),
     getJ(DADOS + 'inpe/wrf.json?t=' + Math.floor(Date.now() / 300000), 20000, 1).catch(() => null),
     ...extra.map(d => getJ(Combina.detUrl(LOC.lat, LOC.lon, [d]), 40000).catch(() => null))]);
@@ -1901,12 +1901,18 @@ const PL = { jan: '30d', banda: 'todas' };
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
-    : d <= ROBO.raio ? `<p class="sm">📍 O placar é medido em <b>${ROBO.nome}</b> e nas estações até 150 km de lá (o local escolhido fica a ${f0(d)} km). Os pesos aprendidos são usados aqui porque o clima é parecido, mas não foram conferidos neste ponto.</p>`
+    : d <= ROBO.raio ? `<p class="sm">📍 O placar é medido em <b>${ROBO.nome}</b>, nas estações do INMET até 150 km e em cidades com pluviômetro até 200 km de lá (o local escolhido fica a ${f0(d)} km). Os pesos aprendidos são usados aqui porque o clima é parecido, mas não foram conferidos neste ponto.</p>`
     : `<p class="sm b-orange" style="padding:8px 10px;border:1px solid;border-radius:8px">📍 Este placar é de <b>${ROBO.nome}/PR</b> e arredores, a ${f0(d)} km do local escolhido. Por isso os pesos e a calibração do robô <b>não</b> estão sendo usados aqui: a previsão deste local usa a verificação das últimas 2 h contra o radar daqui.</p>`;
   if (!P || !P.casos) {
     el.innerHTML = aviso + `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
   }
-  const pts = (P.pontos || []).map(p => `${esc(p.nome)} (${Object.entries(p.verdade || {}).map(([f, n]) => `${esc(f)}: ${n}`).join(', ') || 'sem casos'})`).join(' · ');
+  // pontos principais um a um; as cidades do CEMADEN (só para o placar) resumidas numa linha
+  const vtxt = p => Object.entries(p.verdade || {}).map(([f, n]) => `${esc(f)}: ${n}`).join(', ') || 'sem casos';
+  const cids = (P.pontos || []).filter(p => p.tipo === 'cemaden'), cComCaso = cids.filter(p => Object.keys(p.verdade || {}).length);
+  const pts = (P.pontos || []).filter(p => p.tipo !== 'cemaden').map(p => `${esc(p.nome)} (${vtxt(p)})`).join(' · ')
+    + (cids.length ? ` · mais ${cids.length} cidades com pluviômetro do CEMADEN até 200 km (${cComCaso.length} já com horas verificadas)` : '');
+  // erro da chegada por prazo ("disse 120 min: errou quanto?")
+  const porPrazo = l => (l || []).map(b => `${b.de}–${b.ate} min: ${f0(b.erro_mediano_min)} min de erro, em média chega ${b.vies_min >= 0 ? f0(b.vies_min) + ' min depois' : f0(-b.vies_min) + ' min antes'}${b.na_faixa != null ? `, ${pct(b.na_faixa)} na faixa` : ''} (${b.casos})`).join('; ');
   const bt = (k, v, l) => `<button type="button" class="tab" data-pl="${k}" data-v="${v}" aria-selected="${PL[k] === v}">${l}</button>`;
   const nota = m => m && m.bss != null ? Math.round(m.bss * 100) : null;
   const fontes = (P.fontes || []).map(f => ({ f, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n >= 5).sort((a, b) => (b.m.bss ?? -9) - (a.m.bss ?? -9));
@@ -1916,6 +1922,8 @@ function renderPlacar() {
   const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
   const nc = `<ul class="sm"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
+    + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): ${porPrazo(N.chegada_por_prazo)}.</li>` : '')
+    + `<li>Chegada conferida <b>no chão</b> (pluviômetros do CEMADEN a até 5 km do ponto): ${N.chao_casos ? `erro típico de <b>${f0(N.chao_erro_mediano_min)} min</b>, em média ${N.chao_vies_min >= 0 ? f0(N.chao_vies_min) + ' min depois' : f0(-N.chao_vies_min) + ' min antes'} do previsto${N.chao_na_faixa != null ? `, ${pct(N.chao_na_faixa)} dentro da faixa` : ''} (${N.chao_casos} casos, ${N.chao_falso_alarme} sem chuva no pluviômetro)${N.chao_por_prazo && N.chao_por_prazo.length > 1 ? `. Por prazo: ${porPrazo(N.chao_por_prazo)}` : ''}` : `ainda sem casos${N.chao_pontos ? ` (${N.chao_pontos} pontos com pluviômetro perto)` : ''}`}${N.chao_casos_sem_horario ? `. Choveu no pluviômetro em até 2 h sem o site dar horário: ${N.chao_chuva_sem_aviso} de ${N.chao_casos_sem_horario}` : ''}. <a class="comolink" href="#como-chao">como?</a></li>`
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
     + `<li>Chuva que veio sem aviso (o site não deu horário e choveu em até 2 h): ${N.casos_sem_horario ? `${N.chuva_sem_aviso} de ${N.casos_sem_horario} casos` : 'ainda sem casos'}.</li>`
     + `<li>"Deve parar por volta das…": ${N.fim_casos_faixa ? `parou dentro da faixa <b>${pct(N.fim_na_faixa)}</b> das vezes (${N.fim_casos_faixa} casos; meta ~80%)` + (N.fim_casos_erro ? `; erro típico de ${f0(N.fim_erro_mediano_min)} min, em média ${N.fim_vies_min >= 0 ? f0(N.fim_vies_min) + ' min depois' : f0(-N.fim_vies_min) + ' min antes'} do previsto` : '') : 'ainda sem casos'}${N.fim_mais3h_casos ? `. "Mais de 3 horas": certo em ${pct(N.fim_mais3h_acerto)} (${N.fim_mais3h_casos} casos)` : ''}.</li>`
@@ -2280,6 +2288,17 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       : comoAgora('Agora', '<p class="sm">Não chove aqui e não há chegada prevista: estas frases não se aplicam.</p>')}
     ${comoConf('media', `Raios são medição (boa), mas o GLM perde ~10–30% dos raios e a lista chega com o atraso do robô. A forma do eco é uma <b>descrição</b> do radar, não uma previsão: conferida a olho contra o radar real em 02/12/2026 (MS, SP, MG e RJ), e os limiares podem mudar. A estação mostra o que já aconteceu em outro lugar; a chuva pode mudar até chegar aqui. ${nowcastPl && nowcastPl.raios_casos_aviso ? `No placar, quando o site disse "tem raios", houve raio a até 15 km em ${pct(nowcastPl.raios_aviso_certo)} das vezes (${nowcastPl.raios_casos_aviso} casos); trovoada sem aviso: ${nowcastPl.raios_trovoada_sem_aviso} de ${nowcastPl.raios_casos_sem_aviso}.` : 'O placar confere "tem raios" (houve raio a até 15 km na hora seguinte?); ainda sem casos.'}`)}`]);
 
+  const NP = nowcastPl || {};
+  itens.push(['chao', 'Como o placar confere a chegada da chuva (no radar e no chão)', `
+    <p>Cada vez que o robô roda (a cada ~30 min), ele grava o que o site diria em Campo Mourão, nas estações do INMET até 150 km e em ~30 cidades com pluviômetro do CEMADEN até 200 km. Depois que as 3 horas seguintes passam, confere de dois jeitos:</p>
+    <ol>
+      <li><b>No radar:</b> o primeiro quadro com 20 dBZ ou mais a ~2 km do ponto (a mesma régua do "chovendo"). Mede o erro do horário, o viés (chegou antes ou depois), quantas vezes caiu dentro da faixa e os alarmes falsos.</li>
+      <li><b>No chão:</b> os pluviômetros do CEMADEN a até 5 km do ponto (nas cidades, o ponto fica em cima de um pluviômetro). O começo da chuva é a primeira medição com chuva depois da previsão; só conta quando o pluviômetro estava seco na meia hora antes, mandou dado antes e depois da janela, e a medição com chuva veio até 20 min depois da anterior (senão não dá para saber quando começou).</li>
+      <li><b>Por prazo:</b> os erros são separados pela chegada prevista (0–30, 30–60, 60–120 e 120–180 min), para saber quanto vale um "chuva em 120 minutos".</li>
+    </ol>
+    ${comoAgora('Agora', `<ul class="sm"><li>Radar: ${NP.casos_chegada ? `${NP.casos_chegada} chegadas conferidas` : 'ainda sem casos'}.</li><li>Chão: ${NP.chao_casos ? `${NP.chao_casos} chegadas conferidas` : 'ainda sem casos'}${NP.chao_pontos ? `, ${NP.chao_pontos} pontos com pluviômetro perto` : ''}${NP.chao_intervalo_min ? `; durante a chuva os pluviômetros mandam dado a cada ~${f0(NP.chao_intervalo_min)} min` : ''}${NP.chao_descartados ? `; ${NP.chao_descartados} casos descartados porque não dava para saber quando a chuva começou` : ''}.</li></ul>`)}
+    ${comoConf('media', 'O pluviômetro só marca a partir de 0,2 mm; com chuva fraca isso leva alguns minutos, então no chão a chuva tende a "chegar" um pouco depois do radar. E o pluviômetro é um ponto: uma chuva que passou a 2 km (o radar conta) pode não cair nele, então o "alarme falso" no chão sai maior que no radar. Por isso os dois são mostrados lado a lado.')}`]);
+
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;
@@ -2290,7 +2309,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>Pelos modelos:</b> ${nMem || 212} simulações (ensembles) de 6 centros: ECMWF, AIFS (IA do ECMWF), GFS, ICON, UKMO e GEM. Cada centro roda o mesmo modelo várias vezes, com pequenas diferenças no início. A chance de cada centro é a fração das simulações com 0,2 mm ou mais naquela hora.</li>
       <li><b>Peso de cada centro:</b> ${B && B.fontePeso === 'placar' ? `aprendido pelo robô no placar (de ×0,5 a ×1,5 conforme o acerto, puxado para ×1 enquanto há poucos casos). Hoje ele tem ${P.casos.toLocaleString('pt-BR')} horas verificadas, ${P.casos_chuva} com chuva.` : 'por enquanto vem de quanto cada modelo acertou nas últimas 2 h, comparado com o radar (entre ×0,5 e ×1,5). Quando o placar tiver casos suficientes (≥30 horas com chuva, em ≥3 dias diferentes), passa a ser o peso aprendido pelo robô.'}</li>
       <li><b>Mistura:</b> chance = peso do radar × chance do radar + (1 − peso do radar) × chance dos modelos. O peso do radar é e<sup>−t/120</sup>, com t = minutos entre o quadro de radar e o meio da hora: perto de 100% na hora em andamento, ~60% na seguinte, ~35% na outra (os valores de agora estão na tabela). A projeção do radar vai só até 3 h; depois disso, só os modelos.</li>
-      <li><b>Calibração:</b> ${P && P.calibracao && P.calibracao.aplicar ? 'ligada: as chances são corrigidas pela tabela do placar (se o site dizia 30% e choveu em 20% dessas horas, passa a dizer 20%).' : 'ainda desligada (precisa de ≥300 horas verificadas e ≥30 horas com chuva).'}</li>
+      <li><b>Calibração:</b> ${P && P.calibracao && P.calibracao.aplicar ? 'ligada: as chances são corrigidas pela tabela do placar (se o site dizia 30% e choveu em 20% dessas horas, passa a dizer 20%).' : 'ainda desligada (precisa de ≥300 horas verificadas e ≥30 horas com chuva em ≥3 dias diferentes: um dia só de chuva ensinaria a correção errada).'}</li>
       <li><b>Períodos (3 h, 6 h, 12 h):</b> do radar vale a maior chance do período. Dos modelos vale a fração de simulações que chovem em pelo menos uma hora do período. Se já está chovendo, a chance da próxima hora fica em no mínimo 97%.</li>
     </ol>
     ${H.length ? comoAgora('Agora, hora a hora', comoTab(['Hora', 'Peso do radar', 'Chance pelo radar', 'Chance pelos modelos', 'Mistura', 'Mostrada'], H.map(h => [`${fmtHH(h.start)}–${fmtHH(h.end)}`, pct(h.w), h.pn == null ? '—' : pct(h.pn), pct(h.pe), pct(h.pb), `<b>${pct(h.p)}</b>`]))) : ''}

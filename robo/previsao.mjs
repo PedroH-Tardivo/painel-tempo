@@ -85,22 +85,45 @@ const lista = x => Array.isArray(x) ? x : [x];
 const pontos = JSON.parse(fs.readFileSync(path.join(DADOS, 'pontos.json'), 'utf8')).pontos;
 let placar = null; try { placar = JSON.parse(fs.readFileSync(path.join(DADOS, 'placar.json'), 'utf8')); } catch (e) { /* ainda não há */ }
 let wrf = null; try { wrf = JSON.parse(fs.readFileSync(path.join(DADOS, 'inpe', 'wrf.json'), 'utf8')); } catch (e) { /* robo/inpe.py ainda não rodou */ }
-const lats = pontos.map(p => p.lat), lons = pontos.map(p => p.lon);
 const { DET, ENSF } = Combina;
 
-console.log(`pontos: ${pontos.map(p => p.id).join(', ')}`);
+/* ---------- por ponto: quem recebe previsão dos modelos nesta rodada ---------- */
+const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar'];
+const CAB = COLS.join(',');
+const horaEmissao = Math.floor(agora / 3600e3) * 3600e3;
+const arqPrev = arquivoDoDia('previsoes', agora);
+const jaEmitido = [...chavesExistentes(arqPrev, 1)].some(k => k.slice(0, 13) === iso(horaEmissao).slice(0, 13));
+const horaUTC = new Date(agora).getUTCHours();
+const prazoMax = horaUTC % 6 === 0 ? 24 : 12; // 13–24 h só 4×/dia: bastante caso, arquivo menor
+// Cidades do CEMADEN (tipo 'cemaden', só para o placar): previsão dos modelos de 3 em 3 h. As horas de chuva contam
+// uma vez por ponto × hora, então isso não tira casos; só poupa o Open-Meteo (cada ponto conta como um pedido).
+// O nowcast roda em todos os pontos a cada rodada (não usa o Open-Meteo).
+const principais = pontos.filter(p => p.tipo !== 'cemaden'), cidades = pontos.filter(p => p.tipo === 'cemaden');
+const lotes = jaEmitido ? [] : [principais, ...(horaUTC % 3 === 0 && cidades.length ? [cidades] : [])];
+
+console.log(`pontos: ${principais.map(p => p.id).join(', ')} + ${cidades.length} cidades do CEMADEN · modelos: ${jaEmitido ? 'já registrados nesta hora' : lotes.map(l => l.length).join(' + ') + ' pontos'}`);
+// Open-Meteo por lote (um lote que falha não derruba o outro nem o nowcast)
+async function openMeteo(pts) {
+  const la = pts.map(p => p.lat), lo = pts.map(p => p.lon);
+  const [detP, ensP, ...extrasP] = await Promise.allSettled([
+    json(Combina.detUrl(la, lo, DET.filter(Combina.doOpenMeteo))), json(Combina.ensUrl(la, lo)),
+    ...DET.filter(Combina.extraOM).map(d => json(Combina.detUrl(la, lo, [d]), 2))
+  ]);
+  if (detP.status !== 'fulfilled' && ensP.status !== 'fulfilled') console.error(`Open-Meteo indisponível (${pts.length} pontos):`, detP.reason?.message, ensP.reason?.message);
+  const det = detP.status === 'fulfilled' ? lista(detP.value) : null, ens = ensP.status === 'fulfilled' ? lista(ensP.value) : null;
+  DET.filter(Combina.extraOM).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && det) lista(e.value).forEach((x, i) => Combina.mergeExtra(det[i], x, d[0])); else if (det) console.warn('extra sem dado:', d[0]); });
+  return pts.map((p, i) => [p.id, { det: det ? det[i] : null, ens: ens ? ens[i] : null }]);
+}
 const PROD = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/produtos/';
-const [detP, ensP, rvP, raiosP, satP, ...extrasP] = await Promise.allSettled([
-  json(Combina.detUrl(lats, lons, DET.filter(Combina.doOpenMeteo))),
-  json(Combina.ensUrl(lats, lons)),
+const [omP, rvP, raiosP, satP] = await Promise.allSettled([
+  Promise.all(lotes.map(openMeteo)).then(ls => new Map(ls.flat())),
   json('https://api.rainviewer.com/public/weather-maps.json'),
   json(PROD + 'raios.json?t=' + agora, 2),
-  json(PROD + 'satelite.json?t=' + agora, 2),
-  ...DET.filter(Combina.extraOM).map(d => json(Combina.detUrl(lats, lons, [d]), 2))
+  json(PROD + 'satelite.json?t=' + agora, 2)
 ]);
-if (detP.status !== 'fulfilled' && ensP.status !== 'fulfilled') { console.error('Open-Meteo indisponível:', detP.reason, ensP.reason); process.exit(1); }
-const detJ = detP.status === 'fulfilled' ? lista(detP.value) : null, ensJ = ensP.status === 'fulfilled' ? lista(ensP.value) : null;
+const om = omP.status === 'fulfilled' ? omP.value : new Map();
 const rv = rvP.status === 'fulfilled' ? rvP.value : null;
+if (!rv) console.error('RainViewer indisponível:', rvP.reason?.message);
 // raios do GLM e topo da nuvem (produtos do robô de satélite), para as frases "tem raios" e "nuvem de tempestade"
 const raios = raiosP.status === 'fulfilled' && raiosP.value.gerado ? { gerado: Date.parse(raiosP.value.gerado), lista: (raiosP.value.raios || []).map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000 })) } : null;
 let topo = null;
@@ -111,23 +134,18 @@ if (satP.status === 'fulfilled' && satP.value.tempo) {
   } catch (e) { console.warn('temp.png:', e.message); }
 }
 console.log(`raios: ${raios ? `${raios.lista.length} (gerado há ${Math.round((agora - raios.gerado) / 60000)} min)` : 'sem dado'} · topo: ${topo ? `imagem de ${Math.round((agora - topo.tempo) / 60000)} min atrás` : 'sem dado'}`);
-DET.filter(Combina.extraOM).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && detJ) lista(e.value).forEach((x, i) => Combina.mergeExtra(detJ[i], x, d[0])); else console.warn('extra sem dado:', d[0]); });
 
 /* ---------- por ponto ---------- */
-const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar'];
-const CAB = COLS.join(',');
-const horaEmissao = Math.floor(agora / 3600e3) * 3600e3;
-const arqPrev = arquivoDoDia('previsoes', agora);
-const jaEmitido = [...chavesExistentes(arqPrev, 1)].some(k => k.slice(0, 13) === iso(horaEmissao).slice(0, 13));
-const prazoMax = new Date(agora).getUTCHours() % 6 === 0 ? 24 : 12; // 13–24 h só 4×/dia: bastante caso, arquivo menor
+const t0 = Date.now();
 const linhasPrev = [], linhasRadar = new Map(), linhasNow = [];
 
-for (const [i, pt] of pontos.entries()) {
+for (const pt of pontos) {
   let N = null;
   if (rv) { try { N = await Nowcast.radar(rv, pt.lat, pt.lon, { images: false }); } catch (e) { console.warn(pt.id, 'nowcast:', e.message); } }
-  const D = detJ ? Combina.parseDet(detJ[i], agora) : null;
+  const M = om.get(pt.id) || {};
+  const D = M.det ? Combina.parseDet(M.det, agora) : null;
   Combina.juntaInpe(D, wrf, pt.lat, pt.lon, agora);
-  const E = ensJ ? Combina.parseEns(ensJ[i], agora) : null;
+  const E = M.ens ? Combina.parseEns(M.ens, agora) : null;
   const verif = Combina.verify(N, D);
   const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), Combina.calibra(placar), Nowcast.rate);
 
@@ -166,4 +184,5 @@ for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
 acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo', linhasNow);
 
+console.log(`tempo do nowcast em ${pontos.length} pontos: ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);

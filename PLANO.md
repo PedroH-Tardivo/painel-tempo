@@ -13,6 +13,8 @@ Sem medir o próprio erro, toda melhoria é palpite.
 - [x] Movimento por média de 4 pares de quadros, subpixel; chegada por 36 cenários com faixa 10–90% (c3b109a).
 - [x] Chegada e "chovendo agora" a ~2 km do ponto (antes 4,5 km); chance da próxima hora coerente com os cenários; "1 hora" em vez de "1h00".
 - [x] Robô grava a faixa (`eta_p10`, `eta_p90`, `p_chega`) no `nowcast/*.csv` e o radar a ~2 km (`dbz_2km`); o `verifica.py` mede: erro da mediana (min), viés (cedo/tarde) e **quantas chegadas caíram dentro da faixa** (meta ≈ 80%). Também conta "chuva sem aviso". Site mostra na seção Placar.
+- [x] (02/12, passos 1 e 2 do `IDEIAS.md`) Calibração só com ≥3 dias de chuva. ~33 cidades com pluviômetro do CEMADEN até 200 km nos pontos do robô: nowcast a cada rodada, modelos de 3 em 3 h, chuva por hora e medições cruas (`pluvio/`). Placar: chegada conferida **no chão** (`chao_*`) e erro da chegada por prazo (radar e chão). Falta conferir num run de verdade o intervalo das medições do CEMADEN durante a chuva (`chao_intervalo_min`).
+- [ ] Passo 3: a chegada aprendendo viés, velocidade e faixa por prazo (já se vê em 02/12: a 120–180 min a chuva veio ~40 min antes do previsto, 9 casos).
 - [ ] Com ~30 chegadas conferidas: ajustar o tamanho dos cenários (±15% / ±15°) até a faixa acertar ~80%.
 - [ ] Separar o erro por tipo de chuva (linha organizada × pancadas espalhadas).
 

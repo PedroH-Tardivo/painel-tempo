@@ -226,7 +226,7 @@ def calibracao(cs):
 
 
 # ---------------------------------------------------------------- nowcast
-def nowcast(now_rows, radar_rows, raios_rows=(), agora=None):
+def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
     """Confere o nowcast contra os quadros de radar seguintes no próprio ponto.
     Verdade = eco ≥20 dBZ num raio de ~2 km (`dbz_2km`; linhas antigas sem ela usam `dbz`, ~4,5 km) — a mesma
     régua do site para "chovendo" e "chegada". Chegada: erro e viés da mediana, fração das chegadas dentro da faixa
@@ -240,6 +240,7 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None):
         if d is not None:
             serie[r['ponto']][parse_iso(r['quadro'])] = d
     acertos, total, brier, erros_eta, falsos = 0, 0, 0.0, [], 0
+    por_prazo = []  # (eta previsto, erro real − previsto, dentro da faixa ou None) — para o erro por prazo
     na_faixa, com_faixa, sem_aviso, sem_aviso_casos = 0, 0, 0, 0
     vistos = set()
     for r in now_rows:
@@ -270,9 +271,12 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None):
                 real = (ini - t0).total_seconds() / 60
                 erros_eta.append(real - eta)
                 p10, p90 = num(r.get('eta_p10')), num(r.get('eta_p90'))
+                dentro = None
                 if p10 is not None and p90 is not None:
                     com_faixa += 1
-                    na_faixa += int(p10 - 10 <= real <= p90)  # o quadro de radar é de 10 em 10 min
+                    dentro = p10 - 10 <= real <= p90  # o quadro de radar é de 10 em 10 min
+                    na_faixa += int(dentro)
+                por_prazo.append((eta, real - eta, dentro))
         elif num(r.get('p_chega')) is not None:
             sem_aviso_casos += 1
             sem_aviso += int(ini is not None and ini <= t0 + dt.timedelta(minutes=120))
@@ -280,12 +284,92 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None):
     med = lambda a: a[len(a) // 2] if a else None
     fim, forca = fim_e_forca(now_rows, serie)
     ra = frase_raios(now_rows, raios_rows, agora or agora_utc())
+    chao = chegada_chao(now_rows, pluvio_rows)
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
             'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
-            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, **fim, **forca, **ra,
+            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, 'chegada_por_prazo': por_faixa_de_prazo(por_prazo),
+            **fim, **forca, **ra, **chao,
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
+
+
+PRAZOS_CHEGADA = ((0, 30), (30, 60), (60, 120), (120, 181))  # minutos da chegada prevista
+def por_faixa_de_prazo(itens):
+    """itens = (eta previsto, erro, dentro da faixa ou None) → erro por faixa de prazo ("disse 120 min: errou quanto?")."""
+    out = []
+    for a, b in PRAZOS_CHEGADA:
+        sub = [(e, d) for eta, e, d in itens if a <= eta < b]
+        if not sub:
+            continue
+        ab = sorted(abs(e) for e, _ in sub)
+        fx = [d for _, d in sub if d is not None]
+        out.append({'de': a, 'ate': min(b, 180), 'casos': len(sub), 'erro_mediano_min': round(ab[len(ab) // 2]),
+                    'vies_min': round(sum(e for e, _ in sub) / len(sub)), 'na_faixa': round(sum(fx) / len(fx), 3) if fx else None})
+    return out
+
+
+CHAO_KM = 5         # pluviômetros a ≤5 km do ponto
+CHAO_GAP = 20       # a 1ª medição com chuva só vale se a anterior foi ≤20 min antes (sabe-se quando começou)
+def chegada_chao(now_rows, pluvio_rows):
+    """Confere a chegada do nowcast no CHÃO, com as medições cruas dos pluviômetros do CEMADEN a ≤5 km do ponto
+    (pluvio/AAAA/MM/DD.csv, gravado pelo observacoes.py). Começo real = horário da 1ª medição > 0 depois da previsão.
+    Só conta a previsão em que:
+      - o nowcast não dizia "chovendo" e o pluviômetro estava seco nos 30 min antes;
+      - há medição antes (até 90 min antes) e depois do fim da janela de 3 h (o pluviômetro estava mandando dado);
+      - a medição com chuva veio ≤CHAO_GAP min depois da anterior (senão não se sabe quando começou).
+    Atenção: o pluviômetro marca a partir de 0,2 mm (uma "báscula"); chuva fraca leva alguns minutos para chegar
+    nisso, então espera-se um viés positivo de alguns minutos contra o radar. E o pluviômetro é um ponto: chuva que
+    passou a 2 km (o radar conta) pode não cair nele — por isso o "alarme falso" daqui é mais alto que o do radar."""
+    med = collections.defaultdict(list)  # ponto → [(t, mm)]
+    for r in pluvio_rows:
+        v, d = num(r.get('mm')), num(r.get('km'))
+        if v is None or (d is not None and d > CHAO_KM):
+            continue
+        med[r['ponto']].append((parse_iso(r['datahora']), v))
+    for k in med:
+        med[k].sort()
+    vistos, itens, falsos, sem_aviso, casos_sem, descartados, gaps = set(), [], 0, 0, 0, 0, []
+    for ms in med.values():  # intervalo entre medições durante a chuva (para saber a precisão do começo)
+        gaps += [(b[0] - a[0]).total_seconds() / 60 for a, b in zip(ms, ms[1:]) if b[1] > 0 and a[1] > 0]
+    for r in now_rows:
+        k = (r['ponto'], r['quadro'])
+        if k in vistos or r.get('movimento') != '1' or r.get('chovendo') != '0' or r['ponto'] not in med:
+            continue
+        vistos.add(k)
+        t0, ms = parse_iso(r['quadro']), med[r['ponto']]
+        mins = lambda t: (t - t0).total_seconds() / 60
+        if not any(-90 <= mins(t) <= 0 for t, _ in ms) or not any(mins(t) >= 180 for t, _ in ms):
+            continue  # pluviômetro sem dado em volta da previsão (ou a janela ainda não fechou)
+        if any(-30 < mins(t) <= 0 and v > 0 for t, v in ms):
+            continue  # já chovia no chão
+        i = next((j for j, (t, v) in enumerate(ms) if 0 < mins(t) <= 180 and v > 0), None)
+        ini = None
+        if i is not None:
+            if i == 0 or mins(ms[i][0]) - mins(ms[i - 1][0]) > CHAO_GAP:
+                descartados += 1
+                continue
+            ini = mins(ms[i][0])
+        if r['eta_min'] not in ('', None):
+            eta = float(r['eta_min'])
+            if ini is None:
+                falsos += 1
+            else:
+                p10, p90 = num(r.get('eta_p10')), num(r.get('eta_p90'))
+                dentro = p10 - 10 <= ini <= p90 + 10 if p10 is not None and p90 is not None else None
+                itens.append((eta, ini - eta, dentro))
+        elif num(r.get('p_chega')) is not None:
+            casos_sem += 1
+            sem_aviso += int(ini is not None and ini <= 120)
+    gaps.sort()
+    erros = sorted(abs(e) for _, e, _ in itens)
+    fx = [d for _, _, d in itens if d is not None]
+    return {'chao_casos': len(itens), 'chao_erro_mediano_min': round(erros[len(erros) // 2]) if erros else None,
+            'chao_vies_min': round(sum(e for _, e, _ in itens) / len(itens)) if itens else None,
+            'chao_na_faixa': round(sum(fx) / len(fx), 3) if fx else None, 'chao_falso_alarme': falsos,
+            'chao_chuva_sem_aviso': sem_aviso, 'chao_casos_sem_horario': casos_sem, 'chao_descartados': descartados,
+            'chao_intervalo_min': round(gaps[len(gaps) // 2]) if gaps else None, 'chao_por_prazo': por_faixa_de_prazo(itens),
+            'chao_pontos': len(med)}
 
 
 FORCA_DBZ = (20, 30, 40, 50)  # mesma régua do nowcast.js: 1 fraca, 2 moderada, 3 forte, 4 muito forte
@@ -498,6 +582,7 @@ def main(base):
     obs = ler_csvs(base, 'obs', JANELA + 1)
     now_rows = ler_csvs(base, 'nowcast', JANELA + 1)
     raios_rows = ler_csvs(base, 'raios', JANELA + 1)
+    pluvio_rows = ler_csvs(base, 'pluvio', JANELA + 1)
 
     verd = verdades(obs, chuva_radar(radar_rows))
     cs = [c for c in pares(prev, verd, det_nomes, agora) if c['idade_d'] <= JANELA]
@@ -525,8 +610,8 @@ def main(base):
         'casos': len(painel), 'casos_chuva': sum(c['o'] for c in painel),
         'janela_dias': JANELA, 'meia_vida_dias': MEIA_VIDA, 'limiar_mm': LIMIAR,
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
-        'nowcast': nowcast(now_rows, radar_rows, raios_rows, agora), 'erros': erros_recentes(cs, nomes_ponto),
-        'pontos': [{'id': p['id'], 'nome': p['nome'], 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
+        'nowcast': nowcast(now_rows, radar_rows, raios_rows, agora, pluvio_rows), 'erros': erros_recentes(cs, nomes_ponto),
+        'pontos': [{'id': p['id'], 'nome': p['nome'], 'tipo': p.get('tipo'), 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
         'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }
     salvar_json(pathlib.Path(base) / 'placar.json', placar)

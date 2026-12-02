@@ -50,7 +50,7 @@ jobs:
           cache-dependency-path: robo/package-lock.json
       - run: npm ci --prefix robo --no-audit --no-fund
 
-      - name: Pontos (Campo Mourão + estações INMET até 150 km)
+      - name: Pontos (Campo Mourão + estações INMET até 150 km + cidades com pluviômetro do CEMADEN até 200 km)
         run: python robo/pontos.py dados
       - name: Modelo brasileiro WRF 7 km do INPE (1 rodada por dia; pula se já tem)
         run: python robo/inpe.py dados

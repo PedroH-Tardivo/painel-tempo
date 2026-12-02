@@ -79,6 +79,17 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       : comoAgora('Agora', '<p class="sm">Não chove aqui e não há chegada prevista: estas frases não se aplicam.</p>')}
     ${comoConf('media', `Raios são medição (boa), mas o GLM perde ~10–30% dos raios e a lista chega com o atraso do robô. A forma do eco é uma <b>descrição</b> do radar, não uma previsão: conferida a olho contra o radar real em 02/12/2026 (MS, SP, MG e RJ), e os limiares podem mudar. A estação mostra o que já aconteceu em outro lugar; a chuva pode mudar até chegar aqui. ${nowcastPl && nowcastPl.raios_casos_aviso ? `No placar, quando o site disse "tem raios", houve raio a até 15 km em ${pct(nowcastPl.raios_aviso_certo)} das vezes (${nowcastPl.raios_casos_aviso} casos); trovoada sem aviso: ${nowcastPl.raios_trovoada_sem_aviso} de ${nowcastPl.raios_casos_sem_aviso}.` : 'O placar confere "tem raios" (houve raio a até 15 km na hora seguinte?); ainda sem casos.'}`)}`]);
 
+  const NP = nowcastPl || {};
+  itens.push(['chao', 'Como o placar confere a chegada da chuva (no radar e no chão)', `
+    <p>Cada vez que o robô roda (a cada ~30 min), ele grava o que o site diria em Campo Mourão, nas estações do INMET até 150 km e em ~30 cidades com pluviômetro do CEMADEN até 200 km. Depois que as 3 horas seguintes passam, confere de dois jeitos:</p>
+    <ol>
+      <li><b>No radar:</b> o primeiro quadro com 20 dBZ ou mais a ~2 km do ponto (a mesma régua do "chovendo"). Mede o erro do horário, o viés (chegou antes ou depois), quantas vezes caiu dentro da faixa e os alarmes falsos.</li>
+      <li><b>No chão:</b> os pluviômetros do CEMADEN a até 5 km do ponto (nas cidades, o ponto fica em cima de um pluviômetro). O começo da chuva é a primeira medição com chuva depois da previsão; só conta quando o pluviômetro estava seco na meia hora antes, mandou dado antes e depois da janela, e a medição com chuva veio até 20 min depois da anterior (senão não dá para saber quando começou).</li>
+      <li><b>Por prazo:</b> os erros são separados pela chegada prevista (0–30, 30–60, 60–120 e 120–180 min), para saber quanto vale um "chuva em 120 minutos".</li>
+    </ol>
+    ${comoAgora('Agora', `<ul class="sm"><li>Radar: ${NP.casos_chegada ? `${NP.casos_chegada} chegadas conferidas` : 'ainda sem casos'}.</li><li>Chão: ${NP.chao_casos ? `${NP.chao_casos} chegadas conferidas` : 'ainda sem casos'}${NP.chao_pontos ? `, ${NP.chao_pontos} pontos com pluviômetro perto` : ''}${NP.chao_intervalo_min ? `; durante a chuva os pluviômetros mandam dado a cada ~${f0(NP.chao_intervalo_min)} min` : ''}${NP.chao_descartados ? `; ${NP.chao_descartados} casos descartados porque não dava para saber quando a chuva começou` : ''}.</li></ul>`)}
+    ${comoConf('media', 'O pluviômetro só marca a partir de 0,2 mm; com chuva fraca isso leva alguns minutos, então no chão a chuva tende a "chegar" um pouco depois do radar. E o pluviômetro é um ponto: uma chuva que passou a 2 km (o radar conta) pode não cair nele, então o "alarme falso" no chão sai maior que no radar. Por isso os dois são mostrados lado a lado.')}`]);
+
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;

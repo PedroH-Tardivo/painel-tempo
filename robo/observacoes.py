@@ -20,6 +20,9 @@ import time
 from comum import SESSAO, acrescentar_csv, agora_utc, arquivo_do_dia, get, get_json, iso_min, km, ler_csvs, num
 
 CAMPOS = ['alvo', 'ponto', 'fonte', 'mm', 'detalhe']
+CAMPOS_PLUVIO = ['datahora', 'ponto', 'estacao', 'mm', 'km']
+PLUVIO_KM = 5  # medições cruas guardadas só dos pluviômetros a ≤5 km do ponto (chegada da chuva conferida no chão)
+PLUVIO = []    # preenchido por cemaden(): {datahora, ponto, estacao, mm, km}
 
 
 def inmet(pontos):
@@ -101,7 +104,9 @@ def cemaden(pontos, base):
     Valor do ponto = MEDIANA das estações até 20 km (um pluviômetro com defeito não estraga a verdade),
     tirando as estações "travadas em zero" (pluviometros_suspeitos, com as horas dos últimos 14 dias + as de agora).
     Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
-    no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora."""
+    no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora.
+    Guarda também, em PLUVIO, cada medição crua (inclusive zeros) dos pluviômetros a ≤PLUVIO_KM do ponto:
+    o verifica.py acha nelas a hora em que a chuva começou no chão e confere a chegada do nowcast."""
     email, senha = os.environ.get('CEMADEN_EMAIL'), os.environ.get('CEMADEN_SENHA')
     if not email or not senha:
         print('CEMADEN: sem credenciais (segredos CEMADEN_EMAIL/CEMADEN_SENHA) — pulando')
@@ -167,9 +172,13 @@ def cemaden(pontos, base):
                 t = dt.datetime.strptime(str(s.get('datahora')).replace('T', ' ')[:16], '%Y-%m-%d %H:%M').replace(tzinfo=dt.timezone.utc)
             except ValueError:
                 continue
-            if v is None or v < 0 or (la is not None and lo is not None and km(p['lat'], p['lon'], la, lo) > 20):
+            d = km(p['lat'], p['lon'], la, lo) if la is not None and lo is not None else None
+            if v is None or v < 0 or (d is not None and d > 20):
                 continue
-            por_est.setdefault(s.get('codestacao') or s.get('nome') or '?', []).append((t, v))
+            cod = s.get('codestacao') or s.get('nome') or '?'
+            por_est.setdefault(cod, []).append((t, v))
+            if d is not None and d <= PLUVIO_KM:
+                PLUVIO.append({'datahora': iso_min(t), 'ponto': p['id'], 'estacao': cod, 'mm': v, 'km': round(d, 1)})
         # todas as horas que dá para montar agora (as já gravadas também, para o controle de qualidade)
         agora_h = {}
         for k in range(0, 7):
@@ -258,6 +267,13 @@ def main(base):
     for arq, ls in por_dia.items():
         novas += acrescentar_csv(arq, CAMPOS, ls, ('alvo', 'ponto', 'fonte'))
     print(f'observações: {len(linhas)} lidas, {novas} novas')
+    por_dia, novas = {}, 0
+    for l in PLUVIO:
+        por_dia.setdefault(arquivo_do_dia(base, 'pluvio', dt.datetime.strptime(l['datahora'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=dt.timezone.utc)), []).append(l)
+    for arq, ls in por_dia.items():
+        novas += acrescentar_csv(arq, CAMPOS_PLUVIO, sorted(ls, key=lambda l: (l['datahora'], l['ponto'])), ('datahora', 'ponto', 'estacao'))
+    if PLUVIO:
+        print(f'pluviômetros a ≤{PLUVIO_KM} km (medições cruas): {len(PLUVIO)} lidas, {novas} novas')
 
 
 if __name__ == '__main__':
