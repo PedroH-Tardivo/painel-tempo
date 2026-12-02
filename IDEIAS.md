@@ -5,6 +5,26 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (noite) — "Só tá usando uma fonte então?" (sobre "chovendo agora", "chuva em X min" e "deve parar às…")
+
+**Resposta:** para esses três números, sim: só o radar (mosaico do RainViewer). Mas é uma fonte que já junta vários radares, e é a escolha certa para as próximas 2 horas. O resto do site usa outras fontes: a chance de chuva mistura o radar com 212 simulações de 6 centros; raios e "nuvem de tempestade" vêm do GOES-19 (GLM e infravermelho); "por onde passou" vem das estações do INMET; e o placar confere tudo com os pluviômetros do CEMADEN e do INMET.
+
+**Por que só o radar aqui:** chegar em 40 ou em 70 minutos é uma questão de onde a chuva está agora e para onde anda. Isso só o radar mede. Os modelos erram a posição da chuva em dezenas de km e o horário em horas, e misturá-los com a chegada pioraria o número. O satélite vê o topo da nuvem, não a chuva embaixo. Estações e pluviômetros dizem só "choveu aqui na última hora", com atraso.
+
+**Onde está o ponto fraco de verdade:**
+1. **Se o RainViewer falha ou atrasa**, não há chegada (o site cai para "usando só modelos"). Não existe segundo radar ao vivo, grátis e lido em número para o Paraná: Simepar e DECEA só dão imagem pronta, e o mosaico do Simepar tem fundo verde e só 3 cores (ver a seção "Radares Simepar" mais abaixo).
+2. **O radar não vê chuva nascendo nem morrendo**, e essa é a maior fonte de erro da chegada (o caso das 12h de 02/12). É aqui que outras fontes ajudam: satélite (topo esfriando) e raios (salto de raios) a 30–50 km mostram a chuva crescendo antes de o radar ver. Já está no PLANO, Fase 2.
+3. **A conversão cor → dBZ** do RainViewer é aproximada. A Fase 3 (fator radar × pluviômetro do CEMADEN) corrige os milímetros.
+
+**Veredito:** pôr uma segunda fonte "por pôr" no horário de chegada não melhora a precisão. O que vale, em ordem:
+- (a) Fase 2: satélite e raios dizendo se a chuva que vem está crescendo ou morrendo.
+- (b) Segunda opinião só para "está chovendo em cima": raio do GLM a ≤5 km ou estação com chuva, quando o radar estiver atrasado. Ganho pequeno.
+- (c) Pedir ao Simepar acesso a dado cru (pesquisa/UTFPR). É o único caminho para um segundo radar de verdade.
+
+Não implementado; esperando o Pedro.
+
+---
+
 ## 02/12/2026 (12h) — "Quero o topo mais informativo: de onde vem, como vem, que tipo de chuva, há quanto tempo chove, quando acaba"
 
 ### O que o Pedro pediu
