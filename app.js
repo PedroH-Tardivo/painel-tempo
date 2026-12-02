@@ -45,17 +45,21 @@ const dirTo = (a, b, c, d) => { const R = Math.PI / 180, e = (d - b) * Math.cos(
 const cache = (k, ttlMs, fn) => async () => { try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttlMs) return c.v; } catch (e) {} const v = await fn(); try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} return v; };
 
 /* ---------------- definições de modelos ---------------- */
-const DET = [['ecmwf_ifs', 'ECMWF 9 km', 'ECMWF'], ['ecmwf_aifs025_single', 'AIFS (IA)', 'AIFS'], ['gfs_seamless', 'GFS', 'GFS'], ['icon_seamless', 'ICON', 'ICON'], ['ukmo_seamless', 'UKMO', 'UKMO'], ['gem_seamless', 'GEM', 'GEM'], ['meteofrance_seamless', 'ARPEGE', null], ['jma_seamless', 'JMA', null]];
+const DET = [['ecmwf_ifs', 'ECMWF 9 km', 'ECMWF'], ['ecmwf_aifs025_single', 'AIFS (IA)', 'AIFS'], ['gfs_seamless', 'GFS', 'GFS'], ['icon_seamless', 'ICON', 'ICON'], ['ukmo_seamless', 'UKMO', 'UKMO'], ['gem_seamless', 'GEM', 'GEM'], ['meteofrance_seamless', 'ARPEGE', null], ['jma_seamless', 'JMA', null], ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1]]; // 4º campo = extra: pedido à parte e opcional
 const ENSF = [['ecmwf_ifs025_ensemble', 'ECMWF'], ['ecmwf_aifs025_ensemble', 'AIFS'], ['ncep_gefs025', 'GFS'], ['icon_seamless_eps', 'ICON'], ['ukmo_global_ensemble_20km', 'UKMO'], ['gem_global_ensemble', 'GEM']];
 const LEV_GFS = [1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200, 150, 100];
 const LEV_EC = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100];
 const ll = () => `latitude=${LOC.lat.toFixed(4)}&longitude=${LOC.lon.toFixed(4)}&timezone=auto`;
 
 async function loadDet() {
-  const j = await getJ(`https://api.open-meteo.com/v1/forecast?${ll()}&hourly=precipitation,weather_code,cape,wind_gusts_10m,temperature_2m,dew_point_2m&models=${DET.map(d => d[0]).join(',')}&past_hours=3&forecast_hours=25`);
+  const q = list => `https://api.open-meteo.com/v1/forecast?${ll()}&hourly=precipitation,weather_code,cape,wind_gusts_10m,temperature_2m,dew_point_2m&models=${list.map(d => d[0]).join(',')}&past_hours=3&forecast_hours=25`;
+  const extra = DET.filter(d => d[3]);
+  // Modelos extras (passo de 3–6 h, às vezes lentos) vão em pedidos à parte: se falharem, os principais seguem.
+  const [j, ...ex] = await Promise.all([getJ(q(DET.filter(d => !d[3])), 40000), ...extra.map(d => getJ(q([d]), 40000).catch(() => null))]);
+  ex.forEach((e, k) => { if (!e || !e.hourly || e.hourly.time.length !== j.hourly.time.length) return; for (const key in e.hourly) if (key !== 'time') j.hourly[key.endsWith('_' + extra[k][0]) ? key : key + '_' + extra[k][0]] = e.hourly[key]; });
   S.tz = j.timezone || S.tz; const off = j.utc_offset_seconds || 0; const T = j.hourly.time.map(t => ep(t, off));
   let i0 = 0; for (let i = 0; i < T.length; i++) if (T[i] <= Date.now()) i0 = i;
-  S.det = { h: j.hourly, T, i0, elev: j.elevation }; setStatus('Modelos determinísticos (8)', true, `${DET.length} modelos`);
+  S.det = { h: j.hourly, T, i0, elev: j.elevation }; setStatus('Modelos determinísticos', true, `${DET.filter(([m]) => (j.hourly['precipitation_' + m] || []).some(v => v != null)).length} de ${DET.length} modelos`);
 }
 async function loadEns() {
   const j = await getJ(`https://ensemble-api.open-meteo.com/v1/ensemble?${ll()}&hourly=precipitation&models=ecmwf_ifs025,ecmwf_aifs025,gfs025,icon_seamless,ukmo_global_ensemble_20km,gem_global_ensemble&past_hours=3&forecast_hours=25`);
@@ -66,7 +70,7 @@ async function loadEns() {
 async function loadLevels(model) {
   const levs = model === 'ecmwf' ? LEV_EC : LEV_GFS, m = model === 'ecmwf' ? 'ecmwf_ifs025' : 'gfs_seamless';
   const v = levs.flatMap(p => [`temperature_${p}hPa`, `relative_humidity_${p}hPa`, `wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`]).join(',');
-  const j = await getJ(`https://api.open-meteo.com/v1/forecast?${ll()}&hourly=${v},surface_pressure,temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&models=${m}&forecast_hours=25`);
+  const j = await getJ(`https://api.open-meteo.com/v1/forecast?${ll()}&hourly=${v},surface_pressure,temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&models=${m}&forecast_hours=25`, 40000);
   const off = j.utc_offset_seconds || 0;
   const out = { h: j.hourly, levs, elev: j.elevation, T: j.hourly.time.map(t => ep(t, off)), an: [] };
   S.cacheLev[model] = out; return out;
@@ -207,6 +211,64 @@ function severe() {
   if (!why.length) why.push(`SCP máx. ${f1(scp)}, SRH 0–3 km mín. ${f0(srh)}`);
   R.push(['Supercélula / tornado', lv, why.join('; ')]);
   S.sev = { R, A, T: L.T };
+}
+
+/* ---------------- render: resumo para quem não é meteorologista ---------------- */
+const median = a => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+function detAt(T, key) { const D = S.det; if (!D) return null; const j = D.T.indexOf(T); if (j < 0) return null; return DET.map(([m]) => (D.h[key + '_' + m] || [])[j]); }
+const isDay = ms => { const h = +new Date(ms).toLocaleString('en-US', { timeZone: S.tz, hour: 'numeric', hour12: false }) % 24; return h >= 6 && h < 19; };
+function skyIcon(T, p, mm) {
+  const codes = (detAt(T, 'weather_code') || []).filter(Number.isFinite), thunder = codes.filter(c => c >= 95).length >= 3;
+  if (p >= .5) return thunder || mm >= 5 ? ['⛈️', 'temporal'] : mm >= 2 ? ['🌧️', 'chuva'] : ['🌦️', 'chuva fraca'];
+  if (p >= .3) return ['🌥️', 'pode chover'];
+  const c = median(codes) ?? 2, day = isDay(T);
+  return c <= 1 ? [day ? '☀️' : '🌙', day ? 'sol' : 'céu limpo'] : c <= 2 ? [day ? '⛅' : '☁️', 'algumas nuvens'] : c === 45 || c === 48 ? ['🌫️', 'neblina'] : ['☁️', 'nublado'];
+}
+function renderResumo() {
+  const N = S.radar, B = S.blend, D = S.det;
+  if (!B && !N) { $('rbig').textContent = 'Carregando…'; return; }
+  const H = B ? B.hours : [];
+  let icon = '🌤️', big = '', sub = '';
+  const firstWet = H.find(h => h.p >= .5);
+  if (N && N.raining) {
+    const c = N.series[0].dbz; icon = c >= 45 ? '⛈️' : '🌧️'; big = 'Chovendo agora';
+    sub = (c >= 45 ? 'Chuva forte' : c >= 30 ? 'Chuva moderada' : 'Chuva fraca') + '. ' + (N.mv && N.end != null ? `Deve parar ou diminuir por volta das ${fmtT(N.time + N.end * 60000)}.` : 'Deve continuar pelas próximas horas.');
+  } else if (N && N.eta != null) {
+    const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)); icon = '🌦️';
+    big = mins <= 5 ? 'A chuva está chegando' : `Chuva em uns ${mins} minutos`; sub = `Deve começar por volta das ${fmtT(N.time + N.eta * 60000)}.`;
+  } else if (B && B.p3 >= .6) { icon = '🌧️'; big = 'Deve chover nas próximas horas'; sub = firstWet ? `Mais provável a partir das ${fmtT(firstWet.start)}.` : ''; }
+  else if (B && firstWet) { icon = '🌥️'; big = 'Seco agora, chuva mais tarde'; sub = `A chuva fica mais provável a partir das ${fmtT(firstWet.start)}.`; }
+  else if (B && B.p12 >= .25) { icon = '⛅'; big = 'Pouca chance de chuva'; sub = `Chance de ${pct(B.p12)} nas próximas 12 horas.`; }
+  else { icon = isDay(Date.now()) ? '☀️' : '🌙'; big = 'Tempo seco'; sub = 'Sem chuva prevista nas próximas 12 horas.'; }
+  // temperatura: mediana dos modelos (agora e próximas 24h)
+  let tNow = null, tMax = null, tMin = null;
+  if (D) { const col = k => D.h ? DET.map(([m]) => (D.h['temperature_2m_' + m] || [])[k]) : []; tNow = median(col(D.i0)); const fut = []; for (let k = D.i0; k <= D.i0 + 24 && k < D.T.length; k++) fut.push(median(col(k))); tMax = Math.max(...fut.filter(Number.isFinite)); tMin = Math.min(...fut.filter(Number.isFinite)); }
+  $('ricon').textContent = icon; $('rbig').textContent = big; $('rsub').textContent = sub;
+  $('rtemp').innerHTML = tNow == null ? '' : `<b>${f0(tNow)}°</b><span>próximas 24h: máx ${f0(tMax)}° · mín ${f0(tMin)}°</span>`;
+  // conselhos em linguagem simples
+  const A = [], sev = S.sev ? Math.max(...S.sev.R.map(r => r[1])) : 0;
+  const al = (S.alerts || []).filter(activeNow);
+  const p6 = B ? B.p6 : (N && N.raining ? 1 : 0);
+  if ((N && N.raining) || p6 >= .5) A.push(['☂️', 'Leve guarda-chuva', 'b-rain']); else if (p6 >= .25) A.push(['☂️', 'Talvez precise de guarda-chuva', 'b-maybe']); else A.push(['👍', 'Não precisa de guarda-chuva', 'b-ok']);
+  if (sev >= 3) A.push(['⛔', 'Alto risco de temporal: evite áreas abertas e árvores', 'b-red']); else if (sev >= 2) A.push(['⚠️', 'Risco de temporal (raios, vento forte, granizo)', 'b-orange']);
+  const alBy = new Map(); for (const a of al) if (!alBy.has(a.ev) || alBy.get(a.ev).lvl < a.lvl) alBy.set(a.ev, a); // um por tipo, o mais grave
+  for (const a of [...alBy.values()].slice(0, 2)) A.push(['📢', `Alerta oficial do INMET: ${esc(a.ev)} (${esc(a.sev).toLowerCase()})`, a.lvl >= 2 ? 'b-orange' : 'b-yellow']);
+  const gust = D ? median(DET.map(([m]) => Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null)))) : null;
+  if (gust >= 60) A.push(['💨', `Ventania: rajadas perto de ${f0(gust)} km/h`, 'b-orange']); else if (gust >= 45) A.push(['💨', `Vento forte em rajadas (~${f0(gust)} km/h)`, 'b-yellow']);
+  if (tMax >= 33) A.push(['🥵', 'Calor forte: beba água', 'b-orange']); else if (tMin <= 5) A.push(['🥶', 'Frio intenso: agasalhe-se', 'b-blue']);
+  if (B && B.p12 < .15 && !(N && N.raining)) A.push(['👕', 'Bom para estender roupa', 'b-ok']);
+  $('radv').innerHTML = A.map(([i, t, c]) => `<span class="adv ${c}"><span aria-hidden="true">${i}</span> ${t}</span>`).join('');
+  // próximas 12 horas
+  $('rhours').innerHTML = H.slice(0, 12).map(h => {
+    const [ic, lbl] = skyIcon(h.end, h.p, h.mm), t = median(detAt(h.end, 'temperature_2m') || []);
+    return `<div class="rh" title="${fmtT(h.start)}–${fmtT(h.end)}: ${lbl}, chance de chuva ${pct(h.p)}"><span class="rt">${fmtHH(h.start)}</span><span class="ri">${ic}</span><span class="rtemp">${f0(t)}°</span><span class="rp ${h.p >= .5 ? 'wet' : h.p >= .25 ? 'maybe' : ''}">${pct(h.p)}</span>${h.mm >= .5 ? `<span class="rmm">${f1(h.mm)} mm</span>` : '<span class="rmm"></span>'}</div>`;
+  }).join('');
+  // confiança: quanto mais longe de 50%, mais os modelos concordam
+  if (H.length) {
+    const c = H.slice(0, 12).reduce((a, h) => a + Math.abs(h.p - .5) * 2, 0) / Math.min(12, H.length);
+    const [lv, tx] = c >= .65 ? ['alta', 'os modelos concordam entre si'] : c >= .35 ? ['média', 'há alguma divergência entre os modelos'] : ['baixa', 'os modelos discordam; vale acompanhar o radar'];
+    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (S.placar && S.placar.casos ? ` <a href="#placar">Veja o placar de acertos</a>.` : '');
+  }
 }
 
 /* ---------------- render: topo ---------------- */
@@ -577,7 +639,7 @@ async function loadAll() {
     const radarP = rvP.then(rv => Nowcast.radar(rv, LOC.lat, LOC.lon)).then(n => { S.radar = n; setStatus('Nowcast (radar)', true, n.mv ? `movimento ${n.dirTo} ${n.spd} km/h` : 'pouca chuva para medir movimento', n.time); }, e => { S.radar = null; setStatus('Nowcast (radar)', false, e.message); });
     const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo`, s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
     const tasks = [
-      loadDet().catch(e => setStatus('Modelos determinísticos (8)', false, e.message)),
+      loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
       loadLevels('gfs').then(() => setStatus('Perfil vertical GFS', true, '21 níveis')).catch(e => setStatus('Perfil vertical GFS', false, e.message)),
       loadStations().catch(e => setStatus('Estações INMET', false, e.message)),
@@ -587,7 +649,7 @@ async function loadAll() {
     await Promise.all(tasks);
     await resolveGeo(); await loadInmet().catch(e => setStatus('Avisos INMET', false, e.message));
     for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
-    for (const f of [renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
+    for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
     renderSounding().catch(e => console.error(e));
     checkAlerts();
     const bad = Object.values(S.status).filter(v => !v.ok).length;
