@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Gera tempo-agora.html (versão arquivo único, JS embutido) a partir de
-index.html + thermo.js + nowcast.js + app.js, para as duas versões nunca divergirem.
+index.html + thermo.js + nowcast.js + combina.js + app.js, para as duas versões nunca divergirem.
 
 Uso: python3 gerar-arquivo-unico.py
 """
@@ -25,8 +25,8 @@ def main():
         return f'<script>\n{js}\n</script>'
 
     html, n = re.subn(r'<script src="([a-z]+\.js)"></script>', embutir, html)
-    if n != 3:
-        raise SystemExit(f'esperava 3 scripts locais em index.html, achei {n}')
+    if n != 4:
+        raise SystemExit(f'esperava 4 scripts locais em index.html, achei {n}')
 
     (RAIZ / 'tempo-agora.html').write_text(html, encoding='utf-8')
     print(f'tempo-agora.html gerado ({len(html.encode()) // 1024} KB)')

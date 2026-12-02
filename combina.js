@@ -1,0 +1,109 @@
+/* combina.js — lista de modelos e a combinação "radar + ensembles" do painel.
+   É o MESMO código no site (app.js) e no robô (robo/previsao.mjs, em Node), para a previsão
+   registrada e verificada pelo robô ser exatamente a que o site mostra.
+   Pesos e calibração vêm do placar.json do robô quando existem; senão, comportamento original
+   (peso pela verificação das últimas 2 h contra o radar, sem calibração). */
+(function (G) {
+  'use strict';
+  // [id Open-Meteo, rótulo, família de ensemble correspondente, extra?]. Extras: pedidos à parte e opcionais.
+  const DET = [['ecmwf_ifs', 'ECMWF 9 km', 'ECMWF'], ['ecmwf_aifs025_single', 'AIFS (IA)', 'AIFS'], ['gfs_seamless', 'GFS', 'GFS'], ['icon_seamless', 'ICON', 'ICON'],
+    ['ukmo_seamless', 'UKMO', 'UKMO'], ['gem_seamless', 'GEM', 'GEM'], ['meteofrance_seamless', 'ARPEGE', null], ['jma_seamless', 'JMA', null],
+    ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1]];
+  // [sufixo das chaves de membros, família]
+  const ENSF = [['ecmwf_ifs025_ensemble', 'ECMWF'], ['ecmwf_aifs025_ensemble', 'AIFS'], ['ncep_gefs025', 'GFS'], ['icon_seamless_eps', 'ICON'], ['ukmo_global_ensemble_20km', 'UKMO'], ['gem_global_ensemble', 'GEM']];
+  const ENS_MODELS = 'ecmwf_ifs025,ecmwf_aifs025,gfs025,icon_seamless,ukmo_global_ensemble_20km,gem_global_ensemble';
+  const DET_VARS = 'precipitation,weather_code,cape,wind_gusts_10m,temperature_2m,dew_point_2m';
+  const BANDAS = ['0-6', '6-12', '12-24'];
+  const banda = h => h <= 6 ? '0-6' : h <= 12 ? '6-12' : '12-24';
+  const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;
+  const fix4 = v => Array.isArray(v) ? v.map(x => (+x).toFixed(4)).join(',') : (+v).toFixed(4);
+
+  // URLs aceitam um ponto ou listas de pontos (Open-Meteo devolve uma lista nesse caso).
+  const detUrl = (lat, lon, list) => `https://api.open-meteo.com/v1/forecast?latitude=${fix4(lat)}&longitude=${fix4(lon)}&timezone=auto&hourly=${DET_VARS}&models=${list.map(d => d[0]).join(',')}&past_hours=3&forecast_hours=25`;
+  const ensUrl = (lat, lon) => `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${fix4(lat)}&longitude=${fix4(lon)}&timezone=auto&hourly=precipitation&models=${ENS_MODELS}&past_hours=3&forecast_hours=25`;
+
+  // Junta a resposta dos modelos extras (pedido de um modelo só vem sem sufixo nas chaves).
+  function mergeExtra(j, e, id) {
+    if (!e || !e.hourly || !j || e.hourly.time.length !== j.hourly.time.length) return;
+    for (const k in e.hourly) if (k !== 'time') j.hourly[k.endsWith('_' + id) ? k : k + '_' + id] = e.hourly[k];
+  }
+  const idxNow = (T, now) => { let i0 = 0; for (let i = 0; i < T.length; i++) if (T[i] <= now) i0 = i; return i0; };
+  function parseDet(j, now) { const off = j.utc_offset_seconds || 0, T = j.hourly.time.map(t => ep(t, off)); return { h: j.hourly, T, i0: idxNow(T, now), elev: j.elevation, tz: j.timezone }; }
+  function parseEns(j, now) {
+    const off = j.utc_offset_seconds || 0, T = j.hourly.time.map(t => ep(t, off));
+    const fam = ENSF.map(([suf, name]) => ({ name, mem: Object.keys(j.hourly).filter(k => k.startsWith('precipitation') && k.endsWith(suf)).map(k => j.hourly[k].map(v => v ?? 0)) })).filter(f => f.mem.length);
+    return { T, i0: idxNow(T, now), fam };
+  }
+
+  /* Verificação rápida (últimas ~2 h) dos determinísticos contra a chuva estimada pelo radar num raio de 15 km. */
+  function verify(N, D) {
+    if (!N || !D) return null;
+    const obs = N.obs.filter(o => o.area != null); if (obs.length < 4) return null;
+    let oSum = 0; const iv = [];
+    for (let k = 1; k < obs.length; k++) { const dt = (obs[k].time - obs[k - 1].time) / 60000; if (dt <= 0 || dt > 20) continue; oSum += (obs[k].area + obs[k - 1].area) / 2 * dt / 60; iv.push([obs[k].time, dt]); }
+    const hourIdx = t => { for (let j = 0; j < D.T.length; j++) if (D.T[j] - 3600e3 < t && t <= D.T[j]) return j; return -1; };
+    const rows = [];
+    for (const [m, label, fam] of DET) {
+      const a = D.h['precipitation_' + m]; if (!a) continue; let s = 0, okc = 0;
+      for (const [t, dt] of iv) { const j = hourIdx(t); if (j >= 0 && a[j] != null) { s += a[j] * dt / 60; okc++; } }
+      if (!okc) continue;
+      const err = Math.abs(Math.log1p(s) - Math.log1p(oSum)), skill = Math.exp(-1.5 * err);
+      const verdict = oSum >= .5 && s >= .5 ? 'acertou a chuva' : oSum < .5 && s < .5 ? 'acertou o seco' : oSum >= .5 ? 'não viu a chuva' : 'chuva que não veio';
+      rows.push({ m, label, fam, mod: s, obs: oSum, skill, w: 0.5 + skill, verdict });
+    }
+    return { rows, obs: oSum, mins: Math.round(iv.reduce((s, x) => s + x[1], 0)) };
+  }
+
+  /* Peso de uma família de ensemble num prazo: placar (aprendido em semanas) > verificação das últimas 2 h > 1. */
+  function pesoFamilia(placar, verif) {
+    return (name, leadH) => {
+      const p = placar && placar.pesos && placar.pesos[name], w = p && p[banda(leadH)];
+      if (Number.isFinite(w)) return w;
+      const r = verif && verif.rows.find(r => r.fam === name); return r ? r.w : 1;
+    };
+  }
+  const fontePeso = placar => placar && placar.pesos && Object.keys(placar.pesos).length ? 'placar' : 'radar 2h';
+
+  /* Calibração das probabilidades horárias pela tabela de confiabilidade do placar (só se o robô liberou). */
+  function calibra(placar) {
+    const c = placar && placar.calibracao;
+    if (!c || !c.aplicar || !Array.isArray(c.pontos) || c.pontos.length < 2) return p => p;
+    const P = [[0, 0], ...c.pontos.map(x => [x.prevista, x.corrigida]).sort((a, b) => a[0] - b[0]), [1, 1]];
+    return p => { if (!Number.isFinite(p)) return p; for (let i = 1; i < P.length; i++) if (p <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return x1 > x0 ? y0 + (y1 - y0) * (p - x0) / (x1 - x0) : y1; } return p; };
+  }
+
+  function wquant(items, q) { const s = items.filter(x => x.w > 0).sort((a, b) => a.v - b.v), tot = s.reduce((a, b) => a + b.w, 0); let acc = 0; for (const x of s) { acc += x.w; if (acc >= q * tot) return x.v; } return s.length ? s[s.length - 1].v : 0; }
+
+  /* Combinação: radar projetado nas primeiras horas (peso exp(−prazo/120 min)), depois ensembles ponderados por família.
+     rate = Nowcast.rate (dBZ → mm/h). peso(nome, prazoH) e cal(p) vêm de pesoFamilia/calibra. */
+  function blend(E, N, peso, cal, rate) {
+    if (!E) return null; peso = peso || (() => 1); cal = cal || (p => p);
+    const famsAt = h => E.fam.map(f => ({ ...f, w: peso(f.name, h) }));
+    const hours = [];
+    for (let h = 1; h <= 24; h++) {
+      const j = E.i0 + h; if (j >= E.T.length) break;
+      const fams = famsAt(h), end = E.T[j], start = end - 3600e3; let sw = 0, sp = 0; const items = [];
+      for (const f of fams) { const n = f.mem.length; const p = f.mem.filter(m => m[j] >= .2).length / n; sp += p * f.w; sw += f.w; for (const m of f.mem) items.push({ v: m[j], w: f.w / n }); }
+      const pe = sp / sw, med = wquant(items, .5), p90 = wquant(items, .9);
+      let pn = null, rn = null, w = 0;
+      if (N && N.mv) { const pts = N.series.filter(s => s.p != null && N.time + s.t * 60000 > start && N.time + s.t * 60000 <= end);
+        if (pts.length) { pn = Math.max(...pts.map(s => s.p)); rn = pts.reduce((a, s) => a + s.rate, 0) / pts.length * Math.min(1, pts.length * 5 / 60); const lead = ((start + end) / 2 - N.time) / 60000; w = Math.exp(-Math.max(0, lead) / 120); } }
+      else if (N && h === 1) { pn = N.raining ? 1 : 0; w = 0.5; rn = N.raining ? rate(N.series[0].dbz) : 0; }
+      const pb = w * (pn ?? 0) + (1 - w) * pe;
+      hours.push({ h, start, end, pe, pn, w, pb, p: cal(pb), mm: w * (rn ?? 0) + (1 - w) * med, p90, med });
+    }
+    const win = k => {
+      const fams = famsAt(k); let sw = 0, sp = 0; const j0 = E.i0 + 1, j1 = E.i0 + k;
+      for (const f of fams) { const p = f.mem.filter(m => m.slice(j0, j1 + 1).some(v => v >= .2)).length / f.mem.length; sp += p * f.w; sw += f.w; }
+      const pe = sp / sw; let pn = null, w = 0;
+      if (N && N.mv) { const pts = N.series.filter(s => s.p != null && s.t <= k * 60); if (pts.length) pn = Math.max(...pts.map(s => s.p)); w = hours.slice(0, k).reduce((a, x) => a + x.w, 0) / k; }
+      let p = w * (pn ?? 0) + (1 - w) * pe; if (k === 1) p = cal(p); if (N && N.raining) p = Math.max(p, .97); return p;
+    };
+    const heavy = (() => { let sw = 0, sp = 0; for (const f of famsAt(12)) { const p = f.mem.filter(m => m.slice(E.i0 + 1, E.i0 + 13).reduce((a, b) => a + b, 0) >= 20).length / f.mem.length; sp += p * f.w; sw += f.w; } return sp / sw; })();
+    const famTab = famsAt(3).map(f => { const P = (a, b) => f.mem.filter(m => m.slice(E.i0 + a, E.i0 + b + 1).some(v => v >= .2)).length / f.mem.length; const tot = f.mem.map(m => m.slice(E.i0 + 1, E.i0 + 25).reduce((a, b) => a + b, 0)).sort((a, b) => a - b);
+      return { name: f.name, n: f.mem.length, w: f.w, p03: P(1, 3), p36: P(4, 6), p612: P(7, 12), p1224: P(13, 24), med24: tot[Math.floor(tot.length / 2)] }; });
+    return { hours, p1: win(1), p3: win(3), p6: win(6), p12: win(12), heavy, famTab };
+  }
+
+  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, mergeExtra, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
+})(globalThis);
