@@ -71,6 +71,12 @@ Vale fazer, nesta ordem:
 
 **Esperar o OK do Pedro** para implementar.
 
+### ✅ Etapa 1 feita (02/12, OK do Pedro)
+- Resumo: "Chuva em cerca de X" / "Chovendo agora" + frases: força ("Deve vir chuva moderada, com momentos de chuva forte"), "Começou há cerca de 35 min (às 11:10); ~6 mm até agora (estimativa do radar)", "Deve piorar… por volta das" / "Deve ir enfraquecendo", "A chuva vem do oeste, andando a ~30 km/h" (só se os 4 campos concordam ±30°), e "Deve parar por volta das 12:50 (entre 12:20 e 14:00)".
+- Gráfico da força da chuva no ponto: 1 h medida + 2 h previstas (mediana dos 36 cenários), mais claro depois de 1 h.
+- Achado no teste: o fim antigo (18 dBZ) dizia "para às 13:30" com o gráfico (≥20 dBZ) já seco às 12:50, por causa de um rabo de 18–19 dBZ. O fim novo usa 20 dBZ, igual a "chovendo" e ao gráfico. Também: a mediana passo a passo suaviza o pico (gráfico "moderada", pico dos cenários "forte"); a frase agora diz as duas coisas.
+- Robô grava fim e força dos cenários; placar confere (fim dentro da faixa, erro e viés; "mais de 3 h"; força: classe certa e "até uma classe").
+
 ---
 
 ## 02/12/2026 (11h) — "Chuva em 105 min, depois 127… Quero que acerte. Dá para usar o vento, a chuva nas cidades de onde ela vem, pluviômetros?"

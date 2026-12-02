@@ -271,12 +271,80 @@ def nowcast(now_rows, radar_rows):
             sem_aviso += int(ini is not None and ini <= t0 + dt.timedelta(minutes=120))
     erros_eta.sort()
     med = lambda a: a[len(a) // 2] if a else None
+    fim, forca = fim_e_forca(now_rows, serie)
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
             'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
-            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos,
-            'nota': 'viés positivo = a chuva chegou depois do previsto'}
+            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, **fim, **forca,
+            'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
+
+
+FORCA_DBZ = (20, 30, 40, 50)  # mesma régua do nowcast.js: 1 fraca, 2 moderada, 3 forte, 4 muito forte
+def classe_forca(d):
+    return sum(1 for x in FORCA_DBZ if d >= x)
+
+
+def fim_e_forca(now_rows, serie):
+    """Confere duas frases do Resumo contra o radar no ponto (≥20 dBZ a ~2 km):
+    - fim da chuva pelos cenários: o fim real é o 1º quadro sem chuva seguido de outro sem chuva (o site usa 10 min
+      sem chuva; o radar é de 10 em 10 min). "Mais de 3 h" (fim_med = inf) acerta se a chuva não parou em 3 h.
+      Faixa: p10 − 10 ≤ real ≤ p90 (p90 vazio = depois de 3 h), como na chegada.
+    - força do pico: classe do maior dBZ observado na janela (já chovendo: próxima 1 h; chegando: 30 min depois da
+      chegada real) contra a classe prevista. Conta acerto exato e "errou por uma classe no máximo"."""
+    vistos = set()
+    erros, na_faixa, n_faixa, mais3_n, mais3_ok = [], 0, 0, 0, 0
+    f_n, f_ok, f_perto, f_vies = 0, 0, 0, 0
+    for r in now_rows:
+        k = (r['ponto'], r['quadro'])
+        if k in vistos or r.get('movimento') != '1':
+            continue
+        vistos.add(k)
+        t0, s = parse_iso(r['quadro']), serie.get(r['ponto'], {})
+        ts = sorted(t for t in s if t0 < t <= t0 + dt.timedelta(minutes=180))
+        if len(ts) < 15:
+            continue  # ainda não há radar suficiente depois da previsão
+        mins = lambda t: (t - t0).total_seconds() / 60
+        if r.get('chovendo') == '1' and r.get('fim_med') not in ('', None):
+            real = next((mins(t) for i, t in enumerate(ts) if s[t] < 20 and (i + 1 == len(ts) or s[ts[i + 1]] < 20)), float('inf'))
+            if r['fim_med'] == 'inf':
+                mais3_n += 1
+                mais3_ok += int(real == float('inf'))
+            else:
+                fm = float(r['fim_med'])
+                p10 = num(r.get('fim_p10'))
+                p90 = num(r.get('fim_p90'))
+                p90 = float('inf') if p90 is None else p90
+                if real != float('inf'):
+                    erros.append(real - fm)
+                if p10 is not None:
+                    n_faixa += 1
+                    na_faixa += int(p10 - 10 <= real <= p90)
+        fp = num(r.get('forca_prev'))
+        if fp is None:
+            continue
+        if r.get('chovendo') == '1':
+            jan = [s[t] for t in ts if mins(t) <= 60]
+        else:
+            ini = next((t for t in ts if s[t] >= 20), None)
+            if ini is None:
+                continue  # não choveu: isso é falso alarme da chegada, não erro de força
+            jan = [s[t] for t in ts if ini <= t <= ini + dt.timedelta(minutes=30)]
+        if not jan:
+            continue
+        obs = classe_forca(max(jan))
+        f_n += 1
+        f_ok += int(obs == int(fp))
+        f_perto += int(abs(obs - int(fp)) <= 1)
+        f_vies += int(fp) - obs
+    erros.sort(key=abs)
+    return ({'fim_casos_faixa': n_faixa, 'fim_na_faixa': round(na_faixa / n_faixa, 3) if n_faixa else None,
+             'fim_casos_erro': len(erros), 'fim_erro_mediano_min': round(abs(erros[len(erros) // 2]), 0) if erros else None,
+             'fim_vies_min': round(sum(erros) / len(erros), 0) if erros else None,
+             'fim_mais3h_casos': mais3_n, 'fim_mais3h_acerto': round(mais3_ok / mais3_n, 3) if mais3_n else None},
+            {'forca_casos': f_n, 'forca_acerto': round(f_ok / f_n, 3) if f_n else None,
+             'forca_ate1classe': round(f_perto / f_n, 3) if f_n else None,
+             'forca_vies_classes': round(f_vies / f_n, 2) if f_n else None})
 
 
 # ---------------------------------------------------------------- erros relevantes

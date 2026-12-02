@@ -139,18 +139,83 @@
     for (let k = 0; k < t; k += st) { const h = Math.min(st, t - k), v = mv.vAt(px, py); px -= (v[0] * c - v[1] * s) * h; py -= (v[0] * s + v[1] * c) * h; }
     return [px, py];
   }
-  /* Chegada da chuva por conjunto de trajetórias: cada campo de movimento (pares de quadros diferentes) × velocidade
-     ×0,85/1/1,15 × direção −15°/0/+15°. Para cada cenário, o primeiro minuto (passo de 5) em que chega chuva ≥20 dBZ
-     a ~2 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
-  function chegadaConjunto(F0, mvs, X, Y) {
-    const etas = []; let tot = 0;
+  /* Cenários no ponto: cada campo de movimento (pares de quadros diferentes) × velocidade ×0,85/1/1,15 × direção
+     −15°/0/+15° (36 cenários com 4 campos). Para cada um, de 5 em 5 min até 3 h: dBZ a ~2 km (régua de "chovendo") e
+     mm/h médio a ~4 km. Chegada, fim, força e o gráfico do Resumo saem daqui. */
+  const PASSOS = 36; // 5, 10, …, 180 min (índice 0 = agora)
+  function cenarios(F0, mvs, X, Y) {
+    const out = [], d0 = dmax(F0, X, Y, 1), r0 = meanRate(F0, X, Y, 2);
     for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
-      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 1) >= 20) { etas.push(t); break; } }
+      const d = [d0], r = [r0];
+      for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); }
+      out.push({ d, r });
     }
-    if (!tot) return null; etas.sort((a, b) => a - b);
-    const q = f => etas[Math.min(etas.length - 1, Math.floor(f * (etas.length - 1) + 0.5))];
-    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null,
+    return out;
+  }
+  const quantil = (v, f) => v[Math.min(v.length - 1, Math.floor(f * (v.length - 1) + 0.5))];
+  /* Chegada: em cada cenário, o primeiro passo com chuva ≥20 dBZ a ~2 km. Mediana e faixa de 10% a 90% dos cenários
+     que chegam, e a fração que chega em 3 h. */
+  function chegadaConjunto(sc) {
+    const etas = [];
+    for (const c of sc) { const k = c.d.findIndex((v, i) => i > 0 && v >= 20); if (k > 0) etas.push(k * 5); }
+    const tot = sc.length; if (!tot) return null; etas.sort((a, b) => a - b);
+    const q = f => etas.length ? quantil(etas, f) : null;
+    return { pChega: etas.length / tot, n: tot, med: q(0.5), p10: q(0.1), p90: q(0.9),
       ate: m => etas.filter(t => t <= m).length / tot }; // fração dos cenários em que a chuva chega até m min depois do quadro
+  }
+  /* Fim (quando já chove): em cada cenário, o primeiro passo abaixo de 20 dBZ (a régua de "chovendo") duas vezes
+     seguidas, ou seja, 10 min sem chuva. O fim antigo, de uma trajetória só, usava 18 dBZ: com chuva de 18–19 dBZ no
+     rabo, dizia "para às 13:30" enquanto o gráfico (≥20 dBZ) já mostrava seco às 12:50. Cenário que não acaba em 3 h conta como "depois de 3 h" (Infinity): a mediana
+     e a faixa usam todos os cenários, então a faixa fica aberta ("p90 = Infinity") quando muitos continuam chovendo. */
+  function fimConjunto(sc) {
+    if (!sc.length) return null;
+    const fins = sc.map(c => { const k = c.d.findIndex((v, i) => i > 0 && v < 20 && (i === PASSOS || c.d[i + 1] < 20)); return k > 0 ? k * 5 : Infinity; }).sort((a, b) => a - b);
+    const pAcaba = fins.filter(Number.isFinite).length / fins.length;
+    return { pAcaba, n: fins.length, med: quantil(fins, 0.5), p10: quantil(fins, 0.1), p90: quantil(fins, 0.9) };
+  }
+  // Força da chuva para leigos, por dBZ (≈ mm/h por Z = 200·R^1,6): 20 → 0,6; 30 → 2,7; 40 → 12; 50 → 49 mm/h.
+  const FORCAS = ['sem chuva', 'fraca', 'moderada', 'forte', 'muito forte'];
+  const forca = dbz => dbz == null || dbz < 20 ? 0 : dbz < 30 ? 1 : dbz < 40 ? 2 : dbz < 50 ? 3 : 4;
+  /* Resumo dos cenários para o topo do site: mediana do mm/h e do dBZ em cada passo (o gráfico), força na chegada (ou
+     o pico da próxima hora, se já chove) e o minuto desse pico — sempre a mediana entre os cenários, nunca uma trajetória só. */
+  function resumoCenarios(sc, raining) {
+    if (!sc.length) return null;
+    const med = k => { const r = sc.map(c => c.r[k]).sort((a, b) => a - b), d = sc.map(c => c.d[k]).sort((a, b) => a - b); return { t: k * 5, rate: quantil(r, 0.5), dbz: quantil(d, 0.5), rate90: quantil(r, 0.9) }; };
+    const serie = []; for (let k = 0; k <= PASSOS; k++) serie.push(med(k));
+    // por cenário: o maior dBZ na janela (chegada .. chegada+30 min) ou (agora .. +60 min) e o minuto em que ocorre
+    const picos = [];
+    for (const c of sc) {
+      let k0 = 1, k1 = 12;
+      if (!raining) { const k = c.d.findIndex((v, i) => i > 0 && v >= 20); if (k < 0) continue; k0 = k; k1 = Math.min(PASSOS, k + 6); }
+      let km = k0; for (let k = k0; k <= k1; k++) if (c.d[k] > c.d[km]) km = k;
+      picos.push({ d: c.d[km], t: km * 5 });
+    }
+    if (!picos.length) return { serie, pico: null };
+    const ds = picos.map(p => p.d).sort((a, b) => a - b), ts = picos.map(p => p.t).sort((a, b) => a - b);
+    return { serie, pico: { dbz: quantil(ds, 0.5), t: quantil(ts, 0.5), n: picos.length } };
+  }
+  /* Direção: só é "certa" se os campos de movimento (pares de quadros diferentes) concordam no ponto (±30° da média)
+     e a chuva anda a ≥5 km/h. */
+  function concordaDirecao(mvs, X, Y, kmpx) {
+    const vs = mvs.map(m => m.vAt(X, Y)); if (vs.length < 2) return { ok: false, desvio: null };
+    const mx = vs.reduce((s, v) => s + v[0], 0) / vs.length, my = vs.reduce((s, v) => s + v[1], 0) / vs.length;
+    const spd = Math.hypot(mx, my) * kmpx * 60, a0 = Math.atan2(my, mx);
+    const desvio = Math.max(...vs.map(v => { let d = Math.abs(Math.atan2(v[1], v[0]) - a0) / RAD; return d > 180 ? 360 - d : d; }));
+    return { ok: desvio <= 30 && spd >= 5, desvio: Math.round(desvio) };
+  }
+  /* Há quanto tempo chove no ponto: volta nos quadros (~2 h) enquanto houver ≥20 dBZ a ~2 km, tolerando um quadro
+     isolado sem chuva ou sem dado. "desde" = o 1º quadro com chuva da sequência; "mais" = a sequência vai até o quadro
+     mais antigo (chove há mais tempo do que o radar guardado mostra). mm = soma do mm/h (~4 km) na sequência. */
+  function chuvaDesde(obs) {
+    let k = obs.length - 1; if (k < 0 || !(obs[k].dbz2 >= 20)) return null;
+    let ini = k;
+    for (let j = k - 1; j >= 0; j--) {
+      if (obs[j].dbz2 >= 20) { ini = j; continue; }
+      if (j > 0 && obs[j - 1].dbz2 >= 20 && ini === j + 1) continue; // um quadro sem chuva (ou sem dado) no meio
+      break;
+    }
+    let mm = 0; for (let j = ini + 1; j <= k; j++) { const a = obs[j].rate, b = obs[j - 1].rate; if (a != null) mm += (a + (j - 1 >= ini && b != null ? b : a)) / 2 * (obs[j].time - obs[j - 1].time) / 3600000; }
+    return { desde: obs[ini].time, mais: ini === 0, mm };
   }
 
   function cells(F0, Fold, dtOld, mv, g) {
@@ -220,11 +285,17 @@
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, dbz2: F[k] ? dmax(F[k], X, Y, 1) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null, etaEns = null;
+    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null;
     if (mv) {
+      const sc = cenarios(F0, mvs, X, Y);
+      cen = resumoCenarios(sc, raining); dir = concordaDirecao(mvs, X, Y, g.kmpx);
       // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
-      if (!raining) { etaEns = chegadaConjunto(F0, mvs, X, Y); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
-      else { const k = series.findIndex((s, i) => i > 0 && s.dbz < 18 && (series[i + 1] == null || series[i + 1].dbz < 18)); if (k > 0) end = series[k].t; }
+      if (!raining) { etaEns = chegadaConjunto(sc); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
+      else {
+        // fim antigo (uma trajetória só): continua gravado pelo robô para comparar com o dos cenários
+        const k = series.findIndex((s, i) => i > 0 && s.dbz < 18 && (series[i + 1] == null || series[i + 1].dbz < 18)); if (k > 0) end = series[k].t;
+        fimEns = fimConjunto(sc);
+      }
     }
     let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
     let max50 = -1; disk(F0, X, Y, 50 / g.kmpx, v => { if (v > max50) max50 = v; });
@@ -239,7 +310,7 @@
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
-      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, near, max50, cells: cl, future: fut, arrows,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
     };
   }
@@ -302,6 +373,6 @@
     return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
   }
 
-  const API = { radar, satellite, rate, UB, compass, satUrl, irTiles, geoTiles, irPalette, geom };
+  const API = { radar, satellite, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
   G.Nowcast = API;
 })(globalThis);

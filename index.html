@@ -47,6 +47,8 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .rmain{flex:1;min-width:220px}
 .rbig{font:700 clamp(34px,5.6vw,60px)/1.02 "Barlow Condensed",sans-serif}
 .rsub{font-size:clamp(17px,2vw,21px);margin:6px 0 0}
+.rnarr{margin:12px 0 0;padding-left:22px;font-size:clamp(16px,1.8vw,19px)}.rnarr li{margin:3px 0}.rnarr li::marker{color:var(--rain)}
+.rgraf{margin:12px 0 4px;background:rgba(10,18,24,.55);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.rgraf .rh3{margin:0 0 6px}.rgraf svg{display:block;width:100%;height:auto}
 .rtemp{display:flex;flex-direction:column;align-items:flex-end}.rtemp b{font:700 clamp(44px,6vw,64px)/1 "Barlow Condensed",sans-serif}.rtemp span{color:var(--mut);font-size:14px}
 .radv{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .adv{border-radius:12px;padding:8px 14px;font-weight:600;font-size:16px;background:#1a2a36;border:1px solid var(--line)}
@@ -149,11 +151,13 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       <div class="rmain"><div class="rbig" id="rbig">Carregando…</div><p class="rsub" id="rsub"></p></div>
       <div class="rtemp" id="rtemp"></div>
     </div>
+    <ul class="rnarr" id="rnarr" hidden></ul>
+    <div class="rgraf" id="rgraf" hidden></div>
     <div class="radv" id="radv"></div>
     <h3 class="rh3">Próximas 12 horas</h3>
     <div class="rhours" id="rhours"></div>
     <p class="mut sm" id="rconf" style="margin:10px 0 0"></p>
-    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
+    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
   </div>
 </section>
 

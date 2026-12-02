@@ -6,7 +6,7 @@
 // Grava (CSV por dia UTC, só acrescenta):
 //   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm)
 //   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
-//   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min)
+//   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min, fim e força pelos cenários)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -124,7 +124,11 @@ for (const [i, pt] of pontos.entries()) {
     }
     const p60 = N.mv ? Math.max(0, ...N.series.filter(s => s.t > 0 && s.t <= 60 && s.p != null).map(s => s.p)) : null;
     const ee = N.etaEns; // faixa da chegada (10% e 90% dos cenários que chegam) e fração de cenários que trazem chuva em 3 h
-    linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : ''].join(','));
+    // fim pelos cenários (o que o Resumo mostra): p90 vazio com fim_med preenchido = "depois de 3 h"; força = classe
+    // (1 fraca … 4 muito forte) do pico previsto (já chovendo: próxima 1 h; chegando: 30 min depois da chegada)
+    const fe = N.fimEns, fin = v => v == null || !Number.isFinite(v) ? '' : v, pc = N.cen && N.cen.pico;
+    linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
+      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : ''].join(','));
   }
 
   if (jaEmitido || !E) continue;
@@ -145,6 +149,6 @@ acrescentar(arqPrev, CAB, linhasPrev);
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega', linhasNow);
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min', linhasNow);
 
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
