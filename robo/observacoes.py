@@ -4,10 +4,11 @@ Uso: python robo/observacoes.py <pasta da branch dados>
 Grava obs/AAAA/MM/DD.csv (alvo = fim da hora em UTC; mm na hora):
   - INMET  (/estacao/proxima/{ibge}): devolve só a ÚLTIMA hora; por isso o robô roda toda hora.
   - CEMADEN (pluviômetros): só com os segredos CEMADEN_EMAIL e CEMADEN_SENHA (cadastro grátis no PED).
-            Usa acumulados históricos, então recupera horas perdidas. Em Campo Mourão, vira a verdade principal.
+            Usa as medições de cada estação (dados_rede) das últimas ~7 h, então recupera horas perdidas. Em Campo Mourão, vira a verdade principal.
   - REDEMET STSC (trovoadas detectadas): só com o segredo REDEMET_API_KEY. Gravado como nº de ocorrências a até 30 km.
 A chuva estimada pelo radar não é gravada aqui: verifica.py soma os quadros de radar/AAAA/MM/DD.csv.
 """
+import csv
 import datetime as dt
 import json
 import os
@@ -18,7 +19,6 @@ import time
 from comum import SESSAO, acrescentar_csv, agora_utc, arquivo_do_dia, get, get_json, iso_min, km, ler_csvs, num
 
 CAMPOS = ['alvo', 'ponto', 'fonte', 'mm', 'detalhe']
-MAX_PEDIDOS = 30  # ~3 min por rodada no máximo
 
 
 def inmet(pontos):
@@ -45,10 +45,31 @@ def inmet(pontos):
     return out
 
 
+UF_IBGE = {'11': 'RO', '12': 'AC', '13': 'AM', '14': 'RR', '15': 'PA', '16': 'AP', '17': 'TO', '21': 'MA', '22': 'PI', '23': 'CE', '24': 'RN',
+           '25': 'PB', '26': 'PE', '27': 'AL', '28': 'SE', '29': 'BA', '31': 'MG', '32': 'ES', '33': 'RJ', '35': 'SP', '41': 'PR', '42': 'SC',
+           '43': 'RS', '50': 'MS', '51': 'MT', '52': 'GO', '53': 'DF'}
+
+
+def _registros(resp):
+    """dados_rede responde JSON (lista) ou CSV; devolve lista de dicts."""
+    txt = resp.text.strip()
+    if txt.startswith('[') or txt.startswith('{'):
+        j = resp.json()
+        return j.get('data', []) if isinstance(j, dict) else j
+    linhas = [l for l in txt.splitlines() if l.strip()]
+    if not linhas:
+        return []
+    sep = ';' if linhas[0].count(';') > linhas[0].count(',') else ','
+    return list(csv.DictReader(linhas, delimiter=sep))
+
+
 def cemaden(pontos, base):
     """Pluviômetros do CEMADEN (inclui estações de parceiros, como a do Simepar em Campo Mourão).
-    Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401). Por isso: um pedido a
-    cada 5,5 s, só as horas que ainda faltam no CSV e no máximo MAX_PEDIDOS por rodada."""
+    Usa /pcds/dados_rede: cada medição com data/hora (UTC) e coordenada; a soma por hora é feita aqui,
+    na janela (fim − 1 h, fim]. NÃO usar /pcds-acum/acumulados-historicos: o acc1hr de lá não é a hora
+    fechada (em 02/12/2026 somava duas horas da estação do Simepar).
+    Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
+    no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora."""
     email, senha = os.environ.get('CEMADEN_EMAIL'), os.environ.get('CEMADEN_SENHA')
     if not email or not senha:
         print('CEMADEN: sem credenciais (segredos CEMADEN_EMAIL/CEMADEN_SENHA) — pulando')
@@ -66,57 +87,61 @@ def cemaden(pontos, base):
     except Exception as e:
         print('CEMADEN: não consegui o token:', e)
         return []
-    agora = agora_utc().replace(minute=0, second=0, microsecond=0)
+    agora = agora_utc()
+    hora = agora.replace(minute=0, second=0, microsecond=0)
     ja = {(r['alvo'], r['ponto']) for r in ler_csvs(base, 'obs', 1) if r.get('fonte') == 'cemaden'}
-    pedidos, ultimo, mostrou = 0, 0.0, False
+    ultimo, mostrou, out = 0.0, False, []
 
-    def pede(fim):
-        nonlocal pedidos, ultimo, token
+    def pede(params):
+        nonlocal ultimo, token
         for tentativa in range(2):
             espera = ultimo + 5.5 - time.monotonic()
             if espera > 0:
                 time.sleep(espera)
-            ultimo, pedidos = time.monotonic(), pedidos + 1
-            r = get('https://sws.cemaden.gov.br/PED/rest/pcds-acum/acumulados-historicos',
-                    params={'codibge': p['ibge'], 'data': fim.strftime('%Y%m%d%H%M'), 'formato': 'JSON'}, headers={'token': token})
+            ultimo = time.monotonic()
+            r = get('https://sws.cemaden.gov.br/PED/rest/pcds/dados_rede', params=params, headers={'token': token})
             if r.status_code == 401 and tentativa == 0:  # limite por minuto ou token vencido: espera, renova e tenta de novo
                 print('CEMADEN: 401, esperando 65 s e renovando o token')
                 time.sleep(65)
                 token = novo_token()
                 continue
             r.raise_for_status()
-            return r.json()
+            return r
 
-    out = []
     for p in pontos:
-        for h in range(1, 7):  # últimas 6 horas cheias: recupera rodadas perdidas
-            fim = agora - dt.timedelta(hours=h - 1)
-            if (iso_min(fim), p['id']) in ja:
-                continue
-            if pedidos >= MAX_PEDIDOS:
-                print(f'CEMADEN: limite de {MAX_PEDIDOS} pedidos nesta rodada; o resto fica para a próxima')
-                return out
+        fins = [hora - dt.timedelta(hours=h) for h in range(0, 7)]  # últimas 6 horas cheias + a que acabou de fechar
+        fins = [f for f in fins if (iso_min(f), p['id']) not in ja]
+        uf = UF_IBGE.get(str(p.get('ibge', ''))[:2])
+        if not fins or not uf:
+            continue
+        inicio = min(fins) - dt.timedelta(hours=1)
+        try:
+            r = pede({'uf': uf, 'municipio': p['ibge'], 'sensor': 10, 'inicio': inicio.strftime('%Y%m%d%H%M'), 'fim': agora.strftime('%Y%m%d%H%M')})
+            regs = _registros(r)
+        except Exception as e:
+            print('CEMADEN', p['id'], 'falhou:', e)
+            continue
+        if not mostrou:  # registra no log o formato da resposta (dados públicos de estações)
+            print('CEMADEN: formato:', r.headers.get('content-type'), '| exemplo:', (regs[:1] or r.text[:300]))
+            mostrou = True
+        por_est = {}
+        for s in regs:
+            v, la, lo = num(s.get('valor')), num(s.get('latitude')), num(s.get('longitude'))
             try:
-                lst = pede(fim)
-            except Exception as e:
-                print('CEMADEN', p['id'], fim, 'falhou:', e)
-                break
-            lst = lst if isinstance(lst, list) else []
-            if lst and not mostrou:  # registra no log o formato da resposta (sem dados pessoais)
-                print('CEMADEN: campos da resposta:', sorted(lst[0].keys()))
-                mostrou = True
+                t = dt.datetime.strptime(str(s.get('datahora')).replace('T', ' ')[:16], '%Y-%m-%d %H:%M').replace(tzinfo=dt.timezone.utc)
+            except ValueError:
+                continue
+            if v is None or v < 0 or (la is not None and lo is not None and km(p['lat'], p['lon'], la, lo) > 20):
+                continue
+            por_est.setdefault(s.get('codestacao') or s.get('nome') or '?', []).append((t, v))
+        for fim in fins:
             vals = []
-            for s in lst:
-                v, la, lo = num(s.get('acc1hr')), num(s.get('latitude')), num(s.get('longitude'))
-                if v is None or v < 0:
+            for cod, ms in por_est.items():
+                if max(t for t, _ in ms) < fim:  # a estação ainda não mandou dado até o fim desta hora
                     continue
-                if la is not None and lo is not None and km(p['lat'], p['lon'], la, lo) > 20:
-                    continue
-                cod = s.get('codestacao') or s.get('nome') or '?'
-                vals.append((v, cod))
-                if p['tipo'] == 'cidade':
-                    print('CEMADEN', p['id'], 'pedido', iso_min(fim), '|', cod, s.get('nome'), '| acc1hr', v,
-                          '| horários:', {k: s[k] for k in s if 'data' in k.lower() or 'hora' in k.lower()})
+                vals.append((round(sum(v for t, v in ms if fim - dt.timedelta(hours=1) < t <= fim), 1), cod))
+            if p['tipo'] == 'cidade':
+                print('CEMADEN', p['id'], iso_min(fim), ' '.join(f'{c}:{v:g}' for v, c in vals) or '(sem estação com dado completo)')
             if vals:
                 out.append({'alvo': iso_min(fim), 'ponto': p['id'], 'fonte': 'cemaden',
                             'mm': round(sum(v for v, _ in vals) / len(vals), 1), 'detalhe': ' '.join(f'{c}:{v:g}' for v, c in vals)[:160]})
