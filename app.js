@@ -726,8 +726,43 @@ async function loadAll() {
     for (const f of [renderResumo, renderHero, renderPlacar, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
     renderSounding().catch(e => console.error(e));
     checkAlerts();
-    const bad = Object.values(S.status).filter(v => !v.ok).length;
-    $('upd').textContent = `Atualizado às ${fmtT(Date.now())} · atualiza sozinho a cada 5 min` + (bad ? ` · ${bad} fonte(s) com problema` : '');
+    S.ultimaCompleta = Date.now(); S.ultimaVigia = Date.now(); S.ultimoSat = Date.now(); mostraHora();
+  } finally { busy = false; }
+}
+
+/* Ao vivo: a cada 1 min confere (pedido pequeno) se o RainViewer tem quadro novo e se o robô publicou satélite/raios
+   novos; só então refaz o nowcast e redesenha. Modelos, estações e avisos mudam devagar: atualização completa a cada 15 min. */
+const lastFrame = rv => ((rv && rv.radar && rv.radar.past) || []).slice(-1)[0]?.time || 0;
+function mostraHora() {
+  const bad = Object.values(S.status).filter(v => !v.ok).length;
+  $('upd').textContent = `Atualizado às ${fmtT(S.ultimaCompleta || Date.now())} · radar conferido às ${fmtT(S.ultimaVigia || Date.now())} (ao vivo, a cada 1 min)` + (bad ? ` · ${bad} fonte(s) com problema` : '');
+}
+async function vigia() {
+  if (busy || document.hidden) return;
+  if (Date.now() - (S.ultimaCompleta || 0) > 15 * 60000) return loadAll();
+  busy = true;
+  try {
+    const rv = await getJ('https://api.rainviewer.com/public/weather-maps.json', 15000, 1).catch(() => null);
+    const novoRadar = rv && lastFrame(rv) > lastFrame(S.rv);
+    const antes = S.raios && S.raios.gerado, satAntes = S.prod && S.prod.sat && S.prod.sat.t;
+    await loadProdutos().catch(e => console.warn(e));
+    const novoProd = (S.raios && S.raios.gerado) !== antes || (S.prod && S.prod.sat && S.prod.sat.t) !== satAntes;
+    let novoSat = false;
+    if (Date.now() - (S.ultimoSat || 0) > 10 * 60000) { // a NASA GIBS publica uma imagem a cada 10 min
+      S.ultimoSat = Date.now();
+      await Nowcast.satellite(LOC.lat, LOC.lon).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo`, x.time); }).catch(() => {});
+    }
+    if (novoRadar) {
+      S.wasRaining = S.radar ? S.radar.raining : undefined; S.rv = rv;
+      setStatus('Radar (RainViewer)', true, (rv.radar.past || []).length + ' quadros', lastFrame(rv) * 1000);
+      await Nowcast.radar(rv, LOC.lat, LOC.lon).then(n => { S.radar = n; setStatus('Nowcast (radar)', true, n.mv ? `movimento ${n.dirTo} ${n.spd} km/h` : 'pouca chuva para medir movimento', n.time); }, e => setStatus('Nowcast (radar)', false, e.message));
+    }
+    if (novoRadar || novoProd || novoSat) {
+      for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
+      for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderSevere, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
+      checkAlerts();
+    }
+    S.ultimaVigia = Date.now(); mostraHora();
   } finally { busy = false; }
 }
 
@@ -760,5 +795,6 @@ function initUI() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-initUI(); initMap(); initExtras(); loadAll(); setInterval(loadAll, 5 * 60000);
+initUI(); initMap(); initExtras(); loadAll(); setInterval(vigia, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) vigia(); }); // celular voltando da tela bloqueada
 }
