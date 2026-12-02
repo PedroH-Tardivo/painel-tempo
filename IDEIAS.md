@@ -5,6 +5,42 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 — "Não tem modelo do Brasil?"
+
+- **Pergunta:** por que só modelos de fora? Não tem modelo brasileiro?
+- **Tem, do INPE/CPTEC, e os dados são abertos** (`dataserver.cptec.inpe.br/dataserver_modelos/`, CORS liberado, aceita pedido de pedaço do arquivo — "Range"). O Open-Meteo não traz nenhum deles; teria que ser o robô baixando direto. Conferido em 02/12/2026:
+
+| Modelo | O que é | Rodadas / passo | Arquivo | Dá para usar? |
+|---|---|---|---|---|
+| **WRF 7 km** (`wrf/ams_07km/brutos/AAAA/MM/DD/00/`) | Modelo regional para a América do Sul, rodado pelo INPE | Só 00 UTC; arquivo por hora até 180 h; pronto ~05h30 UTC | GRIB2 de ~200 MB por hora, **com `.inv`** (lista de campos com a posição no arquivo: `APCP` acumulado desde o início, `TMP 2 m`, `GUST`, `CAPE`) | **Sim, o mais fácil:** o robô baixa só o pedaço da chuva (poucos MB) de cada hora e guarda a série do ponto. |
+| **Eta 8 km** (`eta/ams_08km/brutos/...`) | O modelo regional "clássico" do CPTEC | Só 00 UTC; por hora até ~11 dias; pronto ~06h30 UTC | GRIB2 de ~90 MB por hora; o índice é do GrADS (binário), sem `.inv` | Sim, com mais trabalho (ler os cabeçalhos do GRIB por pedaços). `APCPsfc` existe. |
+| **MONAN 10 km** (`monan/10km/brutos/...`) | O modelo global **novo** do INPE, em operação desde set/2026 (núcleo MPAS do NCAR) | 00 e 12 UTC; de 3 em 3 h até 11 dias | NetCDF **global de 5,4 GB por horário** (`rainc` + `rainnc` acumulados) | Difícil: arquivo enorme; só lendo pedaços do NetCDF pela rede. Deixar para depois. |
+| BAM | Global antigo do INPE, sendo substituído pelo MONAN | — | última pasta vista: ago/2026 | Não. |
+
+- **Análise — vale a pena?** Vale, mas sem esperar milagre:
+  - **A favor:** WRF e Eta têm grade fina (7–8 km, contra 9–25 km dos globais) e são ajustados para a América do Sul; o robô pode **verificar no placar se eles acertam mais em Campo Mourão** — é a única forma honesta de saber.
+  - **Contra:** **uma rodada só por dia** (00 UTC), que chega com ~6 h de atraso — de tarde já é uma previsão de 12–18 h atrás; e cada um é **uma simulação só** (não é ensemble), então entra como os outros 10 determinísticos, não na porcentagem de chuva, até o placar mostrar que merece peso.
+  - **Como faria:** passo novo no robô (`inpe.py`, 1×/dia ~07 UTC): WRF primeiro, depois Eta; série por hora dos pontos num JSON na branch `produtos` (o site lê de lá) e colunas `wrf_mm`/`eta_mm` nas previsões para o placar verificar.
+- **Veredito:** fazer o **WRF** primeiro, depois o **Eta**; MONAN só quando houver recorte menor ou com o servidor próprio. **Esperar o Pedro pedir.**
+- Fonte sobre o MONAN: <https://agenciabrasil.ebc.com.br/radioagencia-nacional/inovacao/audio/2026-09/inpe-comeca-operar-modelo-computacional-proprio-de-previsao-do-tempo>
+
+## 02/12/2026 (10h50) — "Como está a precisão hoje?" (o Pedro passou a responsabilidade pela precisão para o Claude)
+
+Diagnóstico conferido às 13:47 UTC:
+- **O mais grave: o agendamento do GitHub nunca disparou** (`actions/runs?event=schedule` = 0, mesmo depois de registrar de novo às 10h16). Tudo que existe veio de execuções à mão. Efeitos: satélite e raios do robô parados desde 04:40/04:59 (o site mostra "falhou", 367 min); o placar só tem 4 emissões (04:56, 05:05, 09:59, 10:02 locais). Sem isso resolvido, o painel não aprende nada.
+- **Placar (1 dia, 54 casos ponto × hora, 8 com chuva, 1 evento só):** todas as fontes com BSS negativo; o painel acertou 46% de chove/não chove, viu 75% da chuva, mas 82% de alarme falso: deu 75–89% para 09h–13h depois que a chuva da madrugada já tinha passado. O "melhor" foi o GEM determinístico porque nunca previu chuva. Amostra pequena demais para concluir qualquer coisa sobre os modelos.
+- **CEMADEN em Campo Mourão:** o `64671850` marcou 0 o dia todo (com 11–20 mm nos outros); a mediana segura, mas com um sensor morto ela puxa para baixo em chuva fraca. Falta um controle de qualidade (descartar sensor que marca 0 quando os vizinhos marcam ≥5 mm no dia).
+- Site ao vivo: radar, modelos, sondagem, INMET ok.
+
+Ordem proposta: (1) fazer o robô rodar sozinho; (2) controle de qualidade dos pluviômetros; (3) probabilidade dos ensembles por vizinhança; (4) "nosso radar" com pySTEPS.
+Opções para o (1): (a) workflow que roda em laço ~5 h 50 min (produtos a cada 5 min, horário às :17/:47) e se redispara pelo `workflow_dispatch` (o `GITHUB_TOKEN` pode disparar `workflow_dispatch`); não precisa de nada do Pedro; minutos grátis em repo público. (b) serviço externo de cron chamando o `workflow_dispatch` com um token do Pedro. (c) o outro computador do Pedro (já planejado para depois).
+
+## 02/12/2026 — "Não sei o que são esses radares e modelos"
+
+- **Pergunta:** o Pedro não entende o que são os radares, os modelos (ECMWF, GFS, ICON…), os ensembles, o que fazem e de onde vêm. Muita sigla no site sem explicação.
+- **Análise:** é um problema real do site, não só dele: o Resumo é para leigos, mas o resto usa siglas cruas (ECMWF, AIFS, GEFS, MOGREPS, dBZ, CAPE…) e a seção "Como calculamos" explica o cálculo, mas não *quem* é cada fonte. Explicado no chat (radar = antena que mede chuva agora; satélite = foto das nuvens de cima; modelo = simulação da atmosfera em supercomputador de um centro meteorológico; ensemble = o mesmo modelo rodado dezenas de vezes com pequenas variações).
+- **Ideia (não feita, esperar o Pedro pedir):** um **glossário "Quem é quem"** no site, atrás de clique como o "como calculamos": cada sigla vira link com nome em português, país/instituição, o que mede ou simula, de quanto em quanto tempo atualiza e para que serve no painel. Vale a pena: barato e resolve a confusão.
+
 ## 02/12/2026 — Atualização dos dados, servidor próprio e "como calculamos"
 
 - **Com o site aberto** (feito): radar e satélite/raios do robô a cada 1 min; satélite da NASA, INMET e imagens a cada 5 min; modelos, sondagem e placar a cada 15 min. Só redesenha quando chega dado novo.
