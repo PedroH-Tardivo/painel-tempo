@@ -141,15 +141,16 @@
   }
   /* Chegada da chuva por conjunto de trajetórias: cada campo de movimento (pares de quadros diferentes) × velocidade
      ×0,85/1/1,15 × direção −15°/0/+15°. Para cada cenário, o primeiro minuto (passo de 5) em que chega chuva ≥20 dBZ
-     a ~4 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
+     a ~2 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
   function chegadaConjunto(F0, mvs, X, Y) {
     const etas = []; let tot = 0;
     for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
-      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 2) >= 20) { etas.push(t); break; } }
+      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 1) >= 20) { etas.push(t); break; } }
     }
     if (!tot) return null; etas.sort((a, b) => a - b);
     const q = f => etas[Math.min(etas.length - 1, Math.floor(f * (etas.length - 1) + 0.5))];
-    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null };
+    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null,
+      ate: m => etas.filter(t => t <= m).length / tot }; // fração dos cenários em que a chuva chega até m min depois do quadro
   }
 
   function cells(F0, Fold, dtOld, mv, g) {
@@ -211,7 +212,8 @@
     const series = [];
     for (let t = 0; t <= 180; t += 5) {
       const [sx, sy] = backtrack(mv, X, Y, t), r = 2 + 0.12 * t;
-      series.push({ t, dbz: dmax(F0, sx, sy, 2), p: frac(F0, sx, sy, r, 20), pHeavy: frac(F0, sx, sy, r, 40), rate: meanRate(F0, sx, sy, 2) });
+      // dbz no ponto: raio de 1 px (~2 km). Antes era ~4,5 km: "chovendo" com chuva no bairro vizinho e chegada 5–8 min adiantada.
+      series.push({ t, dbz: dmax(F0, sx, sy, 1), p: frac(F0, sx, sy, r, 20), pHeavy: frac(F0, sx, sy, r, 40), rate: meanRate(F0, sx, sy, 2) });
     }
     if (!mv) series.forEach(s => { if (s.t > 0) { s.dbz = null; s.p = null; s.pHeavy = null; s.rate = null; } });
     // observado no ponto (raio ~4 km) e acumulado

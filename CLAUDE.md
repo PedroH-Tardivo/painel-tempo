@@ -38,6 +38,8 @@ python robo/satelite.py DIR_PRODUTOS
 - Só imagem (sem leitura de pixel): mosaico Simepar `lb01.simepar.br/riak/pgw-radar/product{1..8}.jpeg` (precisa `referrerpolicy="no-referrer"`), NOAA STAR, embeds do Windy.
 
 ## O robô (GitHub Actions)
+**O agendamento (cron) do GitHub nunca disparou neste repositório.** Quem dispara é o Mac do Pedro: `robo/mac/instalar.sh` (launchd, a cada 5 min, `gh workflow run`; registro em `~/Library/Logs/painel-tempo.log`). Depois vai para um computador dedicado. Plano de melhorias: `PLANO.md`.
+
 Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
 - `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `inpe.py` (WRF; 1×/dia, pula se já tem) → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
 - `robo-produtos.yml` (cron `2-59/5`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
@@ -65,7 +67,7 @@ CEMADEN (PED), o que vale saber (documentação: `sws.cemaden.gov.br/PED/api/ui/
 - O site do Simepar bloqueia robôs (403/Cloudflare); a estação dele chega pelo CEMADEN.
 
 ## Métodos (resumo)
-- Nowcast: casamento de blocos (blocos de 80 px em zoom 6, regularizado pelo vetor global, refinamento subpixel, busca grossa→fina, penalidade por velocidade) em 4 pares — agora × 20/30/40 min atrás e quadro anterior × 30 min antes dele — e média dos campos (peso = intervalo); advecção semi-lagrangiana para trás em passos de 10 min. Chegada = mediana de 36 cenários (4 campos × velocidade ×0,85/1/1,15 × direção ±15°), faixa 10–90%, só se ≥50% dos cenários trazem chuva em 3 h (`N.etaEns`). Probabilidade = fração de pixels ≥20 dBZ num raio de (2 + 0,12·t) px em volta do ponto de origem. Chuva: Z = 200·R^1,6 (dBZ limitado a 55).
+- Nowcast: casamento de blocos (blocos de 80 px em zoom 6, regularizado pelo vetor global, refinamento subpixel, busca grossa→fina, penalidade por velocidade) em 4 pares — agora × 20/30/40 min atrás e quadro anterior × 30 min antes dele — e média dos campos (peso = intervalo); advecção semi-lagrangiana para trás em passos de 10 min. Chegada = mediana de 36 cenários (4 campos × velocidade ×0,85/1/1,15 × direção ±15°), faixa 10–90%, só se ≥50% dos cenários trazem chuva em 3 h (`N.etaEns`). "Chovendo" e chegada: ≥20 dBZ num raio de 1 px (~2 km). Nas janelas de 1/3/6/12 h, a chance do radar ≥ fração de cenários que chegam no período (`etaEns.ate`). Probabilidade = fração de pixels ≥20 dBZ num raio de (2 + 0,12·t) px em volta do ponto de origem. Chuva: Z = 200·R^1,6 (dBZ limitado a 55).
 - Células: componentes conexos ≥40 dBZ até ~250 km; tendência comparando com o quadro de ~20 min atrás deslocado pelo movimento; chegada quando o ponto de maior aproximação fica a ≤15 km.
 - Satélite: "nuvem crescendo rápido" = topo ≤ −30 °C que esfriou ≥6 °C em 20 min em relação ao mínimo antigo num raio de ~13 km (site: GIBS; robô: GOES-19 direto do bucket `noaa-goes19`, ABI L2 CMIPF banda 13, reprojeção pela fórmula do PUG do GOES-R).
 - Combinação (`combina.js`): peso do radar por hora = exp(−prazo/120 min); resto = ensembles com peso por família. Peso: do `placar.json` por prazo (0–6, 6–12, 12–24 h) quando o robô tem confiança; senão, 0,5 + acerto das últimas 2 h contra o radar. Calibração das probabilidades horárias só quando o placar libera (`calibracao.aplicar`).
@@ -74,6 +76,7 @@ CEMADEN (PED), o que vale saber (documentação: `sws.cemaden.gov.br/PED/api/ui/
 - Validação: `thermo.js` foi conferido contra o MetPy 1.7 num perfil do GFS (CAPE SB 3008 vs 2949 J/kg; LCL, EL, LI, K, TT iguais).
 
 ## Pendências
+- Plano de implementação em fases: `PLANO.md`.
 - Ideias e análises das conversas com o Pedro (o que vale e o que não vale, com fontes): `IDEIAS.md`. Ler antes de propor melhorias.
 - Radares do DECEA (REDEMET `produtos/radar/{maxcappi|03km|...}`): esperando a `REDEMET_API_KEY`. O Paraná é coberto principalmente pelos radares do Simepar (não DECEA).
 - Verificar temperatura e vento (hoje o placar só verifica chuva).

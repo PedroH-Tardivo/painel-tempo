@@ -32,7 +32,7 @@ function saveLoc(l) {
 /* ---------------- utilidades ---------------- */
 const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' });
 // Chegada da chuva: minutos arredondados (5 min até 1 h, 10 min depois) — o minuto exato seria precisão falsa.
-const emQuanto = mins => mins <= 5 ? null : mins < 60 ? `${Math.round(mins / 5) * 5} min` : (m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`)(Math.round(mins / 10) * 10);
+const emQuanto = mins => mins <= 5 ? null : mins < 58 ? `${Math.round(mins / 5) * 5} min` : (m => m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : m === 60 ? '1 hora' : `${m / 60} horas`)(Math.round(mins / 10) * 10);
 const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.etaEns.p10 >= 10 ? `entre ${fmtT(N.time + N.etaEns.p10 * 60000)} e ${fmtT(N.time + N.etaEns.p90 * 60000)}` : null;
 const fmtHH = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit' }).slice(0, 2) + 'h';
 const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;

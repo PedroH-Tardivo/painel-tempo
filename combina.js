@@ -116,6 +116,9 @@
       for (const f of fams) { const p = f.mem.filter(m => m.slice(j0, j1 + 1).some(v => v >= .2)).length / f.mem.length; sp += p * f.w; sw += f.w; }
       const pe = sp / sw; let pn = null, w = 0;
       if (N && N.mv) { const pts = N.series.filter(s => s.p != null && s.t <= k * 60); if (pts.length) pn = Math.max(...pts.map(s => s.p)); w = hours.slice(0, k).reduce((a, x) => a + x.w, 0) / k; }
+      // a chance do radar não pode ser menor que a fração dos cenários de chegada que trazem chuva no período
+      // (senão o topo dizia "chuva em 1h" e "próxima 1h: 26%" ao mesmo tempo)
+      if (N && N.etaEns && N.etaEns.ate && !N.raining) pn = Math.max(pn ?? 0, N.etaEns.ate(k * 60 + (N.age || 0)));
       let p = w * (pn ?? 0) + (1 - w) * pe; if (k === 1) p = cal(p); if (N && N.raining) p = Math.max(p, .97); return p;
     };
     const heavy = (() => { let sw = 0, sp = 0; for (const f of famsAt(12)) { const p = f.mem.filter(m => m.slice(E.i0 + 1, E.i0 + 13).reduce((a, b) => a + b, 0) >= 20).length / f.mem.length; sp += p * f.w; sw += f.w; } return sp / sw; })();

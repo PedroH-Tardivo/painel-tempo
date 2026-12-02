@@ -631,15 +631,16 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   }
   /* Chegada da chuva por conjunto de trajetórias: cada campo de movimento (pares de quadros diferentes) × velocidade
      ×0,85/1/1,15 × direção −15°/0/+15°. Para cada cenário, o primeiro minuto (passo de 5) em que chega chuva ≥20 dBZ
-     a ~4 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
+     a ~2 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
   function chegadaConjunto(F0, mvs, X, Y) {
     const etas = []; let tot = 0;
     for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
-      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 2) >= 20) { etas.push(t); break; } }
+      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 1) >= 20) { etas.push(t); break; } }
     }
     if (!tot) return null; etas.sort((a, b) => a - b);
     const q = f => etas[Math.min(etas.length - 1, Math.floor(f * (etas.length - 1) + 0.5))];
-    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null };
+    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null,
+      ate: m => etas.filter(t => t <= m).length / tot }; // fração dos cenários em que a chuva chega até m min depois do quadro
   }
 
   function cells(F0, Fold, dtOld, mv, g) {
@@ -701,7 +702,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     const series = [];
     for (let t = 0; t <= 180; t += 5) {
       const [sx, sy] = backtrack(mv, X, Y, t), r = 2 + 0.12 * t;
-      series.push({ t, dbz: dmax(F0, sx, sy, 2), p: frac(F0, sx, sy, r, 20), pHeavy: frac(F0, sx, sy, r, 40), rate: meanRate(F0, sx, sy, 2) });
+      // dbz no ponto: raio de 1 px (~2 km). Antes era ~4,5 km: "chovendo" com chuva no bairro vizinho e chegada 5–8 min adiantada.
+      series.push({ t, dbz: dmax(F0, sx, sy, 1), p: frac(F0, sx, sy, r, 20), pHeavy: frac(F0, sx, sy, r, 40), rate: meanRate(F0, sx, sy, 2) });
     }
     if (!mv) series.forEach(s => { if (s.t > 0) { s.dbz = null; s.p = null; s.pHeavy = null; s.rate = null; } });
     // observado no ponto (raio ~4 km) e acumulado
@@ -914,6 +916,9 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       for (const f of fams) { const p = f.mem.filter(m => m.slice(j0, j1 + 1).some(v => v >= .2)).length / f.mem.length; sp += p * f.w; sw += f.w; }
       const pe = sp / sw; let pn = null, w = 0;
       if (N && N.mv) { const pts = N.series.filter(s => s.p != null && s.t <= k * 60); if (pts.length) pn = Math.max(...pts.map(s => s.p)); w = hours.slice(0, k).reduce((a, x) => a + x.w, 0) / k; }
+      // a chance do radar não pode ser menor que a fração dos cenários de chegada que trazem chuva no período
+      // (senão o topo dizia "chuva em 1h" e "próxima 1h: 26%" ao mesmo tempo)
+      if (N && N.etaEns && N.etaEns.ate && !N.raining) pn = Math.max(pn ?? 0, N.etaEns.ate(k * 60 + (N.age || 0)));
       let p = w * (pn ?? 0) + (1 - w) * pe; if (k === 1) p = cal(p); if (N && N.raining) p = Math.max(p, .97); return p;
     };
     const heavy = (() => { let sw = 0, sp = 0; for (const f of famsAt(12)) { const p = f.mem.filter(m => m.slice(E.i0 + 1, E.i0 + 13).reduce((a, b) => a + b, 0) >= 20).length / f.mem.length; sp += p * f.w; sw += f.w; } return sp / sw; })();
@@ -961,7 +966,7 @@ function saveLoc(l) {
 /* ---------------- utilidades ---------------- */
 const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' });
 // Chegada da chuva: minutos arredondados (5 min até 1 h, 10 min depois) — o minuto exato seria precisão falsa.
-const emQuanto = mins => mins <= 5 ? null : mins < 60 ? `${Math.round(mins / 5) * 5} min` : (m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`)(Math.round(mins / 10) * 10);
+const emQuanto = mins => mins <= 5 ? null : mins < 58 ? `${Math.round(mins / 5) * 5} min` : (m => m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : m === 60 ? '1 hora' : `${m / 60} horas`)(Math.round(mins / 10) * 10);
 const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.etaEns.p10 >= 10 ? `entre ${fmtT(N.time + N.etaEns.p10 * 60000)} e ${fmtT(N.time + N.etaEns.p90 * 60000)}` : null;
 const fmtHH = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit' }).slice(0, 2) + 'h';
 const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;
@@ -1777,9 +1782,9 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <p><b>De onde vem:</b> o mosaico de radares do RainViewer (que junta os radares do Brasil, inclusive os do Paraná). Sai um quadro novo a cada 10 min, com ~10 min de atraso. O site usa os últimos 13 quadros (2 horas), lidos com ~${f1(kmpx)} km por pixel, numa área de ~${f0(768 * kmpx)} km de lado em volta de você.</p>
     <ol>
       <li><b>Cor → intensidade:</b> cada cor da imagem é convertida em refletividade (dBZ). 20 dBZ ≈ chuva fraca (~0,6 mm/h); 40 dBZ ≈ forte (~12 mm/h); 50+ dBZ ≈ muito forte, possível granizo.</li>
-      <li><b>"Chovendo agora"</b> = o eco mais forte num raio de ~${raio4} km em volta do ponto é de 20 dBZ ou mais.</li>
+      <li><b>"Chovendo agora"</b> = o eco mais forte num raio de ~${f1(kmpx)} km em volta do ponto (1 pixel do radar) é de 20 dBZ ou mais. Chuva a 4–5 km aparece como "chuva mais próxima", não como "chovendo".</li>
       <li><b>Para onde a chuva anda:</b> o quadro atual é comparado com os de ~20, 30 e 40 min atrás, e o quadro anterior com o de 30 min antes dele, em blocos de ~${f0(80 * kmpx)} km. Em cada bloco procura-se o deslocamento que faz as duas imagens baterem melhor, com precisão de fração de pixel. Os blocos com pouca chuva herdam o movimento geral; depois tudo é suavizado e os ${N && N.nMov ? N.nMov : 4} campos viram uma média. Usar vários pares evita que a direção e a velocidade "pisquem" de um quadro para o outro.</li>
-      <li><b>Chegada:</b> o radar atual é "empurrado" para frente em passos de 5 min, até 3 horas, em 36 cenários: cada campo de movimento, com a velocidade ×0,85, ×1 e ×1,15 e a direção girada −15°, 0° e +15°. Em cada cenário, a chegada é o primeiro passo em que o seu ponto fica com 20 dBZ ou mais. O horário mostrado é a mediana dos cenários (só se mais da metade traz chuva); a faixa vai do 10º ao 90º por cento deles.</li>
+      <li><b>Chegada:</b> o radar atual é "empurrado" para frente em passos de 5 min, até 3 horas, em 36 cenários: cada campo de movimento, com a velocidade ×0,85, ×1 e ×1,15 e a direção girada −15°, 0° e +15°. Em cada cenário, a chegada é o primeiro passo em que há 20 dBZ ou mais a ~${f1(kmpx)} km do seu ponto. O horário mostrado é a mediana dos cenários (só se mais da metade traz chuva); a faixa vai do 10º ao 90º por cento deles.</li>
       <li><b>Fim:</b> o primeiro passo em que o ponto fica abaixo de 18 dBZ duas vezes seguidas, com o movimento médio.</li>
     </ol>
     ${N ? comoAgora('Agora', `<ul class="sm">
@@ -1795,7 +1800,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   itens.push(['chance', 'Chance de chuva (próxima 1 h, 3 h, 6 h, 12 h e hora a hora)', `
     <p><b>O que significa:</b> a chance de cair pelo menos 0,2 mm (o mínimo que um pluviômetro registra) naquela hora ou naquele período.</p>
     <ol>
-      <li><b>Pelo radar:</b> a chuva projetada (item anterior). Em vez de olhar só o ponto, o site olha um círculo em volta do lugar de onde a chuva viria, e o círculo cresce com o tempo (≈${f0(2 * kmpx)} km agora, ≈${f0((2 + 0.12 * 60) * kmpx)} km daqui a 1 h). A chance é a fração desse círculo com 20 dBZ ou mais. Isso representa a incerteza do movimento.</li>
+      <li><b>Pelo radar:</b> a chuva projetada (item anterior). Em vez de olhar só o ponto, o site olha um círculo em volta do lugar de onde a chuva viria, e o círculo cresce com o tempo (≈${f0(2 * kmpx)} km agora, ≈${f0((2 + 0.12 * 60) * kmpx)} km daqui a 1 h). A chance é a fração desse círculo com 20 dBZ ou mais. Isso representa a incerteza do movimento. Nas janelas de 1, 3, 6 e 12 h, a chance do radar nunca fica abaixo da fração dos 36 cenários de chegada que trazem chuva naquele período (assim "chuva em 1 hora" e a chance da próxima hora não se contradizem).</li>
       <li><b>Pelos modelos:</b> ${nMem || 212} simulações (ensembles) de 6 centros: ECMWF, AIFS (IA do ECMWF), GFS, ICON, UKMO e GEM. Cada centro roda o mesmo modelo várias vezes, com pequenas diferenças no início. A chance de cada centro é a fração das simulações com 0,2 mm ou mais naquela hora.</li>
       <li><b>Peso de cada centro:</b> ${B && B.fontePeso === 'placar' ? `aprendido pelo robô no placar (de ×0,5 a ×1,5 conforme o acerto, puxado para ×1 enquanto há poucos casos). Hoje ele tem ${P.casos.toLocaleString('pt-BR')} horas verificadas, ${P.casos_chuva} com chuva.` : 'por enquanto vem de quanto cada modelo acertou nas últimas 2 h, comparado com o radar (entre ×0,5 e ×1,5). Quando o placar tiver casos suficientes (≥30 horas com chuva, em ≥3 dias diferentes), passa a ser o peso aprendido pelo robô.'}</li>
       <li><b>Mistura:</b> chance = peso do radar × chance do radar + (1 − peso do radar) × chance dos modelos. O peso do radar é e<sup>−t/120</sup>, com t = minutos entre o quadro de radar e o meio da hora: perto de 100% na hora em andamento, ~60% na seguinte, ~35% na outra (os valores de agora estão na tabela). A projeção do radar vai só até 3 h; depois disso, só os modelos.</li>

@@ -1,0 +1,37 @@
+# PLANO — deixar o painel cada vez mais preciso
+
+Plano de implementação combinado com o Pedro em 02/12/2026. Marcar `[x]` e apontar o commit quando fizer.
+Análises e justificativas de cada item: `IDEIAS.md`. Regra de ouro: **nada muda a previsão sem medir antes e depois** (placar).
+
+## Fase 0 — Robô rodando sozinho (base de tudo)
+Sem medir o próprio erro, toda melhoria é palpite.
+- [x] Disparador no Mac (02/12): `robo/mac/instalar.sh` instala um serviço do launchd que, a cada 5 min, pede ao GitHub para rodar `robo-produtos.yml` (satélite e raios) e, a cada ~30 min, `robo-horario.yml` (previsões, observações, placar). Volta sozinho depois de reiniciar (ao entrar na conta) e impede o Mac de dormir **na tomada**. Registro: `~/Library/Logs/painel-tempo.log`. Remover: `bash robo/mac/instalar.sh --remover`.
+- [ ] Computador dedicado (Pedro, depois): mesmo esquema (só precisa do `gh` logado). Em Linux: `cron` ou `systemd` chamando `robo/mac/disparar.sh`. Remover o do Mac quando o outro estiver ligado.
+- [ ] Mostrar no site a idade de cada produto do robô em destaque quando passar de 20 min.
+
+## Fase 1 — Chegada da chuva confiável
+- [x] Movimento por média de 4 pares de quadros, subpixel; chegada por 36 cenários com faixa 10–90% (c3b109a).
+- [x] Chegada e "chovendo agora" a ~2 km do ponto (antes 4,5 km); chance da próxima hora coerente com os cenários; "1 hora" em vez de "1h00".
+- [ ] Robô grava a faixa (`p10`, `p90`, `pChega`) no `nowcast/*.csv` e o `verifica.py` mede: erro da mediana (min), viés (cedo/tarde) e **quantas chegadas caíram dentro da faixa** (meta ≈ 80%). Ajustar o tamanho dos cenários (±15% / ±15°) por esse número.
+- [ ] Separar o erro por tipo de chuva (linha organizada × pancadas espalhadas).
+
+## Fase 2 — Prever chuva crescendo ou morrendo (próxima grande etapa, escolhida pelo Pedro)
+O erro visto em 02/12: a chegada foi adiantando de 12:35 para 12:00 numa hora, porque a chuva crescia à frente.
+- [ ] Tendência das células (já medida) entrando nos cenários: célula crescendo/enfraquecendo muda a fração de cenários que "chegam".
+- [ ] Satélite (topo esfriando) e raios (salto de raios) a ≤30–50 km entrando na chance da 1ª hora. Peso só depois de calibrado no placar.
+- [ ] Vento de 700 hPa (GFS, já carregado) como movimento de reserva quando há pouca chuva; vetores de Corfidi como cenário extra em linhas de temporal.
+- [ ] pySTEPS no robô (precisa do robô a cada 5–10 min): ensemble de nowcasts com decaimento por escala → mapa de chance e chegada. Comparar com o nowcast do site no placar antes de trocar.
+
+## Fase 3 — Acertar os milímetros (depois da Fase 2)
+- [ ] Correção radar × pluviômetro: em cada hora, comparar a chuva do radar com os pluviômetros do CEMADEN onde choveu (Campo Mourão e vizinhos) e calcular o fator médio (média móvel de alguns dias, só com chuva). Aplicar no mm/h do radar.
+- [ ] Verificar limiares de chuva forte (≥5 mm/h, ≥20 mm/dia), temperatura e rajada.
+
+## Fase 4 — Nível profissional (com 1–2 meses de dados)
+- [ ] Ensembles por vizinhança: robô grava as duas versões; placar decide.
+- [ ] Trocar a média ponderada das famílias por regressão logística por prazo (entradas: chance de cada família, radar, satélite, raios).
+- [ ] Calibração separada por situação (convectiva × frontal; dia × noite).
+- [ ] Pedir ao Simepar acesso a dado de radar (projeto da UTFPR). Os pluviômetros de Campo Mourão (inclusive a estação do Simepar) já chegam pelo CEMADEN.
+
+## Feito antes deste plano
+- CEMADEN como verdade (4 pluviômetros em Campo Mourão) e controle "travado em zero" (c3b109a).
+- Placar: pesos só com ≥30 horas de chuva em ≥3 dias (7e7db5f). WRF do INPE (09b572f).
