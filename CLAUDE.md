@@ -1,38 +1,75 @@
 # Tempo Agora — painel meteorológico
 
-Site estático (HTML + JS puro, sem build) publicado no GitHub Pages. Mostra o tempo agora e nas próximas horas para um ponto (padrão: Campo Mourão/PR), juntando radar, satélite, modelos, ensembles, sondagem e dados oficiais.
+Site estático (HTML + JS puro, sem build) publicado no GitHub Pages (https://pedroh-tardivo.github.io/painel-tempo/, repo público `PedroH-Tardivo/painel-tempo`). Mostra o tempo agora e nas próximas horas para um ponto (padrão: Campo Mourão/PR), juntando radar, satélite, modelos, ensembles, sondagem e dados oficiais. Um robô no GitHub Actions guarda o que cada fonte previu, verifica contra o que aconteceu e ajusta pesos e calibração sozinho.
 
 ## Estrutura
-- `index.html` — layout e CSS (tema escuro, fonte Barlow/Barlow Condensed). Carrega Leaflet 1.9.4 do cdnjs.
+- `index.html` — layout e CSS (tema escuro, fonte Barlow/Barlow Condensed). Carrega Leaflet 1.9.4 do cdnjs. Ordem: **Resumo** (linguagem simples para leigos) → agora em detalhe → mapa → células → previsão → **Placar** → severo → sondagem → oficial → fontes.
 - `thermo.js` — termodinâmica de sondagem: parcelas SB/ML/MU, CAPE/CIN (com temperatura virtual), LCL/LFC/EL, LI, K, TT, água precipitável, isotermas, bulbo úmido, cisalhamento, Bunkers, SRH, SCP, EHI, SHIP. Exporta `Thermo` (browser) ou `module.exports` (Node).
-- `nowcast.js` — leitura quantitativa do radar (RainViewer) e do satélite GOES-19 IR (NASA GIBS). Exporta `Nowcast.radar(rv, lat, lon)` e `Nowcast.satellite(lat, lon)`.
-- `app.js` — carrega dados, combina previsões e desenha a interface.
+- `nowcast.js` — leitura quantitativa do radar (RainViewer) e do satélite GOES-19 IR (NASA GIBS). `Nowcast.radar(rv, lat, lon, {images})`, `Nowcast.satellite(lat, lon)`, `irTiles/geoTiles` (camadas do mapa), `irPalette` (legenda).
+- `combina.js` — **lista de modelos (DET, ENSF), URLs do Open-Meteo, verificação de 2 h contra o radar e a combinação radar + ensembles**. É o mesmo código no site e no robô (Node), então a previsão registrada é a que o site mostra. Mudou a lista de modelos? Mude aqui.
+- `app.js` — carrega dados, chama `Combina`, desenha a interface.
+- `tempo-agora.html` — versão arquivo único (JS embutido). **Não editar à mão**: gerar com `python3 gerar-arquivo-unico.py` depois de mexer em index.html/JS.
 - `manifest.webmanifest`, `sw.js`, `icon*.png`, `icon.svg` — PWA (instalável no celular). O service worker NÃO faz cache: os dados são sempre ao vivo.
+- `robo/` — o robô (ver abaixo). `.github/workflows/` — os dois workflows.
 
 ## Rodar localmente
 ```
 python3 -m http.server 8000
 ```
-e abrir http://localhost:8000. Não abrir via `file://` (o service worker e algumas APIs falham).
+e abrir http://localhost:8000. Não abrir via `file://`. Para testar o placar com um arquivo local: `?dados=caminho/relativo/` (a pasta deve ter `placar.json`).
 
-## Fontes de dados (todas sem chave, com CORS liberado)
-- Open-Meteo: `api.open-meteo.com/v1/forecast` (modelos determinísticos e níveis de pressão), `ensemble-api.open-meteo.com/v1/ensemble` (ECMWF IFS 51, AIFS 51, GEFS 31, ICON-EPS 40, MOGREPS-G 18, GEM 21 membros), `geocoding-api.open-meteo.com`.
-- RainViewer: `api.rainviewer.com/public/weather-maps.json` + tiles. Plano grátis força a paleta "Universal Blue" (código 2); `nowcast.js` converte cor → dBZ com a tabela oficial (índice do array = dBZ). Zoom máximo útil: 7.
-- NASA GIBS: camada `GOES-East_ABI_Band13_Clean_Infrared`, matriz `GoogleMapsCompatible_Level6`, URL `.../{tempo ISO}/GoogleMapsCompatible_Level6/{z}/{linha=y}/{coluna=x}.png` (atenção: y antes de x). Mapa de cores em `colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml` (valores em °C). Atraso típico ~30 min.
-- INMET: `apiprevmet3.inmet.gov.br/avisos/ativos` (filtrar por `geocodes` IBGE), `/previsao/{ibge}`, `/estacao/proxima/{ibge}` (última hora da estação mais próxima; horário em UTC). Lista de estações: `apitempo.inmet.gov.br/estacoes/T` (o código IBGE do município está em `CD_WSI`, 4º bloco, 7 primeiros dígitos).
+Robô local (pasta de trabalho fora do repo, ex. no scratchpad):
+```
+pip install -r robo/requirements.txt && npm ci --prefix robo
+python robo/pontos.py DIR && node robo/previsao.mjs DIR && python robo/observacoes.py DIR && python robo/verifica.py DIR
+python robo/satelite.py DIR_PRODUTOS
+```
+
+## Fontes de dados (sem chave, com CORS liberado)
+- Open-Meteo: `api.open-meteo.com/v1/forecast` (10 determinísticos: ECMWF IFS, AIFS, GFS, ICON, UKMO, GEM, ARPEGE, JMA + extras CMA GRAPES e AIGFS — passo de 3/6 h, pedidos à parte e opcionais) e `ensemble-api.open-meteo.com/v1/ensemble` (ECMWF IFS 51, AIFS 51, GEFS 31, ICON-EPS 40, MOGREPS-G 18, GEM 21). Aceita listas de pontos (`latitude=a,b,c`) e devolve uma lista. O ensemble BOM ACCESS vem vazio para o Brasil. Às vezes fica lento: `getJ` tenta de novo uma vez; timeouts de 40 s.
+- RainViewer: `api.rainviewer.com/public/weather-maps.json` + tiles. Plano grátis força a paleta "Universal Blue" (código 2); `nowcast.js` converte cor → dBZ (índice do array = dBZ). Zoom máximo útil: 7. **Limite: 500 tiles/min e rajada de 300 por IP** — o mapa só mantém o quadro visível e o próximo (tiles têm cache de 48 h).
+- NASA GIBS: IR `GOES-East_ABI_Band13_Clean_Infrared` (`GoogleMapsCompatible_Level6`, PNG) e cor real `GOES-East_ABI_GeoColor` (`GoogleMapsCompatible_Level7`, `.jpg`), URL `.../{tempo ISO}/{matriz}/{z}/{linha=y}/{coluna=x}` (y antes de x). Tempos de 10 em 10 min, atraso ~30 min. Paleta IR em `colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml` (°C).
+- Mapa de fundo: Esri `server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_{Base,Reference}/MapServer/tile/{z}/{y}/{x}` (a CARTO passou a exigir chave em 2026).
+- INMET: `apiprevmet3.inmet.gov.br/avisos/ativos` (filtrar por `geocodes` IBGE), `/previsao/{ibge}`, `/estacao/proxima/{ibge}` (só a ÚLTIMA hora da estação mais próxima; `HR_MEDICAO` em UTC marca o fim da hora; `CHUVA` em mm). Lista de estações: `apitempo.inmet.gov.br/estacoes/T` (IBGE em `CD_WSI`, 4º bloco, 7 primeiros dígitos). Campo Mourão não tem estação automática operando: as mais próximas são Nova Tebas (A822, 61 km), Goioerê (A825), Maringá (A835), Cidade Gaúcha (A869), Laranjeiras do Sul (B804).
 - IBGE: `servicodados.ibge.gov.br/api/v1/localidades/...` para achar o código do município.
+- Produtos do robô: `raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/{dados|produtos}/...` (CORS liberado, cache de 5 min).
 - Só imagem (sem leitura de pixel): mosaico Simepar `lb01.simepar.br/riak/pgw-radar/product{1..8}.jpeg` (precisa `referrerpolicy="no-referrer"`), NOAA STAR, embeds do Windy.
+
+## O robô (GitHub Actions)
+Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
+- `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
+- `robo-produtos.yml` (cron `*/10`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
+
+Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
+- `pontos.json` — Campo Mourão + estações INMET operantes até 150 km (atualiza 1×/dia).
+- `previsoes/AAAA/MM/DD.csv` — emissão × alvo (fim da hora, UTC) × prazo × ponto; colunas `<modelo>_mm`, `ens_<FAM>_p` (fração de membros ≥0,2 mm), `ens_<FAM>_mm` (mediana), `painel_p` (mostrada), `painel_pb` (antes da calibração), `painel_mm`, `painel_wradar`. Prazo 1–12 h toda hora; 13–24 h só às 00/06/12/18 UTC. Se a lista de modelos mudar no dia, abre `DD_2.csv`.
+- `radar/AAAA/MM/DD.csv` — cada quadro do RainViewer sobre cada ponto: dBZ (raio ~4 km), mm/h em ~4 km e em 15 km.
+- `nowcast/AAAA/MM/DD.csv` — o que o nowcast disse: chovendo, chegada (min), fim (min), chance em 60 min.
+- `obs/AAAA/MM/DD.csv` — chuva por hora: `inmet`, `cemaden`, e `stsc` (nº de trovoadas REDEMET a ≤30 km).
+- `placar.json` — lido pelo site (ver formato em `robo/verifica.py`): `pesos[FAM][banda]`, `calibracao`, `fontes` (métricas 7d/30d por prazo), `nowcast`, `erros` (texto pronto), `pontos`.
+- `historico/diario.csv` — resumo diário por fonte e prazo.
+
+Branch `produtos`: `satelite.json` (hora, caixa lat/lon, núcleos crescendo, topos ≤ −65 °C), `satelite/ir.png` (topos de nuvem, Web Mercator, chão transparente), `satelite/temp.png` (°C = valor/1,5 − 110; 0 = sem dado), `raios.json` (GLM, últimos 30 min: lat, lon, segundos UTC, energia fJ; máx. 8000).
+
+Segredos do repositório (opcionais; sem eles o robô só pula a fonte): `CEMADEN_EMAIL`, `CEMADEN_SENHA` (cadastro no PED do CEMADEN; token em `sgaa.cemaden.gov.br/SGAA/rest/controle-token/tokens`), `REDEMET_API_KEY` (DECEA). Nunca colocar chaves no front-end nem no código.
 
 ## Métodos (resumo)
 - Nowcast: casamento de blocos entre o quadro atual e o de ~30 min atrás (blocos de 80 px em zoom 6, regularizado pelo vetor global), campo suavizado e interpolado; advecção semi-lagrangiana para trás em passos de 10 min. Probabilidade = fração de pixels ≥20 dBZ num raio de (2 + 0,12·t) px em volta do ponto de origem. Chuva: Z = 200·R^1,6 (dBZ limitado a 55).
 - Células: componentes conexos ≥40 dBZ até ~250 km; tendência comparando com o quadro de ~20 min atrás deslocado pelo movimento; chegada quando o ponto de maior aproximação fica a ≤15 km.
-- Satélite: "nuvem crescendo rápido" = topo ≤ −30 °C que esfriou ≥6 °C em 20 min em relação ao mínimo antigo num raio de 6 px.
-- Combinação: peso do radar por hora = exp(−prazo/120 min); resto = ensembles com peso por família (0,5 a 1,5) conforme acerto recente contra o radar (raio de 15 km).
+- Satélite: "nuvem crescendo rápido" = topo ≤ −30 °C que esfriou ≥6 °C em 20 min em relação ao mínimo antigo num raio de ~13 km (site: GIBS; robô: GOES-19 direto do bucket `noaa-goes19`, ABI L2 CMIPF banda 13, reprojeção pela fórmula do PUG do GOES-R).
+- Combinação (`combina.js`): peso do radar por hora = exp(−prazo/120 min); resto = ensembles com peso por família. Peso: do `placar.json` por prazo (0–6, 6–12, 12–24 h) quando o robô tem confiança; senão, 0,5 + acerto das últimas 2 h contra o radar. Calibração das probabilidades horárias só quando o placar libera (`calibracao.aplicar`).
+- Verificação (`robo/verifica.py`): verdade = CEMADEN > INMET > radar (15 km). Evento "≥0,2 mm na hora". **A hora em andamento quando a previsão saiu não entra** (o radar já tinha visto parte dela). Brier, BSS contra a climatologia da amostra, POD/FAR/CSI (sim = p ≥ 50%), acerto, erro em mm, viés. Pesos: 1 + BSS limitado a ×0,5…×1,5, casos com meia-vida de 7 dias, encolhidos para ×1 por n/(n+150) (só publica com confiança ≥25% e ≥5 horas de chuva). Calibração: faixas de 10%, suavizadas para a diagonal (K = 30), isotônica; aplica com ≥300 casos e ≥30 horas com chuva.
 - Hemisfério Sul: o movimento de supercélula favorecido é o left-mover de Bunkers; SRH negativa é favorável. SCP e EHI usam −SRH.
 - Validação: `thermo.js` foi conferido contra o MetPy 1.7 num perfil do GFS (CAPE SB 3008 vs 2949 J/kg; LCL, EL, LI, K, TT iguais).
 
+## Pendências
+- Radares do DECEA (REDEMET `produtos/radar/{maxcappi|03km|...}`): esperando a `REDEMET_API_KEY`. O Paraná é coberto principalmente pelos radares do Simepar (não DECEA).
+- CEMADEN: código pronto, falta o cadastro (segredos acima).
+- Verificar temperatura e vento (hoje o placar só verifica chuva).
+
 ## Convenções
-- Interface e textos em português do Brasil. Números com `toLocaleString('pt-BR')`.
+- Interface e textos em português do Brasil. Números com `toLocaleString('pt-BR')`. O topo (Resumo) é para quem não sabe meteorologia: frases diretas, sem jargão; o detalhe técnico fica abaixo.
 - Dados externos são texto: sempre escapar com `esc()` antes de montar HTML.
 - Cada fonte registra estado com `setStatus()`; falha de uma fonte não pode derrubar as outras (usar `Promise.allSettled`/`catch`).
-- Sem frameworks nem build; manter compatível com Safari iOS.
+- Sem frameworks nem build no site; manter compatível com Safari iOS. Depois de mexer no site, rodar `python3 gerar-arquivo-unico.py`.
+- No shell do Pedro há um `GITHUB_TOKEN` antigo no `~/.zshrc`: rodar `unset GITHUB_TOKEN GH_TOKEN` antes de usar `gh`.
