@@ -1,0 +1,144 @@
+// robo/previsao.mjs — registra o que cada fonte previu, incluindo o PRÓPRIO painel.
+// Roda o nowcast.js e o combina.js do site (mesmo código) em Node, com @napi-rs/canvas no lugar do navegador.
+//
+// Uso: node robo/previsao.mjs <pasta da branch dados>
+// Lê:  pontos.json, placar.json (se existir)
+// Grava (CSV por dia UTC, só acrescenta):
+//   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm)
+//   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
+//   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min)
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+
+const DADOS = path.resolve(process.argv[2] || 'dados');
+const UA = 'Mozilla/5.0 (compatible; robo-meteo/1.0)';
+const agora = Date.now();
+
+/* ---------- navegador mínimo para o nowcast.js ---------- */
+async function baixar(url, tentativas = 3) {
+  for (let k = 0; k < tentativas; k++) {
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
+      if (r.ok) return Buffer.from(await r.arrayBuffer());
+      if (r.status < 500 && r.status !== 429) return null;
+    } catch (e) { /* tenta de novo */ }
+    await new Promise(r => setTimeout(r, 1500 * (k + 1)));
+  }
+  return null;
+}
+const cacheTiles = new Map(); // pontos vizinhos usam os mesmos tiles: baixa uma vez só
+class ImagemNode {
+  set src(url) {
+    if (!cacheTiles.has(url)) cacheTiles.set(url, baixar(url));
+    cacheTiles.get(url).then(b => b ? loadImage(b) : null).then(img => {
+      if (!img) throw new Error('sem imagem');
+      this._img = img; this.width = img.width; this.height = img.height; this.onload && this.onload();
+    }).catch(() => this.onerror && this.onerror());
+  }
+}
+globalThis.Image = ImagemNode;
+globalThis.document = {
+  createElement() {
+    let w = 300, h = 150, cv = null;
+    return {
+      get width() { return w; }, set width(v) { w = v; }, get height() { return h; }, set height(v) { h = v; },
+      getContext() {
+        cv = cv || createCanvas(w, h); const ctx = cv.getContext('2d'), draw = ctx.drawImage.bind(ctx);
+        ctx.drawImage = (im, ...a) => draw(im._img || im, ...a); return ctx;
+      },
+      toDataURL() { return ''; }
+    };
+  }
+};
+const require = createRequire(import.meta.url);
+require('../nowcast.js'); require('../combina.js');
+const { Nowcast, Combina } = globalThis;
+
+/* ---------- utilidades ---------- */
+const iso = ms => new Date(ms).toISOString().slice(0, 16) + 'Z';
+const arquivoDoDia = (pasta, ms) => { const d = new Date(ms).toISOString(); return path.join(DADOS, pasta, d.slice(0, 4), d.slice(5, 7), d.slice(8, 10) + '.csv'); };
+const r1 = v => v == null || !Number.isFinite(v) ? '' : (Math.round(v * 10) / 10).toString();
+const r2 = v => v == null || !Number.isFinite(v) ? '' : (Math.round(v * 100) / 100).toString();
+function acrescentar(arq, cab, linhas) {
+  if (!linhas.length) return;
+  fs.mkdirSync(path.dirname(arq), { recursive: true });
+  let alvo = arq;
+  if (fs.existsSync(arq)) {
+    const primeira = fs.readFileSync(arq, 'utf8').split('\n', 1)[0];
+    if (primeira !== cab) { // lista de modelos mudou no meio do dia: abre arquivo novo
+      let k = 2; do { alvo = arq.replace(/\.csv$/, `_${k++}.csv`); } while (fs.existsSync(alvo) && fs.readFileSync(alvo, 'utf8').split('\n', 1)[0] !== cab);
+    }
+  }
+  const novo = !fs.existsSync(alvo);
+  fs.appendFileSync(alvo, (novo ? cab + '\n' : '') + linhas.join('\n') + '\n');
+}
+const chavesExistentes = (arq, n) => { const s = new Set(); for (const f of [arq]) if (fs.existsSync(f)) for (const l of fs.readFileSync(f, 'utf8').split('\n').slice(1)) if (l) s.add(l.split(',').slice(0, n).join(',')); return s; };
+async function json(url, tentativas = 3) { const b = await baixar(url, tentativas); if (!b) throw new Error('falhou: ' + url.slice(0, 90)); return JSON.parse(b.toString('utf8')); }
+const lista = x => Array.isArray(x) ? x : [x];
+
+/* ---------- entrada ---------- */
+const pontos = JSON.parse(fs.readFileSync(path.join(DADOS, 'pontos.json'), 'utf8')).pontos;
+let placar = null; try { placar = JSON.parse(fs.readFileSync(path.join(DADOS, 'placar.json'), 'utf8')); } catch (e) { /* ainda não há */ }
+const lats = pontos.map(p => p.lat), lons = pontos.map(p => p.lon);
+const { DET, ENSF } = Combina;
+
+console.log(`pontos: ${pontos.map(p => p.id).join(', ')}`);
+const [detP, ensP, rvP, ...extrasP] = await Promise.allSettled([
+  json(Combina.detUrl(lats, lons, DET.filter(d => !d[3]))),
+  json(Combina.ensUrl(lats, lons)),
+  json('https://api.rainviewer.com/public/weather-maps.json'),
+  ...DET.filter(d => d[3]).map(d => json(Combina.detUrl(lats, lons, [d]), 2))
+]);
+if (detP.status !== 'fulfilled' && ensP.status !== 'fulfilled') { console.error('Open-Meteo indisponível:', detP.reason, ensP.reason); process.exit(1); }
+const detJ = detP.status === 'fulfilled' ? lista(detP.value) : null, ensJ = ensP.status === 'fulfilled' ? lista(ensP.value) : null;
+const rv = rvP.status === 'fulfilled' ? rvP.value : null;
+DET.filter(d => d[3]).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && detJ) lista(e.value).forEach((x, i) => Combina.mergeExtra(detJ[i], x, d[0])); else console.warn('extra sem dado:', d[0]); });
+
+/* ---------- por ponto ---------- */
+const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar'];
+const CAB = COLS.join(',');
+const horaEmissao = Math.floor(agora / 3600e3) * 3600e3;
+const arqPrev = arquivoDoDia('previsoes', agora);
+const jaEmitido = [...chavesExistentes(arqPrev, 1)].some(k => k.slice(0, 13) === iso(horaEmissao).slice(0, 13));
+const prazoMax = new Date(agora).getUTCHours() % 6 === 0 ? 24 : 12; // 13–24 h só 4×/dia: bastante caso, arquivo menor
+const linhasPrev = [], linhasRadar = new Map(), linhasNow = [];
+
+for (const [i, pt] of pontos.entries()) {
+  let N = null;
+  if (rv) { try { N = await Nowcast.radar(rv, pt.lat, pt.lon, { images: false }); } catch (e) { console.warn(pt.id, 'nowcast:', e.message); } }
+  const D = detJ ? Combina.parseDet(detJ[i], agora) : null, E = ensJ ? Combina.parseEns(ensJ[i], agora) : null;
+  const verif = Combina.verify(N, D);
+  const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), Combina.calibra(placar), Nowcast.rate);
+
+  if (N) {
+    for (const o of N.obs) if (o.dbz != null) {
+      const k = `${iso(o.time)},${pt.id}`;
+      linhasRadar.set(k, `${k},${o.dbz},${r2(o.rate)},${r2(o.area)}`);
+    }
+    const p60 = N.mv ? Math.max(0, ...N.series.filter(s => s.t > 0 && s.t <= 60 && s.p != null).map(s => s.p)) : null;
+    linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? ''].join(','));
+  }
+
+  if (jaEmitido || !E) continue;
+  const T = E.T;
+  for (let h = 1; h <= prazoMax; h++) {
+    const j = E.i0 + h; if (j >= T.length) break;
+    const fim = T[j], row = { emissao: iso(agora), alvo: iso(fim), prazo: h, ponto: pt.id };
+    if (D) { const jd = D.T.indexOf(fim); for (const [m] of DET) row[m + '_mm'] = jd < 0 ? '' : r1((D.h['precipitation_' + m] || [])[jd]); }
+    for (const f of E.fam) { const n = f.mem.length, v = f.mem.map(m => m[j]).sort((a, b) => a - b); row[`ens_${f.name}_p`] = r2(f.mem.filter(m => m[j] >= .2).length / n); row[`ens_${f.name}_mm`] = r1(v[Math.floor(n / 2)]); }
+    const hb = B && B.hours.find(x => x.end === fim);
+    if (hb) Object.assign(row, { painel_p: r2(hb.p), painel_pb: r2(hb.pb), painel_mm: r1(hb.mm), painel_wradar: r2(hb.w) });
+    linhasPrev.push(COLS.map(c => row[c] ?? '').join(','));
+  }
+}
+
+acrescentar(arqPrev, CAB, linhasPrev);
+// radar: um arquivo por dia do quadro; sem repetir quadros já gravados
+const porDia = new Map();
+for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
+for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh', linhasNow);
+
+console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);

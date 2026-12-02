@@ -3,3 +3,6 @@ node_modules/
 *.log
 *.command
 .claude/
+dados/
+produtos/
+__pycache__/

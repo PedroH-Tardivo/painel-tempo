@@ -1,0 +1,9 @@
+{
+  "name": "painel-tempo-robo",
+  "private": true,
+  "type": "module",
+  "description": "Roda nowcast.js + combina.js do site em Node para registrar a previsão do painel.",
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

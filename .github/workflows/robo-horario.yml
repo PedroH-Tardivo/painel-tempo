@@ -1,0 +1,76 @@
+# Robô de verificação: guarda o que cada fonte previu, o que aconteceu, e recalcula o placar (pesos e calibração).
+# Roda duas vezes por hora (o cron do GitHub atrasa e às vezes pula; tudo aqui é idempotente).
+name: Robô — previsões, observações e placar
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: branch-dados
+  cancel-in-progress: false
+
+jobs:
+  robo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Abrir a branch dados (cria se não existir)
+        run: |
+          git config --global user.name "robo-tempo[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin dados >/dev/null; then
+            git fetch --depth=1 origin dados
+            git worktree add dados FETCH_HEAD
+            git -C dados checkout -B dados
+          else
+            git worktree add --detach dados
+            git -C dados checkout --orphan dados
+            git -C dados rm -rfq .
+            printf '# Dados do robô\n\nHistórico de previsões, observações e o placar.json lido pelo site. Gerado pelo GitHub Actions.\n' > dados/README.md
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: robo/requirements.txt
+      - run: pip install -r robo/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: robo/package-lock.json
+      - run: npm ci --prefix robo --no-audit --no-fund
+
+      - name: Pontos (Campo Mourão + estações INMET até 150 km)
+        run: python robo/pontos.py dados
+      - name: Previsões (modelos, ensembles e o próprio painel)
+        run: node robo/previsao.mjs dados
+      - name: Observações (INMET, CEMADEN, REDEMET)
+        env:
+          CEMADEN_EMAIL: ${{ secrets.CEMADEN_EMAIL }}
+          CEMADEN_SENHA: ${{ secrets.CEMADEN_SENHA }}
+          REDEMET_API_KEY: ${{ secrets.REDEMET_API_KEY }}
+        run: python robo/observacoes.py dados
+      - name: Verificação e placar
+        run: python robo/verifica.py dados
+
+      - name: Gravar na branch dados
+        run: |
+          cd dados
+          git add -A
+          if git diff --cached --quiet; then echo "nada novo"; exit 0; fi
+          git commit -qm "robô: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do
+            git push origin HEAD:dados && exit 0
+            git fetch --depth=1 origin dados && git rebase -q FETCH_HEAD || { git rebase --abort; exit 1; }
+          done
+          exit 1

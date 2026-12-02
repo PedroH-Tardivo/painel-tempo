@@ -1,0 +1,5 @@
+# Dependências do robô (versões fixas). Python 3.13 no GitHub Actions.
+requests==2.34.2
+numpy==2.5.5
+h5py==3.16.0
+pillow==13.0.0
