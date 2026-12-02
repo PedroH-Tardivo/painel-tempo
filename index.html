@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tempo Agora</title>
+<meta name="description" content="Radar, satélite, nowcasting, ensembles e sondagem em um só painel.">
+<meta name="theme-color" content="#0a1218">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tempo Agora">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: console de plantão meteorológico — direto, numérico, sem enfeite
+   IDEA: a sala de radar de um centro de previsão, com o veredito do minuto no topo
+   PICTURE: o mapa com radar, satélite, projeção e células em volta do seu ponto
+   COLOUR and TYPE: noite de radar #0a1218, azul-chuva, cores oficiais de aviso; Barlow Condensed nos números
+   LAYOUT: agora → mapa → células → previsão → severo → sondagem → oficial → fontes */
+:root{--bg:#0a1218;--panel:#101c25;--panel2:#0c171f;--line:#1f303d;--ink:#e7eef3;--mut:#8aa2b2;--rain:#38a8ff;--y:#ffd400;--o:#ff8a00;--r:#ff3b3b;--ok:#3ddc97;--safe-t:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-top:var(--safe-t)}
+h1,h2,h3,.num{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:.01em}
+h1{font-size:clamp(24px,3.6vw,36px);line-height:1.05;margin:0}
+h2{font-size:24px;margin:0 0 8px}h3{font-size:18px;margin:16px 0 8px}
+a{color:var(--rain)}.mut{color:var(--mut)}.sm{font-size:14px}.xs{font-size:12.5px}
+.band{padding:clamp(16px,2.6vw,32px) max(4vw,14px);max-width:1320px;margin:0 auto}
+.top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px max(4vw,14px) 6px;max-width:1320px;margin:0 auto}
+.top .acts{display:flex;gap:8px;flex-wrap:wrap}
+nav.jump{position:sticky;top:0;z-index:1000;background:rgba(10,18,24,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav.jump div{display:flex;gap:4px;overflow-x:auto;max-width:1320px;margin:0 auto;padding:6px max(4vw,14px);scrollbar-width:none}
+nav.jump a{flex:none;color:var(--mut);text-decoration:none;font-weight:600;font-size:14px;padding:8px 10px;border-radius:8px}
+nav.jump a:hover,nav.jump a:focus-visible{color:var(--ink);background:var(--panel)}
+button,select,input[type=text],input[type=search]{font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px}
+button{cursor:pointer}button:hover{border-color:var(--rain)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--rain);outline-offset:2px}
+button.on,.tab[aria-selected=true]{background:var(--rain);color:#04121c;border-color:var(--rain)}
+input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
+.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
+.verdict{background:linear-gradient(160deg,#12324a,#0d1c27 70%);border:1px solid var(--line);border-radius:14px;padding:20px}
+.kick{margin:0;color:var(--mut);font-weight:600}
+.big{font:700 clamp(44px,7.4vw,84px)/1 "Barlow Condensed",sans-serif;margin:6px 0 2px}
+.bigsub{font:600 clamp(18px,2.2vw,24px)/1.2 "Barlow Condensed",sans-serif;margin:0 0 10px}
+.lead{font-size:17px;margin:8px 0 12px;max-width:68ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border-radius:999px;padding:5px 12px;font-weight:600;font-size:14px;background:#1a2a36}
+.gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}
+.g{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.g .num{font-size:34px;font-weight:700;line-height:1.05;overflow-wrap:anywhere}.g p{margin:2px 0 0;font-size:13.5px;color:var(--mut)}.g b{color:var(--ink)}
+.t0{color:var(--ok)}.t1{color:#9fd8ff}.t2{color:var(--y)}.t3{color:var(--o)}.t4{color:var(--r)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fig{position:relative;height:260px;overflow:hidden}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#map{height:min(72vh,620px);border-radius:12px;border:1px solid var(--line);background:#0b1218}
+.mapctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.mapctl label{display:flex;gap:6px;align-items:center;font-weight:600;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:40px;cursor:pointer}
+.mapctl input[type=checkbox]{width:18px;height:18px;accent-color:var(--rain)}
+.timeline{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.timeline input[type=range]{flex:1;min-width:180px;accent-color:var(--rain)}
+#tlab{font:700 22px "Barlow Condensed",sans-serif;min-width:150px}
+#tlab.fut{color:var(--y)}
+.legend{display:flex;height:10px;border-radius:5px;overflow:hidden;max-width:420px;margin-top:8px}
+.strip{display:grid;gap:2px;height:40px}.strip i{border-radius:3px;background:#16242f}.strip i.now{outline:2px solid #fff;outline-offset:1px}
+.prow{display:grid;gap:2px;height:18px;margin-top:3px}.prow i{border-radius:2px}
+.saxis{display:grid;gap:2px;font-size:12px;color:var(--mut);margin-top:4px;overflow:hidden}.saxis span{white-space:nowrap;overflow:visible}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+td.wrap{white-space:normal;text-align:left}
+.scroll{overflow-x:auto}
+.heat td.c{text-align:center;font-variant-numeric:tabular-nums;min-width:40px}
+tr.wet td{background:rgba(56,168,255,.12)}
+.alert{border-left:6px solid;padding:10px 12px;border-radius:6px;background:var(--panel2);margin-bottom:10px}
+.alert b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:19px}
+.risk{border-radius:12px;padding:14px;border:1px solid var(--line);background:var(--panel)}
+.risk .lv{font:700 26px "Barlow Condensed",sans-serif}
+.risk p{margin:4px 0 0;font-size:14px;color:var(--mut)}
+.sound{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+#skewt{height:min(80vh,640px)}#hodo{height:300px}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.ctl input[type=range]{flex:1;min-width:160px;accent-color:var(--rain)}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.kv div{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kv b{display:block;font:700 22px "Barlow Condensed",sans-serif}.kv span{font-size:12.5px;color:var(--mut)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+iframe{width:100%;height:min(65vh,520px);border:1px solid var(--line);border-radius:12px;background:#0b1218}
+.anim{position:relative;aspect-ratio:980/672;border-radius:10px;overflow:hidden;background:#000}
+.anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}.anim img.on{opacity:1}
+.sat{aspect-ratio:4/3;border-radius:10px;background:#000 no-repeat;background-size:380%;background-position:58% 25%;border:1px solid var(--line)}
+.links{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.links ul{margin:6px 0 0;padding-left:18px}.links li{margin:4px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.err{color:var(--o);font-size:14px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(520px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+#results button{display:block;width:100%;text-align:left;margin-top:6px;font-weight:500}
+.ringlbl{color:#9fdcff;font:600 12px Barlow,sans-serif;white-space:nowrap;text-shadow:0 0 3px #000}
+.cellicon{color:#fff;font:700 12px Barlow,sans-serif;text-shadow:0 0 3px #000;white-space:nowrap}
+.leaflet-container{font-family:Barlow,sans-serif}
+footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width:1320px;margin:0 auto}
+@media(max-width:980px){.hero,.grid2,.sound{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1 id="title">Tempo agora</h1><p id="upd" class="mut sm" style="margin:3px 0 0">Carregando…</p></div>
+  <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
+</header>
+<nav class="jump" aria-label="Seções"><div>
+  <a href="#agora">Agora</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#fontes">Fontes</a>
+</div></nav>
+
+<section class="band hero" id="agora">
+  <div class="verdict">
+    <p class="kick" id="vkick">Lendo radar, satélite e modelos…</p>
+    <div class="big" id="vbig">—</div>
+    <p class="bigsub" id="vsub"></p>
+    <p class="lead" id="vtxt"></p>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="gauges" id="gauges"></div>
+</section>
+
+<section class="band" id="radar">
+  <h2>Radar, satélite e para onde a chuva vai</h2>
+  <div id="map"></div>
+  <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
+  <div class="mapctl" id="layers"></div>
+  <div class="legend" id="legend" aria-hidden="true"></div>
+  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite: infravermelho do GOES-19 (topos frios = nuvens altas e fortes), com ~30 min de atraso.</p>
+  <h3>Em cima de você: medido e projetado</h3>
+  <div class="strip" id="strip"></div>
+  <div class="prow" id="prow" title="Probabilidade de chuva por vizinhança"></div>
+  <div class="saxis" id="saxis"></div>
+  <p class="mut xs" id="nowmeta"></p>
+</section>
+
+<section class="band grid2" id="celulas">
+  <div class="card"><h2>Células de tempestade (≥40 dBZ)</h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2>Nuvens crescendo rápido (satélite)</h2><p class="mut sm" style="margin:0 0 8px">Topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><div id="satbox"><p class="mut">Carregando…</p></div></div>
+</section>
+
+<section class="band" id="previsao">
+  <h2>Previsão hora a hora (radar + 6 ensembles)</h2>
+  <p class="mut sm" style="margin:0 0 8px" id="blendnote">Primeiras horas: radar projetado. Depois: 212 rodadas de ensemble (ECMWF, AIFS, GFS, ICON, UKMO, GEM), com mais peso para os modelos que estão acertando hoje.</p>
+  <div class="fig" id="hourly"></div>
+  <p class="lead" id="drywin" style="font-size:16px"></p>
+  <div class="grid2">
+    <div class="card"><h3 style="margin-top:0">Quem está acertando hoje</h3><p class="mut sm" style="margin:0 0 8px">Chuva prevista por cada modelo × chuva medida pelo radar num raio de 15 km, no mesmo intervalo.</p><div class="scroll" id="verif"><p class="mut">Carregando…</p></div></div>
+    <div class="card"><h3 style="margin-top:0">Ensembles por centro</h3><p class="mut sm" style="margin:0 0 8px">Chance de chover (≥0,2 mm) em cada janela, por família de modelos.</p><div class="scroll" id="ensfam"><p class="mut">Carregando…</p></div></div>
+  </div>
+  <h3>Cada modelo, hora a hora (mm)</h3>
+  <div class="scroll" id="models"><p class="mut">Carregando…</p></div>
+</section>
+
+<section class="band" id="severo">
+  <h2>Risco de tempo severo (indicativo)</h2>
+  <div class="grid3" id="risks"></div>
+  <h3>Parâmetros nas próximas 24h (GFS, calculados aqui)</h3>
+  <p class="mut sm" style="margin:0 0 8px">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p>
+  <div class="scroll" id="sevtab"><p class="mut">Carregando…</p></div>
+</section>
+
+<section class="band" id="sondagem">
+  <h2>Sondagem prevista (Skew-T)</h2>
+  <div class="ctl"><select id="smodel" aria-label="Modelo da sondagem"><option value="gfs">GFS (21 níveis)</option><option value="ecmwf">ECMWF (12 níveis)</option></select><input type="range" id="shour" min="0" max="24" value="0" aria-label="Hora da sondagem"><span id="shlab" class="num" style="font-size:20px;font-weight:700">—</span></div>
+  <div class="sound">
+    <div class="card" style="padding:8px"><div class="fig" id="skewt"></div></div>
+    <div><div class="card" style="padding:8px"><div class="fig" id="hodo"></div></div><div class="kv" id="sparams" style="margin-top:12px"></div></div>
+  </div>
+  <p class="mut xs">Vermelho: temperatura. Verde: ponto de orvalho. Branco tracejado: parcela de camada misturada (100 hPa); amarelo: parcela mais instável; área laranja: CAPE. Hodógrafo: vento de 0 a 10 km (vermelho 0–1, laranja 1–3, verde 3–6, azul 6–10 km); LM = movimento de supercélula favorecido no Hemisfério Sul.</p>
+</section>
+
+<section class="band grid2" id="oficial">
+  <div class="card"><h2>Avisos oficiais (INMET)</h2><div id="alerts"><p class="mut">Carregando…</p></div><h3>Previsão do INMET para o município</h3><div id="inmetprev"></div></div>
+  <div class="card"><h2>Estações ao redor (última hora)</h2><p class="mut sm" style="margin:0 0 8px">Rede automática do INMET. Linhas azuis: choveu na última hora.</p><div class="scroll" id="stations"><p class="mut">Carregando…</p></div></div>
+</section>
+
+<section class="band" id="mapas">
+  <h2>Mais mapas</h2>
+  <div class="tabs" role="tablist" id="wtabs"></div>
+  <iframe id="wframe" title="Mapa Windy" loading="lazy" referrerpolicy="no-referrer"></iframe>
+  <div class="grid2" style="margin-top:16px">
+    <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
+    <div class="card"><h3 style="margin-top:0">GOES-19 infravermelho (Sul da América do Sul)</h3><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
+  </div>
+</section>
+
+<section class="band" id="fontes">
+  <h2>Fontes e estado dos dados</h2>
+  <div class="scroll" id="status"></div>
+  <div class="links" style="margin-top:14px">
+    <div class="card"><h3>Radar</h3><ul><li><a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">Simepar</a></li><li><a href="https://www.rainviewer.com/map.html" target="_blank" rel="noopener">RainViewer</a></li><li><a href="https://www.windy.com/-Radar-radar" target="_blank" rel="noopener">Windy radar</a></li><li><a href="https://www.redemet.aer.mil.br/" target="_blank" rel="noopener">REDEMET (DECEA)</a></li></ul></div>
+    <div class="card"><h3>Raios</h3><ul><li><a id="lnkBlitz" href="https://map.blitzortung.org/" target="_blank" rel="noopener">Blitzortung ao vivo</a></li><li><a href="https://www.lightningmaps.org/" target="_blank" rel="noopener">LightningMaps</a></li><li><a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">GLM no RAMMB SLIDER</a></li></ul></div>
+    <div class="card"><h3>Modelos e sondagens</h3><ul><li><a href="https://www.windy.com/" target="_blank" rel="noopener">Windy</a></li><li><a href="https://www.pivotalweather.com/model.php" target="_blank" rel="noopener">Pivotal Weather (zoom América do Sul)</a></li><li><a href="https://meteologix.com/br" target="_blank" rel="noopener">Meteologix</a></li><li><a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo (dados deste painel)</a></li></ul></div>
+    <div class="card"><h3>Oficiais</h3><ul><li><a href="https://alertas2.inmet.gov.br/" target="_blank" rel="noopener">INMET alertas</a></li><li><a href="https://tempo.cptec.inpe.br/" target="_blank" rel="noopener">CPTEC/INPE</a></li><li><a href="https://www.simepar.br/" target="_blank" rel="noopener">Simepar</a></li><li><a href="https://mapas.inmet.gov.br/" target="_blank" rel="noopener">INMET estações</a></li></ul></div>
+    <div class="card"><h3>Comunidade</h3><ul><li><a href="https://prevots.org/" target="_blank" rel="noopener">PREVOTS</a></li><li><a href="https://metsul.com/" target="_blank" rel="noopener">MetSul</a></li><li><a href="https://linktr.ee/sigmameteorologia" target="_blank" rel="noopener">Sigma (grupos grátis)</a></li></ul></div>
+  </div>
+</section>
+
+<footer>Radar: RainViewer (radares nacionais). Satélite: NOAA GOES-19 via NASA GIBS e NOAA STAR. Modelos e ensembles: Open-Meteo (ECMWF IFS 9 km, AIFS, GFS, ICON, UKMO, GEM, ARPEGE, JMA). Avisos, previsão e estações: INMET. Cálculos de sondagem validados contra o MetPy. Probabilidade não é certeza; para o seu ponto exato, o radar das últimas 1–2 horas é o que mais vale.</footer>
+
+<dialog id="dlgLoc"><h2 style="margin-top:0">Escolher local</h2>
+  <form id="locForm" style="display:flex;gap:8px"><input type="search" id="locQ" placeholder="Cidade (ex.: Maringá)" autocomplete="off" aria-label="Cidade"><button type="submit">Buscar</button></form>
+  <div id="results"></div>
+  <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button type="button" id="btnGps">Usar minha localização</button><button type="button" id="btnCM">Campo Mourão</button><button type="button" id="btnClose">Fechar</button></div>
+</dialog>
+<dialog id="dlgAlert"><h2 style="margin-top:0">Alertas</h2>
+  <p class="sm mut">Funciona enquanto o painel estiver aberto (no iPhone, adicione à tela de início para receber notificação).</p>
+  <label class="sm" style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="alOn" style="width:20px;height:20px"> Ativar alertas com som</label>
+  <label class="sm" style="display:flex;gap:8px;align-items:center">Avisar quando a chuva estiver a <select id="alMin"><option>15</option><option selected>30</option><option>45</option><option>60</option></select> min</label>
+  <div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="alTest">Testar</button><button type="button" id="alClose">Fechar</button></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="thermo.js"></script>
+<script src="nowcast.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

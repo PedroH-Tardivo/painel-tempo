@@ -1,0 +1,242 @@
+/* nowcast.js — leitura quantitativa do radar (RainViewer) e do satélite GOES-19 IR (NASA GIBS).
+   Radar: pixels da paleta "Universal Blue" → dBZ; campo de movimento por casamento de blocos (com
+   regularização), advecção semi-lagrangiana para trás, probabilidade por vizinhança que cresce com o
+   prazo, rastreio de células ≥40 dBZ com tendência e ponto de maior aproximação, acumulado por Z=200R^1.6.
+   Satélite: cores do mapa de cores oficial da GIBS → temperatura de topo (°C) e resfriamento de topos. */
+(function (G) {
+  'use strict';
+  const UB = ["827b69","857d6a","88806c","8b826d","8e856f","928871","9e9375","aa9e79","b6a97e","c2b482","cec087","d2c48b","d6c88f","dacc93","ded097","88ddee","6cd1eb","51c5e8","36bae5","1baee2","00a3e0","009ad5","0091ca","0088bf","007fb4","0077aa","0070a3","00699c","006295","005b8e","005588","005180","004e78","004a70","004768","ffee00","ffe000","ffd200","ffc500","ffb700","ffaa00","ff9f00","ff9500","ff8b00","ff8100","ff4400","f23600","e62800","d91b00","cd0d00","c10000","a80000","8f0000","760000","5d0000","ffaaff","ff9fff","ff95ff","ff8bff","ff81ff","ff77ff","ff6cff","ff62ff","ff58ff","ff4eff","ffffff"];
+  const UBc = UB.map(h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)));
+  const Z = 6, NT = 2 ** Z, W = 768, RAD = Math.PI / 180;
+  const COMP = ['N', 'NE', 'L', 'SE', 'S', 'SO', 'O', 'NO'];
+  const compass = (east, north) => COMP[Math.round(((Math.atan2(east, north) / RAD) + 360) % 360 / 45) % 8];
+  const rate = dbz => dbz < 15 ? 0 : (10 ** (Math.min(dbz, 55) / 10) / 200) ** (1 / 1.6);
+
+  function geom(lat, lon) {
+    const lr = lat * RAD, gx = (lon + 180) / 360 * NT * 256, gy = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * NT * 256;
+    const tx0 = Math.floor(gx / 256) - 1, ty0 = Math.floor(gy / 256) - 1;
+    const kmpx = 40075 * Math.cos(lr) / (NT * 256);
+    const toLL = (x, y) => { const X = tx0 * 256 + x, Y = ty0 * 256 + y; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / (NT * 256)))) / RAD, X / (NT * 256) * 360 - 180]; };
+    return { tx0, ty0, cx: gx - tx0 * 256, cy: gy - ty0 * 256, kmpx, toLL };
+  }
+
+  function loadImg(url) {
+    return new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => res(null); im.src = url; setTimeout(() => res(null), 20000); });
+  }
+  async function mosaic(urlFn, g) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = W;
+    const ctx = cv.getContext('2d', { willReadFrequently: true }); let ok = 0;
+    await Promise.all([0, 1, 2].flatMap(i => [0, 1, 2].map(async j => { const im = await loadImg(urlFn(g.tx0 + i, g.ty0 + j)); if (im) { ctx.drawImage(im, i * 256, j * 256); ok++; } })));
+    return ok ? ctx.getImageData(0, 0, W, W).data : null;
+  }
+
+  /* ----------------------------- RADAR ----------------------------- */
+  const rcache = new Map();
+  function px2dbz(r, g, b) {
+    const k = (r << 16) | (g << 8) | b; let v = rcache.get(k); if (v !== undefined) return v;
+    let best = -1, bd = 1e9; for (let d = 0; d < UBc.length; d++) { const c = UBc[d], e = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2; if (e < bd) { bd = e; best = d; } }
+    if (bd > 2500) best = -1; rcache.set(k, best); return best;
+  }
+  async function radarField(host, path, g) {
+    const d = await mosaic((x, y) => `${host}${path}/256/${Z}/${x}/${y}/2/0_0.png`, g); if (!d) return null;
+    const F = new Int8Array(W * W); for (let p = 0, q = 0; p < F.length; p++, q += 4) F[p] = d[q + 3] < 20 ? -1 : px2dbz(d[q], d[q + 1], d[q + 2]);
+    return F;
+  }
+  const at = (F, x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= W || y >= W ? -1 : F[y * W + x]; };
+  function disk(F, x, y, r, fn) { const R = Math.ceil(r); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= r * r) fn(at(F, x + i, y + j)); }
+  const dmax = (F, x, y, r) => { let m = -1; disk(F, x, y, r, v => { if (v > m) m = v; }); return m; };
+  const frac = (F, x, y, r, th) => { let n = 0, k = 0; disk(F, x, y, r, v => { n++; if (v >= th) k++; }); return n ? k / n : 0; };
+  const meanRate = (F, x, y, r) => { let n = 0, s = 0; disk(F, x, y, r, v => { n++; s += rate(v); }); return n ? s / n : 0; };
+
+  // casamento de blocos: devolve deslocamento (px) que leva F1 (antigo) a F0 (novo)
+  function match(F0, F1, x0, x1, y0, y1, step, maxS, prior, lam) {
+    let best = null;
+    for (let dy = -maxS; dy <= maxS; dy++) for (let dx = -maxS; dx <= maxS; dx++) {
+      let s = 0, n = 0;
+      for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
+        const a = Math.max(0, at(F0, x, y) - 15), b = Math.max(0, at(F1, x - dx, y - dy) - 15);
+        if (a > 0 || b > 0) { s += Math.abs(a - b); n++; }
+      }
+      if (n < 25) continue;
+      const pen = prior ? lam * ((dx - prior[0]) ** 2 + (dy - prior[1]) ** 2) : 0.01 * (dx * dx + dy * dy);
+      const sc = s / n + pen; if (!best || sc < best.sc) best = { dx, dy, sc, n };
+    }
+    return best;
+  }
+  function motionField(F0, F1, dt, g) {
+    const R = 200, cx = Math.round(g.cx), cy = Math.round(g.cy);
+    let echo = 0; for (let y = cy - R; y <= cy + R; y += 4) for (let x = cx - R; x <= cx + R; x += 4) if (at(F0, x, y) >= 20) echo++;
+    if (echo < 30) return null;
+    const gm = match(F0, F1, cx - R, cx + R, cy - R, cy + R, 4, 18, null, 0); if (!gm) return null;
+    const B = 80, nb = Math.ceil(2 * R / B), bx0 = cx - R, by0 = cy - R;
+    const VX = new Float32Array(nb * nb), VY = new Float32Array(nb * nb), WT = new Float32Array(nb * nb);
+    for (let j = 0; j < nb; j++) for (let i = 0; i < nb; i++) {
+      const x0 = bx0 + i * B, y0 = by0 + j * B; let e = 0;
+      for (let y = y0; y < y0 + B; y += 4) for (let x = x0; x < x0 + B; x += 4) if (at(F0, x, y) >= 20) e++;
+      let v = [gm.dx, gm.dy], w = 0.2;
+      if (e >= 12) { const m = match(F0, F1, x0 - 10, x0 + B + 10, y0 - 10, y0 + B + 10, 3, 18, [gm.dx, gm.dy], 0.03); if (m) { v = [m.dx, m.dy]; w = 1; } }
+      VX[j * nb + i] = v[0] / dt; VY[j * nb + i] = v[1] / dt; WT[j * nb + i] = w;
+    }
+    // suavização 3x3 ponderada
+    const SX = new Float32Array(nb * nb), SY = new Float32Array(nb * nb);
+    for (let j = 0; j < nb; j++) for (let i = 0; i < nb; i++) {
+      let sx = 0, sy = 0, sw = 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= nb || jj >= nb) continue; const w = WT[jj * nb + ii] * (a || b ? 0.5 : 1); sx += VX[jj * nb + ii] * w; sy += VY[jj * nb + ii] * w; sw += w; }
+      SX[j * nb + i] = sx / sw; SY[j * nb + i] = sy / sw;
+    }
+    const vAt = (x, y) => {
+      const fx = Math.min(Math.max((x - bx0) / B - 0.5, 0), nb - 1), fy = Math.min(Math.max((y - by0) / B - 0.5, 0), nb - 1);
+      const i = Math.min(Math.floor(fx), nb - 2), j = Math.min(Math.floor(fy), nb - 2), a = fx - i, b = fy - j;
+      const L = (A) => (A[j * nb + i] * (1 - a) + A[j * nb + i + 1] * a) * (1 - b) + (A[(j + 1) * nb + i] * (1 - a) + A[(j + 1) * nb + i + 1] * a) * b;
+      return nb < 2 ? [SX[0], SY[0]] : [L(SX), L(SY)];
+    };
+    return { global: [gm.dx / dt, gm.dy / dt], vAt, nb, B, bx0, by0, SX, SY };
+  }
+  // ponto de origem (para trás) de um pixel após t minutos
+  function backtrack(mv, x, y, t) {
+    if (!mv) return [x, y]; let px = x, py = y; const st = 10;
+    for (let s = 0; s < t; s += st) { const h = Math.min(st, t - s), v = mv.vAt(px, py); px -= v[0] * h; py -= v[1] * h; }
+    return [px, py];
+  }
+
+  function cells(F0, Fold, dtOld, mv, g) {
+    const R = 115, cx = Math.round(g.cx), cy = Math.round(g.cy), seen = new Uint8Array(W * W), out = [];
+    for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+      if (x < 0 || y < 0 || x >= W || y >= W) continue; const k = y * W + x;
+      if (seen[k] || F0[k] < 40) continue;
+      const st = [k]; seen[k] = 1; let n = 0, sx = 0, sy = 0, mx = 0;
+      while (st.length) { const q = st.pop(), qx = q % W, qy = (q / W) | 0; n++; sx += qx; sy += qy; if (F0[q] > mx) mx = F0[q];
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = qx + a, Y = qy + b; if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!seen[kk] && F0[kk] >= 40) { seen[kk] = 1; st.push(kk); } } }
+      if (n < 3) continue;
+      const ux = sx / n, uy = sy / n, v = mv ? mv.vAt(ux, uy) : [0, 0];
+      let trend = null;
+      if (Fold && mv) {
+        const [ox, oy] = [ux - v[0] * dtOld, uy - v[1] * dtOld];
+        const oldMax = dmax(Fold, ox, oy, 6); let oldN = 0; disk(Fold, ox, oy, 9, z => { if (z >= 40) oldN++; });
+        let newN = 0; disk(F0, ux, uy, 9, z => { if (z >= 40) newN++; });
+        const dM = mx - oldMax, rA = oldN ? newN / oldN : 9;
+        trend = dM >= 3 || rA >= 1.35 ? 'crescendo' : dM <= -3 || rA <= 0.7 ? 'enfraquecendo' : 'estável';
+      }
+      const rx = (ux - g.cx), ry = (uy - g.cy), dist = Math.hypot(rx, ry) * g.kmpx;
+      const vv = v[0] * v[0] + v[1] * v[1]; let eta = null, closest = dist, away = false;
+      if (vv > 1e-4) { const ts = -(rx * v[0] + ry * v[1]) / vv; if (ts > 0) { closest = Math.hypot(rx + v[0] * ts, ry + v[1] * ts) * g.kmpx; if (closest <= 15 && ts <= 180) eta = Math.round(ts); } else away = true; }
+      const [lat, lon] = g.toLL(ux, uy);
+      out.push({ lat, lon, x: ux, y: uy, track: g.toLL(ux + v[0] * 60, uy + v[1] * 60), km: Math.round(dist), dir: compass(rx, -ry), dbz: mx, areaKm2: Math.round(n * g.kmpx * g.kmpx), trend,
+        spd: Math.round(Math.sqrt(vv) * g.kmpx * 60), to: vv > 1e-4 ? compass(v[0], -v[1]) : null, eta, closest: Math.round(closest), away });
+    }
+    return out.sort((a, b) => (a.eta ?? 1e9) - (b.eta ?? 1e9) || a.km - b.km).slice(0, 10);
+  }
+
+  function futureImages(F0, mv, g, leads) {
+    const half = 230, x0 = Math.max(0, Math.round(g.cx) - half), y0 = Math.max(0, Math.round(g.cy) - half), x1 = Math.min(W, Math.round(g.cx) + half), y1 = Math.min(W, Math.round(g.cy) + half);
+    const w = x1 - x0, h = y1 - y0, nw = g.toLL(x0, y0), se = g.toLL(x1, y1);
+    return leads.map(t => {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const ctx = cv.getContext('2d'); const im = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const [sx, sy] = backtrack(mv, x0 + x, y0 + y, t), d = at(F0, sx, sy);
+        if (d >= 15) { const c = UBc[Math.min(65, d)], o = (y * w + x) * 4; im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; im.data[o + 3] = 200; }
+      }
+      ctx.putImageData(im, 0, 0); return { t, url: cv.toDataURL('image/png'), bounds: [nw, se] };
+    });
+  }
+
+  async function radar(rv, lat, lon, opts = {}) {
+    const fr = (rv && rv.radar && rv.radar.past) || []; if (fr.length < 4) throw new Error('radar sem quadros suficientes');
+    const g = geom(lat, lon), use = fr.slice(-13);
+    const F = await Promise.all(use.map(f => radarField(rv.host, f.path, g)));
+    const k0 = F.length - 1; if (!F[k0]) throw new Error('não carregou o radar');
+    const F0 = F[k0], t0 = use[k0].time * 1000;
+    const pick = mins => { let best = null; for (let k = k0 - 1; k >= 0; k--) { const dm = (use[k0].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) { best = { F: F[k], dt: dm }; break; } } return best; };
+    const p30 = pick(30) || pick(20), p20 = pick(20) || pick(10);
+    const mv = p30 ? motionField(F0, p30.F, p30.dt, g) : null;
+    const X = g.cx, Y = g.cy;
+    // série futura a cada 5 min
+    const series = [];
+    for (let t = 0; t <= 180; t += 5) {
+      const [sx, sy] = backtrack(mv, X, Y, t), r = 2 + 0.12 * t;
+      series.push({ t, dbz: dmax(F0, sx, sy, 2), p: frac(F0, sx, sy, r, 20), pHeavy: frac(F0, sx, sy, r, 40), rate: meanRate(F0, sx, sy, 2) });
+    }
+    if (!mv) series.forEach(s => { if (s.t > 0) { s.dbz = null; s.p = null; s.pHeavy = null; s.rate = null; } });
+    // observado no ponto (raio ~4 km) e acumulado
+    const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
+    const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
+    const raining = series[0].dbz >= 20;
+    let eta = null, end = null;
+    if (mv) {
+      if (!raining) { const s = series.find(s => s.t > 0 && s.dbz >= 20); if (s) eta = s.t; }
+      else { const k = series.findIndex((s, i) => i > 0 && s.dbz < 18 && (series[i + 1] == null || series[i + 1].dbz < 18)); if (k > 0) end = series[k].t; }
+    }
+    let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
+    let max50 = -1; disk(F0, X, Y, 50 / g.kmpx, v => { if (v > max50) max50 = v; });
+    const cl = cells(F0, p20 && p20.F, p20 && p20.dt, mv, g);
+    const fut = opts.images === false ? [] : futureImages(F0, mv, g, [10, 20, 30, 40, 50, 60, 75, 90]);
+    let arrows = [];
+    if (mv) for (let j = 0; j < mv.nb; j++) for (let i = 0; i < mv.nb; i++) {
+      const x = mv.bx0 + (i + 0.5) * mv.B, y = mv.by0 + (j + 0.5) * mv.B; if (dmax(F0, x, y, mv.B / 2) < 20) continue;
+      const v = mv.vAt(x, y); arrows.push({ from: g.toLL(x, y), to: g.toLL(x + v[0] * 60, y + v[1] * 60), spd: Math.round(Math.hypot(v[0], v[1]) * g.kmpx * 60) });
+    }
+    const gv = mv && mv.vAt(X, Y);
+    return {
+      time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
+      spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, end, near, max50, cells: cl, future: fut, arrows,
+      accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
+    };
+  }
+
+  /* ---------------------------- SATÉLITE ---------------------------- */
+  const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default';
+  let cmap = null;
+  async function loadCmap() {
+    if (cmap) return cmap;
+    const t = await fetch('https://gibs.earthdata.nasa.gov/colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml').then(r => r.text());
+    const m = new Map(), list = [];
+    for (const e of t.matchAll(/<ColorMapEntry rgb="(\d+),(\d+),(\d+)"[^>]*?value="\(([-\d.]+),([-\d.]+)\]"/g)) {
+      const c = [+e[1], +e[2], +e[3]], v = (+e[4] + +e[5]) / 2; const k = (c[0] << 16) | (c[1] << 8) | c[2]; if (!m.has(k)) m.set(k, v); list.push([c, v]);
+    }
+    cmap = { m, list }; return cmap;
+  }
+  const scache = new Map();
+  function px2bt(r, g, b) {
+    const k = (r << 16) | (g << 8) | b; let v = cmap.m.get(k); if (v !== undefined) return v; v = scache.get(k); if (v !== undefined) return v;
+    let best = NaN, bd = 1e9; for (const [c, val] of cmap.list) { const e = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2; if (e < bd) { bd = e; best = val; } }
+    if (bd > 300) best = NaN; scache.set(k, best); return best;
+  }
+  const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
+  const satUrl = (t, x, y) => `${GIBS}/${iso(t)}/GoogleMapsCompatible_Level6/${Z}/${y}/${x}.png`;
+  async function latestSatTime(g) {
+    const base = Math.floor(Date.now() / 600000) * 600000;
+    for (let m = 0; m <= 120; m += 10) { const t = base - m * 60000; if (await loadImg(satUrl(t, g.tx0 + 1, g.ty0 + 1))) return t; }
+    return null;
+  }
+  async function satField(t, g) {
+    const d = await mosaic((x, y) => satUrl(t, x, y), g); if (!d) return null;
+    const F = new Float32Array(W * W); for (let p = 0, q = 0; p < F.length; p++, q += 4) F[p] = d[q + 3] < 20 ? NaN : px2bt(d[q], d[q + 1], d[q + 2]);
+    return F;
+  }
+  async function satellite(lat, lon) {
+    await loadCmap(); const g = geom(lat, lon); const t0 = await latestSatTime(g); if (!t0) throw new Error('satélite indisponível');
+    const [A, B] = await Promise.all([satField(t0, g), satField(t0 - 20 * 60000, g)]); if (!A) throw new Error('satélite indisponível');
+    const X = g.cx, Y = g.cy, ga = (F, x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= W || y >= W ? NaN : F[y * W + x]; };
+    const minIn = (F, x, y, r) => { let m = Infinity; const R = Math.ceil(r); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= r * r) { const v = ga(F, x + i, y + j); if (v < m) m = v; } return m; };
+    const here = ga(A, X, Y), min25 = minIn(A, X, Y, 25 / g.kmpx), min100 = minIn(A, X, Y, 100 / g.kmpx);
+    // resfriamento: topo atual ≤ -30 °C e ≥ 6 °C mais frio que o mínimo de 20 min atrás num raio de ~13 km
+    const out = [], seen = new Uint8Array(W * W), R = Math.round(150 / g.kmpx), rN = 6;
+    const cool = new Uint8Array(W * W);
+    if (B) for (let y = Math.round(Y) - R; y <= Math.round(Y) + R; y++) for (let x = Math.round(X) - R; x <= Math.round(X) + R; x++) {
+      const v = ga(A, x, y); if (!(v <= -30)) continue; const old = minIn(B, x, y, rN); if (Number.isFinite(old) && old - v >= 6) cool[y * W + x] = 1;
+    }
+    for (let k = 0; k < cool.length; k++) if (cool[k] && !seen[k]) {
+      const st = [k]; seen[k] = 1; let n = 0, sx = 0, sy = 0, mn = Infinity, dmx = 0;
+      while (st.length) { const q = st.pop(), qx = q % W, qy = (q / W) | 0; n++; sx += qx; sy += qy; const v = A[q]; if (v < mn) mn = v; const d = minIn(B, qx, qy, rN) - v; if (d > dmx) dmx = d;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X2 = qx + a, Y2 = qy + b; if (X2 < 0 || Y2 < 0 || X2 >= W || Y2 >= W) continue; const kk = Y2 * W + X2; if (cool[kk] && !seen[kk]) { seen[kk] = 1; st.push(kk); } } }
+      if (n < 3) continue; const ux = sx / n, uy = sy / n, rx = ux - X, ry = uy - Y; const [la, lo] = g.toLL(ux, uy);
+      out.push({ lat: la, lon: lo, km: Math.round(Math.hypot(rx, ry) * g.kmpx), dir: compass(rx, -ry), bt: Math.round(mn), dbt: Math.round(dmx), areaKm2: Math.round(n * g.kmpx * g.kmpx) });
+    }
+    out.sort((a, b) => a.km - b.km);
+    return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
+  }
+
+  const API = { radar, satellite, rate, UB, compass, satUrl, geom };
+  G.Nowcast = API;
+})(globalThis);
