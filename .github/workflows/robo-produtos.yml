@@ -1,0 +1,50 @@
+# Produtos que mudam a cada 10 min: satélite GOES-19 banda 13 processado e raios do GLM.
+# Vão para a branch "produtos" com force-push de um commit só (o histórico do git não incha).
+name: Robô — satélite e raios
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: branch-produtos
+  cancel-in-progress: true
+
+jobs:
+  produtos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            robo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: robo/requirements.txt
+      - run: pip install -r robo/requirements.txt
+
+      - name: Preparar pasta (branch órfã)
+        run: |
+          git config --global user.name "robo-tempo[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --detach produtos
+          git -C produtos checkout -q --orphan produtos-novo
+          git -C produtos rm -rfq . || true
+
+      - name: Satélite (GOES-19 banda 13) e raios (GLM)
+        run: python robo/satelite.py produtos
+
+      - name: Publicar (force-push, só os arquivos mais recentes)
+        run: |
+          cd produtos
+          printf '# Produtos do robô\n\nSatélite e raios mais recentes (sobrescritos a cada ~10 min, sem histórico).\n' > README.md
+          git add -A
+          git commit -qm "produtos: $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f origin HEAD:produtos
