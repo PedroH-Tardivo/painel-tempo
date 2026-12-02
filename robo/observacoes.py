@@ -13,6 +13,7 @@ import datetime as dt
 import json
 import os
 import pathlib
+import statistics
 import sys
 import time
 
@@ -69,6 +70,7 @@ def cemaden(pontos, base):
     Usa /pcds/dados_rede: cada medição com data/hora (UTC) e coordenada; a soma por hora é feita aqui,
     na janela (fim − 1 h, fim]. NÃO usar /pcds-acum/acumulados-historicos: o acc1hr de lá não é a hora
     fechada (em 02/12/2026 somava duas horas da estação do Simepar).
+    Valor do ponto = MEDIANA das estações até 20 km (um pluviômetro com defeito não estraga a verdade).
     Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
     no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora."""
     email, senha = os.environ.get('CEMADEN_EMAIL'), os.environ.get('CEMADEN_SENHA')
@@ -145,7 +147,7 @@ def cemaden(pontos, base):
                 print('CEMADEN', p['id'], iso_min(fim), ' '.join(f'{c}:{v:g}' for v, c in vals) or '(sem estação com dado completo)')
             if vals:
                 out.append({'alvo': iso_min(fim), 'ponto': p['id'], 'fonte': 'cemaden',
-                            'mm': round(sum(v for v, _ in vals) / len(vals), 1), 'detalhe': ' '.join(f'{c}:{v:g}' for v, c in vals)[:160]})
+                            'mm': round(statistics.median(v for v, _ in vals), 1), 'detalhe': ' '.join(f'{c}:{v:g}' for v, c in vals)[:160]})
     return out
 
 
