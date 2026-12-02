@@ -214,9 +214,15 @@ def calibracao(cs):
         corr = [(f['n'] * f['observada'] + K * f['prevista']) / (f['n'] + K) for f in usaveis]
         corr = pav(corr, [f['n'] for f in usaveis])
         pontos = [{'prevista': f['prevista'], 'corrigida': round(c, 3)} for f, c in zip(usaveis, corr)]
+    # mesma régua dos pesos: horas com chuva contadas uma vez (ponto × hora, sem repetir emissões) e em ≥3 dias
+    # diferentes. Antes contava casos (cada hora aparece em ~12 emissões) e um único dia de chuva já ligava a correção.
     n, chuva = len(pn), sum(c['o'] for c in pn)
-    return {'aplicar': bool(pontos) and n >= 300 and chuva >= 30, 'n': n, 'chuva': chuva, 'faixas': faixas, 'pontos': pontos,
-            'regra': 'aplica só com ≥300 casos e ≥30 horas com chuva; faixas com ≥20 casos'}
+    horas_chuva = {(c['ponto'], c['alvo']) for c in pn if c['o']}
+    dias_chuva = len({a.astimezone(TZ).date() for _, a in horas_chuva})
+    aplicar = bool(pontos) and n >= 300 and len(horas_chuva) >= MIN_HORAS_CHUVA and dias_chuva >= MIN_DIAS_CHUVA
+    return {'aplicar': aplicar, 'n': n, 'chuva': chuva, 'horas_chuva': len(horas_chuva), 'dias_chuva': dias_chuva,
+            'faixas': faixas, 'pontos': pontos,
+            'regra': f'aplica só com ≥300 casos e ≥{MIN_HORAS_CHUVA} horas com chuva (ponto × hora) em ≥{MIN_DIAS_CHUVA} dias diferentes; faixas com ≥20 casos'}
 
 
 # ---------------------------------------------------------------- nowcast
