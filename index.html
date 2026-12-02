@@ -66,6 +66,11 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 #tlab{font:700 22px "Barlow Condensed",sans-serif;min-width:150px}
 #tlab.fut{color:var(--y)}
 .legend{display:flex;height:10px;border-radius:5px;overflow:hidden;max-width:420px;margin-top:8px}
+.satleg{max-width:420px;margin-top:10px}
+.satbar{height:10px;border-radius:5px}
+.satticks{position:relative;height:16px;margin-top:2px}
+.satticks span{position:absolute;transform:translateX(-50%);color:var(--mut,#9fb0bc)}
+#satmode{background:#0f1c24;color:inherit;border:1px solid #2a3b46;border-radius:6px;padding:4px 6px;font:inherit}
 .strip{display:grid;gap:2px;height:40px}.strip i{border-radius:3px;background:#16242f}.strip i.now{outline:2px solid #fff;outline-offset:1px}
 .prow{display:grid;gap:2px;height:18px;margin-top:3px}.prow i{border-radius:2px}
 .saxis{display:grid;gap:2px;font-size:12px;color:var(--mut);margin-top:4px;overflow:hidden}.saxis span{white-space:nowrap;overflow:visible}
@@ -135,7 +140,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
   <div class="mapctl" id="layers"></div>
   <div class="legend" id="legend" aria-hidden="true"></div>
-  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite: infravermelho do GOES-19 (topos frios = nuvens altas e fortes), com ~30 min de atraso.</p>
+  <div class="satleg" id="satleg"></div>
+  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p>
   <h3>Em cima de você: medido e projetado</h3>
   <div class="strip" id="strip"></div>
   <div class="prow" id="prow" title="Probabilidade de chuva por vizinhança"></div>

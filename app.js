@@ -272,7 +272,7 @@ function renderStrip() {
 
 /* ---------------- mapa ---------------- */
 const M = { layers: {}, items: [], i: 0, play: true, hold: 0 };
-const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite IR', false], ['cells', 'Células', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
+const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite', true], ['cells', 'Células', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
 function initMap() {
   if (!window.L) { $('map').innerHTML = '<p class="err" style="padding:16px">Mapa indisponível (biblioteca não carregou).</p>'; return; }
   const m = L.map('map', { scrollWheelZoom: false, zoomControl: true }).setView([LOC.lat, LOC.lon], 7);
@@ -282,8 +282,11 @@ function initMap() {
   for (const [n, z] of [['sat', 250], ['radar', 350], ['fut', 360], ['vec', 450], ['lbl', 640]]) { m.createPane(n); m.getPane(n).style.zIndex = z; if (n === 'lbl' || n === 'vec') m.getPane(n).style.pointerEvents = 'none'; }
   L.tileLayer(ESRI + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 11, pane: 'lbl' }).addTo(m);
   M.map = m; M.ui = {}; try { M.ui = JSON.parse(localStorage.getItem('mapLayers')) || {}; } catch (e) {}
-  $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('');
-  $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
+  $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('')
+    + `<select id="satmode" aria-label="Tipo de imagem de satélite"><option value="geo">GeoColor (cor real)</option><option value="ir">Infravermelho (topo °C)</option></select>`;
+  $('satmode').value = satMode();
+  $('satmode').addEventListener('change', e => { M.ui.satmode = e.target.value; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildSat(); applyLayers(); satLegend(); });
+  $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; if (k === 'sat') satLegend(); M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
   $('legend').style.background = 'linear-gradient(90deg,' + [15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(d => '#' + Nowcast.UB[d]).join(',') + ')';
   $('tplay').addEventListener('click', () => { M.play = !M.play; $('tplay').textContent = M.play ? 'Pausar' : 'Animar'; });
   $('tslider').addEventListener('input', e => { M.play = false; $('tplay').textContent = 'Animar'; show(+e.target.value); });
@@ -292,6 +295,25 @@ function initMap() {
     const last = M.items.length - 1, nowI = M.items.findIndex(x => x.now); if ((M.i === last || M.i === nowI) && M.hold < 2) { M.hold++; return; } M.hold = 0; show((M.i + 1) % M.items.length); }, 650);
 }
 const on = k => M.ui[k] ?? LAYERS.find(x => x[0] === k)[2];
+const satMode = () => M.ui.satmode === 'ir' ? 'ir' : 'geo';
+// Satélite no mapa: GeoColor (padrão, cor real de dia e nuvens/luzes à noite) ou IR banda 13. A análise numérica usa sempre a banda 13.
+function buildSat() {
+  (M.sat || []).forEach(s => s.layer.remove());
+  const ir = satMode() === 'ir';
+  M.sat = (M.satT || []).map(t => ({ time: t, layer: L.tileLayer(ir ? Nowcast.irTiles(t) : Nowcast.geoTiles(t), { opacity: 0, maxNativeZoom: ir ? 6 : 7, maxZoom: 11, pane: 'sat' }) }));
+  M.layers.sat = M.sat.map(r => r.layer);
+}
+let irPal = null;
+async function satLegend() {
+  const el = $('satleg'); if (!el) return;
+  if (!on('sat')) { el.innerHTML = ''; return; }
+  if (satMode() === 'geo') { el.innerHTML = '<span class="mut xs">Satélite GeoColor: de dia, cor real; à noite, nuvens altas em branco/cinza e nuvens baixas em azul sobre as luzes das cidades.</span>'; return; }
+  try { irPal = irPal || await Nowcast.irPalette(); } catch (e) { el.innerHTML = '<span class="mut xs">Legenda do infravermelho indisponível.</span>'; return; }
+  const lo = -90, hi = 40, P = irPal.filter(([, v]) => v >= lo && v <= hi), pct = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
+  const grad = P.filter((x, i) => i % 3 === 0).map(([c, v]) => `rgb(${c.join(',')}) ${pct(v)}%`).join(',');
+  const ticks = [-80, -60, -40, -20, 0, 20, 40].map(v => `<span style="left:${pct(v)}%">${v.toLocaleString('pt-BR')}</span>`).join('');
+  el.innerHTML = `<div class="sattit xs mut">Temperatura do topo da nuvem (°C) — quanto mais frio, mais alta e forte a nuvem; abaixo de −65 °C é convecção profunda</div><div class="satbar" style="background:linear-gradient(90deg,${grad})"></div><div class="satticks xs">${ticks}</div>`;
+}
 function clearLayers() { for (const k in M.layers) { const v = M.layers[k]; (Array.isArray(v) ? v : [v]).forEach(l => l && l.remove()); } M.layers = {}; }
 function renderMap() {
   if (!M.map) return; clearLayers(); const m = M.map, N = S.radar, rv = S.rv;
@@ -302,8 +324,8 @@ function renderMap() {
   M.radar = (rv && rv.radar && rv.radar.past || []).slice(-13).map(f => ({ time: f.time * 1000, layer: L.tileLayer(`${rv.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0, maxNativeZoom: 7, maxZoom: 11, pane: 'radar' }) }));
   M.fut = N && N.future ? N.future.map(f => ({ time: N.time + f.t * 60000, layer: L.imageOverlay(f.url, [f.bounds[0], f.bounds[1]], { opacity: 0, pane: 'fut', interactive: false }) })) : [];
   M.satT = S.satTime ? [...new Set([...M.radar.map(r => Math.min(S.satTime, Math.floor(r.time / 600000) * 600000)), S.satTime])] : [];
-  M.sat = M.satT.map(t => ({ time: t, layer: L.tileLayer(Nowcast.satUrl(t, '{x}', '{y}').replace(`/6/{y}/{x}`, '/{z}/{y}/{x}'), { opacity: 0, maxNativeZoom: 6, maxZoom: 11, pane: 'sat' }) }));
-  M.layers.rv = M.radar.map(r => r.layer); M.layers.fut = M.fut.map(r => r.layer); M.layers.sat = M.sat.map(r => r.layer);
+  M.sat = []; buildSat(); satLegend();
+  M.layers.rv = M.radar.map(r => r.layer); M.layers.fut = M.fut.map(r => r.layer);
   if (N) {
     M.layers.cells = (N.cells || []).flatMap(c => {
       const color = c.dbz >= 55 ? '#ff44ff' : c.dbz >= 50 ? '#ff3b3b' : c.dbz >= 45 ? '#ff8a00' : '#ffd400';
@@ -341,7 +363,7 @@ function show(i) {
     const satAt = x => x.kind === 'f' ? Math.max(...M.satT) : M.satT.filter(t => t <= x.time).pop() ?? M.satT[0];
     const st = satAt(it), sn = satAt(nx);
     keep(M.sat, M.sat.filter(s => s.time === st || s.time === sn).map(s => s.layer), on('sat'));
-    M.sat.forEach(s => s.layer.setOpacity(s.time === st ? .6 : 0));
+    const so = satMode() === 'ir' ? .6 : .8; M.sat.forEach(s => s.layer.setOpacity(s.time === st ? so : 0));
   }
   $('tslider').value = i; const lab = $('tlab'); lab.className = it.kind === 'f' ? 'fut' : '';
   lab.textContent = fmtT(it.time) + (it.kind === 'f' ? ' · projeção' : it.now ? ' · último' : '');

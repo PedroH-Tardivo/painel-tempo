@@ -204,6 +204,11 @@
   }
   const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
   const satUrl = (t, x, y) => `${GIBS}/${iso(t)}/GoogleMapsCompatible_Level6/${Z}/${y}/${x}.png`;
+  // Camadas para o mapa (modelo Leaflet; GIBS usa linha {y} antes de coluna {x}).
+  const irTiles = t => `${GIBS}/${iso(t)}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+  const geoTiles = t => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/${iso(t)}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.jpg`;
+  // Paleta oficial do IR para desenhar a legenda: [[r,g,b], °C] em ordem de temperatura.
+  async function irPalette() { await loadCmap(); return cmap.list.slice().sort((a, b) => a[1] - b[1]); }
   async function latestSatTime(g) {
     const base = Math.floor(Date.now() / 600000) * 600000;
     for (let m = 0; m <= 120; m += 10) { const t = base - m * 60000; if (await loadImg(satUrl(t, g.tx0 + 1, g.ty0 + 1))) return t; }
@@ -237,6 +242,6 @@
     return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
   }
 
-  const API = { radar, satellite, rate, UB, compass, satUrl, geom };
+  const API = { radar, satellite, rate, UB, compass, satUrl, irTiles, geoTiles, irPalette, geom };
   G.Nowcast = API;
 })(globalThis);

@@ -64,6 +64,11 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 #tlab{font:700 22px "Barlow Condensed",sans-serif;min-width:150px}
 #tlab.fut{color:var(--y)}
 .legend{display:flex;height:10px;border-radius:5px;overflow:hidden;max-width:420px;margin-top:8px}
+.satleg{max-width:420px;margin-top:10px}
+.satbar{height:10px;border-radius:5px}
+.satticks{position:relative;height:16px;margin-top:2px}
+.satticks span{position:absolute;transform:translateX(-50%);color:var(--mut,#9fb0bc)}
+#satmode{background:#0f1c24;color:inherit;border:1px solid #2a3b46;border-radius:6px;padding:4px 6px;font:inherit}
 .strip{display:grid;gap:2px;height:40px}.strip i{border-radius:3px;background:#16242f}.strip i.now{outline:2px solid #fff;outline-offset:1px}
 .prow{display:grid;gap:2px;height:18px;margin-top:3px}.prow i{border-radius:2px}
 .saxis{display:grid;gap:2px;font-size:12px;color:var(--mut);margin-top:4px;overflow:hidden}.saxis span{white-space:nowrap;overflow:visible}
@@ -133,7 +138,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
   <div class="mapctl" id="layers"></div>
   <div class="legend" id="legend" aria-hidden="true"></div>
-  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite: infravermelho do GOES-19 (topos frios = nuvens altas e fortes), com ~30 min de atraso.</p>
+  <div class="satleg" id="satleg"></div>
+  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p>
   <h3>Em cima de você: medido e projetado</h3>
   <div class="strip" id="strip"></div>
   <div class="prow" id="prow" title="Probabilidade de chuva por vizinhança"></div>
@@ -641,6 +647,11 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   }
   const iso = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
   const satUrl = (t, x, y) => `${GIBS}/${iso(t)}/GoogleMapsCompatible_Level6/${Z}/${y}/${x}.png`;
+  // Camadas para o mapa (modelo Leaflet; GIBS usa linha {y} antes de coluna {x}).
+  const irTiles = t => `${GIBS}/${iso(t)}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+  const geoTiles = t => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/${iso(t)}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.jpg`;
+  // Paleta oficial do IR para desenhar a legenda: [[r,g,b], °C] em ordem de temperatura.
+  async function irPalette() { await loadCmap(); return cmap.list.slice().sort((a, b) => a[1] - b[1]); }
   async function latestSatTime(g) {
     const base = Math.floor(Date.now() / 600000) * 600000;
     for (let m = 0; m <= 120; m += 10) { const t = base - m * 60000; if (await loadImg(satUrl(t, g.tx0 + 1, g.ty0 + 1))) return t; }
@@ -674,7 +685,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
   }
 
-  const API = { radar, satellite, rate, UB, compass, satUrl, geom };
+  const API = { radar, satellite, rate, UB, compass, satUrl, irTiles, geoTiles, irPalette, geom };
   G.Nowcast = API;
 })(globalThis);
 
@@ -954,7 +965,7 @@ function renderStrip() {
 
 /* ---------------- mapa ---------------- */
 const M = { layers: {}, items: [], i: 0, play: true, hold: 0 };
-const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite IR', false], ['cells', 'Células', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
+const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite', true], ['cells', 'Células', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
 function initMap() {
   if (!window.L) { $('map').innerHTML = '<p class="err" style="padding:16px">Mapa indisponível (biblioteca não carregou).</p>'; return; }
   const m = L.map('map', { scrollWheelZoom: false, zoomControl: true }).setView([LOC.lat, LOC.lon], 7);
@@ -964,8 +975,11 @@ function initMap() {
   for (const [n, z] of [['sat', 250], ['radar', 350], ['fut', 360], ['vec', 450], ['lbl', 640]]) { m.createPane(n); m.getPane(n).style.zIndex = z; if (n === 'lbl' || n === 'vec') m.getPane(n).style.pointerEvents = 'none'; }
   L.tileLayer(ESRI + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 11, pane: 'lbl' }).addTo(m);
   M.map = m; M.ui = {}; try { M.ui = JSON.parse(localStorage.getItem('mapLayers')) || {}; } catch (e) {}
-  $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('');
-  $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
+  $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('')
+    + `<select id="satmode" aria-label="Tipo de imagem de satélite"><option value="geo">GeoColor (cor real)</option><option value="ir">Infravermelho (topo °C)</option></select>`;
+  $('satmode').value = satMode();
+  $('satmode').addEventListener('change', e => { M.ui.satmode = e.target.value; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildSat(); applyLayers(); satLegend(); });
+  $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; if (k === 'sat') satLegend(); M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
   $('legend').style.background = 'linear-gradient(90deg,' + [15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(d => '#' + Nowcast.UB[d]).join(',') + ')';
   $('tplay').addEventListener('click', () => { M.play = !M.play; $('tplay').textContent = M.play ? 'Pausar' : 'Animar'; });
   $('tslider').addEventListener('input', e => { M.play = false; $('tplay').textContent = 'Animar'; show(+e.target.value); });
@@ -974,6 +988,25 @@ function initMap() {
     const last = M.items.length - 1, nowI = M.items.findIndex(x => x.now); if ((M.i === last || M.i === nowI) && M.hold < 2) { M.hold++; return; } M.hold = 0; show((M.i + 1) % M.items.length); }, 650);
 }
 const on = k => M.ui[k] ?? LAYERS.find(x => x[0] === k)[2];
+const satMode = () => M.ui.satmode === 'ir' ? 'ir' : 'geo';
+// Satélite no mapa: GeoColor (padrão, cor real de dia e nuvens/luzes à noite) ou IR banda 13. A análise numérica usa sempre a banda 13.
+function buildSat() {
+  (M.sat || []).forEach(s => s.layer.remove());
+  const ir = satMode() === 'ir';
+  M.sat = (M.satT || []).map(t => ({ time: t, layer: L.tileLayer(ir ? Nowcast.irTiles(t) : Nowcast.geoTiles(t), { opacity: 0, maxNativeZoom: ir ? 6 : 7, maxZoom: 11, pane: 'sat' }) }));
+  M.layers.sat = M.sat.map(r => r.layer);
+}
+let irPal = null;
+async function satLegend() {
+  const el = $('satleg'); if (!el) return;
+  if (!on('sat')) { el.innerHTML = ''; return; }
+  if (satMode() === 'geo') { el.innerHTML = '<span class="mut xs">Satélite GeoColor: de dia, cor real; à noite, nuvens altas em branco/cinza e nuvens baixas em azul sobre as luzes das cidades.</span>'; return; }
+  try { irPal = irPal || await Nowcast.irPalette(); } catch (e) { el.innerHTML = '<span class="mut xs">Legenda do infravermelho indisponível.</span>'; return; }
+  const lo = -90, hi = 40, P = irPal.filter(([, v]) => v >= lo && v <= hi), pct = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
+  const grad = P.filter((x, i) => i % 3 === 0).map(([c, v]) => `rgb(${c.join(',')}) ${pct(v)}%`).join(',');
+  const ticks = [-80, -60, -40, -20, 0, 20, 40].map(v => `<span style="left:${pct(v)}%">${v.toLocaleString('pt-BR')}</span>`).join('');
+  el.innerHTML = `<div class="sattit xs mut">Temperatura do topo da nuvem (°C) — quanto mais frio, mais alta e forte a nuvem; abaixo de −65 °C é convecção profunda</div><div class="satbar" style="background:linear-gradient(90deg,${grad})"></div><div class="satticks xs">${ticks}</div>`;
+}
 function clearLayers() { for (const k in M.layers) { const v = M.layers[k]; (Array.isArray(v) ? v : [v]).forEach(l => l && l.remove()); } M.layers = {}; }
 function renderMap() {
   if (!M.map) return; clearLayers(); const m = M.map, N = S.radar, rv = S.rv;
@@ -984,8 +1017,8 @@ function renderMap() {
   M.radar = (rv && rv.radar && rv.radar.past || []).slice(-13).map(f => ({ time: f.time * 1000, layer: L.tileLayer(`${rv.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0, maxNativeZoom: 7, maxZoom: 11, pane: 'radar' }) }));
   M.fut = N && N.future ? N.future.map(f => ({ time: N.time + f.t * 60000, layer: L.imageOverlay(f.url, [f.bounds[0], f.bounds[1]], { opacity: 0, pane: 'fut', interactive: false }) })) : [];
   M.satT = S.satTime ? [...new Set([...M.radar.map(r => Math.min(S.satTime, Math.floor(r.time / 600000) * 600000)), S.satTime])] : [];
-  M.sat = M.satT.map(t => ({ time: t, layer: L.tileLayer(Nowcast.satUrl(t, '{x}', '{y}').replace(`/6/{y}/{x}`, '/{z}/{y}/{x}'), { opacity: 0, maxNativeZoom: 6, maxZoom: 11, pane: 'sat' }) }));
-  M.layers.rv = M.radar.map(r => r.layer); M.layers.fut = M.fut.map(r => r.layer); M.layers.sat = M.sat.map(r => r.layer);
+  M.sat = []; buildSat(); satLegend();
+  M.layers.rv = M.radar.map(r => r.layer); M.layers.fut = M.fut.map(r => r.layer);
   if (N) {
     M.layers.cells = (N.cells || []).flatMap(c => {
       const color = c.dbz >= 55 ? '#ff44ff' : c.dbz >= 50 ? '#ff3b3b' : c.dbz >= 45 ? '#ff8a00' : '#ffd400';
@@ -1023,7 +1056,7 @@ function show(i) {
     const satAt = x => x.kind === 'f' ? Math.max(...M.satT) : M.satT.filter(t => t <= x.time).pop() ?? M.satT[0];
     const st = satAt(it), sn = satAt(nx);
     keep(M.sat, M.sat.filter(s => s.time === st || s.time === sn).map(s => s.layer), on('sat'));
-    M.sat.forEach(s => s.layer.setOpacity(s.time === st ? .6 : 0));
+    const so = satMode() === 'ir' ? .6 : .8; M.sat.forEach(s => s.layer.setOpacity(s.time === st ? so : 0));
   }
   $('tslider').value = i; const lab = $('tlab'); lab.className = it.kind === 'f' ? 'fut' : '';
   lab.textContent = fmtT(it.time) + (it.kind === 'f' ? ' · projeção' : it.now ? ' · último' : '');
