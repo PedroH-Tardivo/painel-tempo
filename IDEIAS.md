@@ -5,6 +5,28 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (noite) — "Seja sincero: tá bom? Tudo tinha que vir de várias fontes com peso pra ver qual é a melhor (tipo ver se a cidade tá chovendo e dar mais peso pro radar que acertou)"
+
+**Resposta sincera: hoje não está preciso, e a parte que aprende quase não está funcionando.** Placar de 02/12 21:32 UTC (396 horas conferidas, 1 dia, praticamente 1 evento de chuva):
+- **Chance de chuva hora a hora do painel:** nota (BSS) **−0,05**, ou seja, **não é melhor que chutar a média**. O ensemble UKMO sozinho teve +0,09. Os determinísticos ficaram todos muito negativos. Com 1 dia isso ainda não prova muita coisa, mas é o que temos.
+- **Nowcast (radar), mais animador e também com poucos casos:** chove/não chove na 1ª hora 89% (90 casos); chegada dentro da faixa 78% (9 casos); fim dentro da faixa 88% (17 casos).
+- **Pesos aprendidos:** **desligados** (precisam de ≥30 h de chuva em ≥3 dias). O peso em uso é a "verificação de 2 h contra o radar", uma regra grosseira.
+- **Achado (problema real): a calibração já está ligada com 1 dia de dado.** A regra pede ≥300 casos e ≥30 horas com chuva, mas não pede dias diferentes. Um dia de chuva em 6 pontos já passa. Resultado: o site está transformando 45% em 20% e 54% em 23%, aprendido de um evento só. É o mesmo erro que já foi corrigido nos pesos. **Correção:** exigir ≥3 dias diferentes com chuva também na calibração.
+- **O peso do radar não é aprendido:** é fixo, e^(−prazo/120 min). O radar nunca é conferido contra o pluviômetro para ganhar ou perder peso.
+
+**O Pedro está certo no princípio.** É assim que os serviços profissionais fazem: todas as fontes entram numa combinação só, e o peso de cada uma é aprendido conferindo com o que choveu (pós-processamento estatístico; "regressão logística por prazo" na Fase 4 do PLANO). Hoje isso só existe pela metade (peso entre centros de ensemble) e nem está ligado. O que segura é **falta de casos**: com 6 pontos, cada dia de chuva dá poucas dezenas de horas com chuva, e aprender peso com isso é decorar um dia.
+
+**Plano sugerido, em ordem:**
+1. **Já:** calibração só com ≥3 dias diferentes com chuva (robo/verifica.py). Pequeno, tira um erro que está no ar.
+2. **Mais cidades conferidas** (a ideia do Pedro): CEMADEN em ~30–50 municípios num raio de ~150 km de Campo Mourão. O limite é 12 pedidos/min, ~5 min por rodada. Em cada cidade e hora: o que o radar disse × o que o pluviômetro mediu, e o que cada modelo disse. Cada chuva passa a dar ~10× mais casos, então os pesos saem em semanas, não em meses.
+3. **Peso do radar aprendido** por prazo (no lugar do e^(−t/120) fixo) e **correção radar × pluviômetro** dos mm (Fase 3).
+4. **Combinação geral aprendida:** uma regressão por prazo com radar, cada ensemble, cada determinístico, satélite e raios. Só é ligada quando o placar mostrar que ganha da atual.
+5. **A conferir:** preencher semanas passadas. O Open-Meteo guarda previsões antigas dos determinísticos (API de previsões históricas) e o CEMADEN guarda a chuva passada. Ensembles e radar não dá (o RainViewer guarda só 2 h).
+
+Esperando o OK do Pedro.
+
+---
+
 ## 02/12/2026 (noite) — "Tem tantas fontes e um negócio de peso. Elas estão sendo usadas em quê?"
 
 Mapa conferido no código (`combina.js`, `app.js`, `narrativa.js`):
