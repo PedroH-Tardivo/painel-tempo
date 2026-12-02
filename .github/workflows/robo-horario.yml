@@ -4,7 +4,7 @@ name: Robô — previsões, observações e placar
 
 on:
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '17,47 * * * *'  # registrado de novo em 02/12/2026 (o agendamento não disparava)
   workflow_dispatch:
 
 permissions:
