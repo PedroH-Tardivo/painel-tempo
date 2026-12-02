@@ -5,6 +5,47 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (noite) — "Isso vale pro principal: se disser que chove em 120 min, tem que chover em 120 min. O peso tem que valer para todos os campos"
+
+**Sim, vale para tudo.** Mas no horário de chegada o "peso" é diferente: só o radar mede onde a chuva está, então não há fontes para pesar. O que se aprende é **a correção do próprio radar**, conferindo cada chegada contra o que aconteceu.
+
+**Inventário (conferido no código): o que cada campo confere e o que aprende hoje**
+| Campo | O robô confere? | Aprende e corrige sozinho? |
+|---|---|---|
+| Chovendo agora | sim, mas contra o próprio radar | não |
+| **Chuva em X min (chegada) e faixa** | sim: erro, viés, % dentro da faixa, alarme falso, chuva sem aviso (contra o radar dos quadros seguintes) | **não** |
+| Fim da chuva | sim (faixa, erro, viés) | não |
+| Força (fraca…muito forte) | sim | não |
+| Chance hora a hora | sim (contra pluviômetro) | pela metade: peso dos ensembles (desligado) e calibração (ligada cedo demais) |
+| Chance em 1/3/6/12 h (os números grandes) | **não** (só a hora a hora) | só a calibração da 1 h |
+| Milímetros | sim (erro) | não |
+| Temperatura, rajada | não | não |
+| Tem raios | começou hoje | não |
+| Tempo severo | não | não |
+
+**O alvo certo para a chegada:** nenhum método acerta o minuto a 2 h, porque a chuva muda no caminho. O compromisso possível é: **quando o site disser "entre 1h50 e 2h20", cair dentro em ~8 de cada 10 vezes, sem atraso sistemático**, e não dar horário quando o erro medido for grande demais.
+
+**Como a chegada passaria a aprender (por faixa de prazo: até 30 min, 30–60, 60–120, 120–180):**
+1. **Viés:** se a chuva chega em média 15 min depois do previsto, o horário passa a ser corrigido sozinho.
+2. **Velocidade:** o fator de velocidade que mais acerta, no lugar do ×1 fixo (o radar costuma errar a velocidade de um jeito sistemático).
+3. **Largura da faixa:** cresce ou encolhe até acertar ~80%.
+4. **Quando dar horário:** o limiar de "≥50% dos cenários" ajustado para equilibrar alarme falso e chuva sem aviso. Prazo onde o erro medido passa do aceitável mostra só a faixa ("entre 14h e 15h").
+5. **Crescendo ou morrendo** (Fase 2): satélite e raios mudam a fração de cenários que "chegam". O peso deles também sai do placar.
+
+**O que segura de novo é o número de casos:** cada chuva dá 1 chegada por ponto, e hoje são 6 pontos (9 chegadas com faixa em 02/12). **Por isso o passo das "mais cidades" é a base de tudo:** com ~40 cidades, uma chuva que atravessa a região dá ~40 chegadas conferidas. E o CEMADEN guarda cada medição com o horário (a conferir se é de 10 em 10 min na chuva). Assim a chegada passa a ser conferida no **chão**, não só contra o próprio radar.
+
+**Ordem sugerida:**
+- (1) calibração com ≥3 dias;
+- (2) nowcast e previsões gravados e conferidos em ~40 cidades com CEMADEN;
+- (3) a chegada aprendendo viés, velocidade e faixa por prazo;
+- (4) as janelas de 1/3/6/12 h e temperatura e rajada no placar;
+- (5) peso do radar e a combinação geral aprendida;
+- (6) cada frase e número com "acertou X de Y" e desligamento automático quando erra.
+
+Esperando o OK do Pedro.
+
+---
+
 ## 02/12/2026 (noite) — "Seja sincero: tá bom? Tudo tinha que vir de várias fontes com peso pra ver qual é a melhor (tipo ver se a cidade tá chovendo e dar mais peso pro radar que acertou)"
 
 **Resposta sincera: hoje não está preciso, e a parte que aprende quase não está funcionando.** Placar de 02/12 21:32 UTC (396 horas conferidas, 1 dia, praticamente 1 evento de chuva):
