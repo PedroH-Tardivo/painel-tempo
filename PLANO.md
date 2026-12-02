@@ -16,6 +16,13 @@ Sem medir o próprio erro, toda melhoria é palpite.
 - [ ] Com ~30 chegadas conferidas: ajustar o tamanho dos cenários (±15% / ±15°) até a faixa acertar ~80%.
 - [ ] Separar o erro por tipo de chuva (linha organizada × pancadas espalhadas).
 
+## Resumo informativo (topo do site) — pedido em 02/12, análise no `IDEIAS.md` (12h)
+Regra: cada frase é uma regra com limiar (arquivo `narrativa.js`, usado pelo site e pelo robô); sem evidência, não aparece; toda frase de previsão é conferida no placar. **Aguardando o OK do Pedro.**
+- [ ] Etapa 1: "vem do O, a ~35 km/h, chega moderada"; "chovendo há X min (~Y mm)"; gráfico de 5 em 5 min até o fim (mediana dos 36 cenários); fim com faixa 10–90% (`endEns`). Robô grava `fim_p10/fim_p90` e a força prevista; `verifica.py` confere.
+- [ ] Etapa 2: "com raios" (GLM dentro da chuva que vem), "nuvem de tempestade" (raios ou topo ≤ −50 °C + eco ≥45 dBZ), "linha de temporais" × "pancadas espalhadas" × "chuva em área grande" pela forma do eco; chuva e rajada nas estações do INMET por onde a chuva passou. Robô grava raios por ponto na branch `dados`.
+- [ ] Etapa 3: frente fria e "depois esfria" pelos modelos (pedir `wind_direction_10m`, `pressure_msl`, `wind_speed_10m`); "chega com vento forte" só com evidência. Robô grava rajada e temperatura do INMET; placar por tipo de frase e desligamento automático (≥20 casos, acerto < mínimo).
+- [ ] Etapa 4: CEMADEN nas cidades do caminho (mais municípios no robô + resumo recente para o site).
+
 ## Fase 2 — Prever chuva crescendo ou morrendo (próxima grande etapa, escolhida pelo Pedro)
 O erro visto em 02/12: a chegada foi adiantando de 12:35 para 12:00 numa hora, porque a chuva crescia à frente.
 - [ ] Tendência das células (já medida) entrando nos cenários: célula crescendo/enfraquecendo muda a fração de cenários que "chegam".

@@ -5,6 +5,74 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (12h) — "Quero o topo mais informativo: de onde vem, como vem, que tipo de chuva, há quanto tempo chove, quando acaba"
+
+### O que o Pedro pediu
+"Chuva em cerca de 40 minutos" está certo, mas é seco de entender. Ele quer, no Resumo e no "Agora em detalhe":
+1. **De onde e como vem:** de que lado, com que velocidade, com que força (fraca, moderada, forte).
+2. **A sequência:** "vai chegar com vento muito forte, depois trovoadas, depois chuva, depois…", usando radar, modelos e o que os pluviômetros mediram nas cidades por onde a chuva já passou.
+3. **O tipo de chuva**, quando der: nuvem de tempestade (cumulonimbus), frente fria, linha de instabilidade…
+4. **Regra dele:** só mostrar a conclusão que os dados sustentam. Se não deu para concluir, não mostra.
+5. **Quando já está chovendo:** há quantos minutos chove, o vento, um gráfico do que vem ("piora um pouco, depois passa") e quanto falta para acabar.
+
+Perguntas: é possível? Como faria? Como manter a precisão?
+
+### O que o painel já tem (conferido no código)
+- **Radar** (`nowcast.js`): direção e velocidade da chuva no ponto (`dirTo`, `spd`, do campo médio de 4 pares de quadros); série no ponto de 5 em 5 min até 3 h (`series`: dBZ, chance, mm/h), mas por **uma trajetória só**; chegada com 36 cenários e faixa (`etaEns`); fim (`end`) por **uma trajetória só, sem faixa**; últimos 13 quadros (~2 h) no próprio ponto (`obs`: dBZ a ~2 e ~4 km, mm/h); células ≥40 dBZ com tendência, velocidade e chegada (`cells`).
+- **Satélite:** temperatura do topo da nuvem no ponto e "nuvem crescendo rápido" (GIBS no site; `satelite.json` e `temp.png` do robô).
+- **Raios:** `raios.json` do robô (GLM, últimos 30 min, cada raio com lat/lon/hora). A branch `produtos` não guarda histórico.
+- **Modelos** (Open-Meteo, 10 determinísticos + WRF): chuva, `weather_code` (≥95 = trovoada), CAPE, rajada, temperatura e ponto de orvalho. **Não pedimos** direção do vento, vento médio nem pressão (pedir é barato).
+- **Sondagem** (GFS/ECMWF, `thermo.js`): CAPE, cisalhamento, SRH, PW etc. **Não tem DCAPE** (energia da descida do ar frio, ligada à rajada de temporal).
+- **INMET ao vivo:** só a última hora fechada de cada estação (chuva, rajada, vento, temperatura, orvalho, pressão). **Campo Mourão não tem estação**: a mais próxima é Nova Tebas, a 61 km.
+- **CEMADEN:** só pelo robô, de hora em hora, em 6 municípios (Campo Mourão + os 5 das estações do INMET). Chega no site com 1 a 1,5 h de atraso (hora fechada + rodada do robô). Mede só chuva.
+- **Robô** (`previsao.mjs`): grava no `nowcast/*.csv` chovendo, chegada e faixa, fim (sem faixa), chance em 60 min e velocidade. Não grava raios por ponto nem vento ou temperatura do INMET.
+
+### Item por item: dá ou não dá?
+| Pedido | Dá? | Com quê | Confiança |
+|---|---|---|---|
+| **Lado de onde vem e velocidade** | **Sim, já** | Campo de movimento do radar no ponto. Só falar a direção se os 4 campos concordarem (±30°); senão, não fala. | Alta (é medição) |
+| **Força da chuva que chega** | **Sim, já** | dBZ máximo nos 20–30 min depois da chegada, em palavras: fraca / moderada / forte / muito forte (granizo possível ≥55 dBZ). | Alta na 1ª hora |
+| **"Piora, depois melhora, depois para" (sequência da intensidade)** | **Sim, já** | Série do radar no ponto, mas com a **mediana dos 36 cenários** (uma trajetória só dá "dentes" falsos). Até ~90 min. | Boa até 1 h; depois só tendência (o radar não vê chuva nascendo nem morrendo) |
+| **"Com trovoadas / raios"** | **Sim, com o robô** | Raios do GLM nos últimos 15 min dentro da chuva que vem para cá (a ≤10 km dos pixels ≥35 dBZ que os cenários trazem até o ponto em 2 h). Sem raios, mas com topo ≤ −50 °C e ≥3 modelos com trovoada: "pode ter trovoadas" (mais fraco). | Alta com raios; média sem |
+| **"Chega com vento forte"** | **Só com evidência** | Mostrar só se: (a) uma estação do INMET por onde a chuva passou na última hora mediu rajada ≥50 km/h com chuva; ou (b) eco ≥50 dBZ em linha organizada **e** modelos com rajada ≥50 km/h. Não dá para prometer "o vento vem X min antes da chuva": isso é física geral da frente de rajada, não medido aqui. | Média. **Em Campo Mourão não há anemômetro** para conferir; só nos 5 pontos com estação do INMET. |
+| **Chuva medida nas cidades por onde passou** | **Em parte** | INMET ao vivo (última hora; estações a 60–150 km): sim, já. CEMADEN: só pelo robô, horário, com atraso de 1–1,5 h, em 6 municípios; para servir de "cidade por onde passou" o robô precisaria pedir mais municípios no caminho (12 pedidos/min permite ~20–30) e publicar um resumo recente. | Boa como confirmação; ruim como aviso (chega tarde) |
+| **"Depois esfria"** | **Sim, pelos modelos** | Mediana da temperatura dos modelos: só falar se ≥2/3 dos modelos concordam numa queda ≥4 °C em até 6 h. | Média |
+| **Nuvem de tempestade (cumulonimbus)** | **Sim, com o robô** | Raio do GLM é prova de cumulonimbus. Sem raios: topo ≤ −50 °C e eco ≥45 dBZ. | Alta (é observação) |
+| **Linha de instabilidade / linha de temporais** | **Sim (código novo)** | Forma do eco no radar: bloco contínuo ≥35 dBZ com ≥100 km de comprimento e ≥3 vezes mais comprido que largo. Senão: "pancadas espalhadas" (células pequenas separadas) ou "chuva contínua em área grande" (muito ≥20 dBZ, pouco ≥40). | Alta como **descrição do que o radar mostra**; o placar não tem "verdade" de tipo, mas usa o tipo para separar os erros |
+| **Frente fria** | **Talvez, pelos modelos** | Pedir `wind_direction_10m` e `pressure_msl` ao Open-Meteo. Regra: ≥2/3 dos modelos com queda ≥5 °C de temperatura **e** ≥4 °C de ponto de orvalho em 12 h, vento virando para S/SE/SO e pressão subindo; mais chuva em área grande no radar. Escrever "frente fria, segundo os modelos". | Média; conferir a queda de temperatura nas estações do INMET |
+| **ZCAS, cavado, jato, ciclone** | **Não** | Precisa de campos em mapa (não temos) e análise de meteorologista. Não vale. | — |
+| **Há quantos minutos chove** | **Sim, já** | Quadros dos últimos ~2 h no ponto (≥20 dBZ a ~2 km), aceitando 1 quadro falho. Mais de 2 h: "há mais de 2 horas". Junto, os mm estimados pelo radar ("~8 mm até agora, estimativa"). | Alta no tempo; mm com erro de até ×2 (Fase 3 corrige com pluviômetro) |
+| **Vento agora** | **Não dá medir em Campo Mourão** | Não há anemômetro na cidade. Dá para mostrar: a estação do INMET mais próxima (nome, distância, hora) e a estimativa dos modelos (vento médio e rajada), escrito como estimativa. Modelo não vê a rajada de um temporal. | Baixa; deixar claro |
+| **Gráfico do que vem** | **Sim, já** | Barras de 5 em 5 min (mm/h, mediana dos cenários) até o fim + 15 min (máx. 2 h), cor pela intensidade, e a parte depois de 1 h mais clara ("menos certeza"). | Boa na 1ª hora |
+| **Quanto falta para acabar** | **Sim, com mudança** | Fazer o fim igual à chegada: 36 cenários, mediana e faixa 10–90%; só dar horário se ≥50% dos cenários acabam em 3 h; senão "deve continuar por mais de 3 horas". | Boa (o robô confere a faixa, como na chegada) |
+
+### Como eu faria
+- **Um arquivo novo, `narrativa.js`, usado pelo site e pelo robô** (como o `combina.js`). Ele recebe radar, raios, satélite, modelos e estações e devolve uma lista de frases. Cada frase tem: `id` (ex. `vem-de`, `forca`, `raios`, `rajada`, `fim`, `tipo-linha`), texto para leigo, **regra com limiar escrita no código**, de onde veio cada dado e o grau ("medido agora", "previsto pelo radar", "segundo os modelos"). Sem dado ou com dados discordando, a frase não sai.
+- **Resumo** = 2 a 4 frases curtas em ordem de tempo ("A chuva vem do oeste, a ~35 km/h. Chega por volta das 14:20 (entre 14:05 e 14:40), moderada, e piora por uns 20 min. Há raios nessa chuva. Deve passar por volta das 15:30."). O gráfico fica logo abaixo. Números técnicos (dBZ, cenários) só no "Agora em detalhe".
+- **`como.js`** ganha um item por frase com a regra, os números de agora e o acerto medido.
+
+### Como manter a precisão (o mais importante)
+1. **Cada frase é uma regra com limiar**, não um texto livre. Se a regra não fecha, não mostra (regra do Pedro).
+2. **Toda frase de previsão vai para o placar.** O robô roda o mesmo `narrativa.js` e grava o que o resumo disse em cada ponto. O `verifica.py` confere:
+   - **fim:** dentro da faixa? (meta ~80%, igual à chegada);
+   - **força na chegada:** a classe prevista bate com o radar dos 30 min seguintes?
+   - **"com raios":** houve raio do GLM a ≤10 km do ponto durante a chuva? Para isso o robô passa a gravar raios por ponto na branch `dados`, porque a `produtos` não guarda histórico.
+   - **"vento forte":** rajada ≥50 km/h na estação do INMET daquela hora. Só nos 5 pontos com estação, porque Campo Mourão não tem anemômetro. O robô passa a gravar rajada e temperatura do INMET.
+   - **"esfria":** queda de temperatura nas estações.
+3. **Desliga sozinho o que erra.** O placar publica o acerto por tipo de frase. Com ≥20 casos e acerto abaixo do mínimo (ex. 60%), o site para de mostrar aquele tipo de frase até melhorar. O item do `como.js` diz "esta frase acertou X de Y vezes".
+4. **Descrição ≠ previsão.** "O radar mostra uma linha de temporais a 80 km" é observação (confiável). "Vai chegar com vento forte" é previsão: precisa de evidência e vai para o placar.
+
+### Veredito
+Vale fazer, nesta ordem:
+- **Etapa 1 (já dá, alta confiança):** frase de lado, velocidade e força; "chovendo há X min" com mm; gráfico; fim com faixa (cenários), que o robô grava e confere.
+- **Etapa 2:** sequência com raios e estações por onde a chuva passou; "nuvem de tempestade"; "linha de temporais" pela forma do eco. O robô grava raios por ponto.
+- **Etapa 3:** frente fria e "esfria" pelos modelos (pedir direção do vento e pressão); "vento forte" só com evidência. O robô grava vento e temperatura do INMET; placar por tipo de frase, com desligamento automático.
+- **Etapa 4:** CEMADEN nas cidades do caminho (mais municípios no robô e resumo recente para o site).
+
+**Esperar o OK do Pedro** para implementar.
+
+---
+
 ## 02/12/2026 (11h) — "Chuva em 105 min, depois 127… Quero que acerte. Dá para usar o vento, a chuva nas cidades de onde ela vem, pluviômetros?"
 
 ### O que o Pedro pediu
