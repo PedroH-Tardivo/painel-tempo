@@ -220,12 +220,20 @@ def calibracao(cs):
 
 # ---------------------------------------------------------------- nowcast
 def nowcast(now_rows, radar_rows):
+    """Confere o nowcast contra os quadros de radar seguintes no próprio ponto.
+    Verdade = eco ≥20 dBZ num raio de ~2 km (`dbz_2km`; linhas antigas sem ela usam `dbz`, ~4,5 km) — a mesma
+    régua do site para "chovendo" e "chegada". Chegada: erro e viés da mediana, fração das chegadas dentro da faixa
+    10–90% dos cenários (meta ~80%), falso alarme (disse que chegava e não veio em 3 h) e chuva sem aviso
+    (não deu horário, a maioria dos cenários não trazia chuva, e ela veio em até 2 h)."""
     serie = collections.defaultdict(dict)
     for r in radar_rows:
-        d = num(r.get('dbz'))
+        d = num(r.get('dbz_2km'))
+        if d is None:
+            d = num(r.get('dbz'))
         if d is not None:
             serie[r['ponto']][parse_iso(r['quadro'])] = d
     acertos, total, brier, erros_eta, falsos = 0, 0, 0.0, [], 0
+    na_faixa, com_faixa, sem_aviso, sem_aviso_casos = 0, 0, 0, 0
     vistos = set()
     for r in now_rows:
         k = (r['ponto'], r['quadro'])
@@ -241,21 +249,33 @@ def nowcast(now_rows, radar_rows):
             total += 1
             acertos += int(disse == choveu)
             brier += (p - choveu) ** 2
-        if r['chovendo'] == '0' and r['eta_min'] not in ('', None):
+        if r['chovendo'] != '0' or r.get('movimento') != '1':
+            continue
+        janela = [t for t in s if t0 < t <= t0 + dt.timedelta(minutes=180)]
+        if len(janela) < 15:
+            continue  # ainda não há radar suficiente depois da previsão
+        ini = min((t for t in janela if s[t] >= 20), default=None)
+        if r['eta_min'] not in ('', None):
             eta = float(r['eta_min'])
-            janela = [t for t in s if t0 < t <= t0 + dt.timedelta(minutes=180)]
-            if len(janela) < 15:
-                continue  # ainda não há radar suficiente depois da previsão
-            ini = min((t for t in janela if s[t] >= 20), default=None)
             if ini is None:
                 falsos += 1
             else:
-                erros_eta.append((ini - t0).total_seconds() / 60 - eta)
+                real = (ini - t0).total_seconds() / 60
+                erros_eta.append(real - eta)
+                p10, p90 = num(r.get('eta_p10')), num(r.get('eta_p90'))
+                if p10 is not None and p90 is not None:
+                    com_faixa += 1
+                    na_faixa += int(p10 - 10 <= real <= p90)  # o quadro de radar é de 10 em 10 min
+        elif num(r.get('p_chega')) is not None:
+            sem_aviso_casos += 1
+            sem_aviso += int(ini is not None and ini <= t0 + dt.timedelta(minutes=120))
     erros_eta.sort()
     med = lambda a: a[len(a) // 2] if a else None
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
+            'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
+            'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos,
             'nota': 'viés positivo = a chuva chegou depois do previsto'}
 
 

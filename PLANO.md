@@ -12,7 +12,8 @@ Sem medir o próprio erro, toda melhoria é palpite.
 ## Fase 1 — Chegada da chuva confiável
 - [x] Movimento por média de 4 pares de quadros, subpixel; chegada por 36 cenários com faixa 10–90% (c3b109a).
 - [x] Chegada e "chovendo agora" a ~2 km do ponto (antes 4,5 km); chance da próxima hora coerente com os cenários; "1 hora" em vez de "1h00".
-- [ ] Robô grava a faixa (`p10`, `p90`, `pChega`) no `nowcast/*.csv` e o `verifica.py` mede: erro da mediana (min), viés (cedo/tarde) e **quantas chegadas caíram dentro da faixa** (meta ≈ 80%). Ajustar o tamanho dos cenários (±15% / ±15°) por esse número.
+- [x] Robô grava a faixa (`eta_p10`, `eta_p90`, `p_chega`) no `nowcast/*.csv` e o radar a ~2 km (`dbz_2km`); o `verifica.py` mede: erro da mediana (min), viés (cedo/tarde) e **quantas chegadas caíram dentro da faixa** (meta ≈ 80%). Também conta "chuva sem aviso". Site mostra na seção Placar.
+- [ ] Com ~30 chegadas conferidas: ajustar o tamanho dos cenários (±15% / ±15°) até a faixa acertar ~80%.
 - [ ] Separar o erro por tipo de chuva (linha organizada × pancadas espalhadas).
 
 ## Fase 2 — Prever chuva crescendo ou morrendo (próxima grande etapa, escolhida pelo Pedro)

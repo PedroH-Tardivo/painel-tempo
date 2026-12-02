@@ -47,8 +47,8 @@ Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor
 Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
 - `pontos.json` — Campo Mourão + estações INMET operantes até 150 km (atualiza 1×/dia).
 - `previsoes/AAAA/MM/DD.csv` — emissão × alvo (fim da hora, UTC) × prazo × ponto; colunas `<modelo>_mm`, `ens_<FAM>_p` (fração de membros ≥0,2 mm), `ens_<FAM>_mm` (mediana), `painel_p` (mostrada), `painel_pb` (antes da calibração), `painel_mm`, `painel_wradar`. Prazo 1–12 h toda hora; 13–24 h só às 00/06/12/18 UTC. Se a lista de modelos mudar no dia, abre `DD_2.csv`.
-- `radar/AAAA/MM/DD.csv` — cada quadro do RainViewer sobre cada ponto: dBZ (raio ~4 km), mm/h em ~4 km e em 15 km.
-- `nowcast/AAAA/MM/DD.csv` — o que o nowcast disse: chovendo, chegada (min), fim (min), chance em 60 min.
+- `radar/AAAA/MM/DD.csv` — cada quadro do RainViewer sobre cada ponto: dBZ (raio ~4 km), mm/h em ~4 km e em 15 km, `dbz_2km` (raio ~2 km, a régua de "chovendo"/chegada; desde 02/12, arquivos `_2`).
+- `nowcast/AAAA/MM/DD.csv` — o que o nowcast disse: chovendo, chegada (min), fim (min), chance em 60 min, faixa da chegada (`eta_p10`, `eta_p90`) e `p_chega`. O placar (`nowcast` no `placar.json`) mede erro, viés, % dentro da faixa e chuva sem aviso.
 - `obs/AAAA/MM/DD.csv` — chuva por hora: `inmet`, `cemaden`, e `stsc` (nº de trovoadas REDEMET a ≤30 km).
 - `inpe/wrf.json` — WRF 7 km do INPE nos pontos: `rodada`, `horas` (fim da hora, UTC), `pontos[id].{mm,t2m,rajada}`. O site usa no ponto do robô a até 10 km; rodada com mais de 36 h é ignorada.
 - `placar.json` — lido pelo site (ver formato em `robo/verifica.py`): `pesos[FAM][banda]`, `calibracao`, `fontes` (métricas 7d/30d por prazo), `nowcast`, `erros` (texto pronto), `pontos`.

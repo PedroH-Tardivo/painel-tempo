@@ -74,7 +74,9 @@ function acrescentar(arq, cab, linhas) {
   const novo = !fs.existsSync(alvo);
   fs.appendFileSync(alvo, (novo ? cab + '\n' : '') + linhas.join('\n') + '\n');
 }
-const chavesExistentes = (arq, n) => { const s = new Set(); for (const f of [arq]) if (fs.existsSync(f)) for (const l of fs.readFileSync(f, 'utf8').split('\n').slice(1)) if (l) s.add(l.split(',').slice(0, n).join(',')); return s; };
+// lê o arquivo do dia e os irmãos _2, _3… (abertos quando o cabeçalho muda), para não repetir linhas
+const irmaos = arq => { const d = path.dirname(arq), b = path.basename(arq, '.csv'); return fs.existsSync(d) ? fs.readdirSync(d).filter(f => f === b + '.csv' || new RegExp(`^${b}_\\d+\\.csv$`).test(f)).map(f => path.join(d, f)) : []; };
+const chavesExistentes = (arq, n) => { const s = new Set(); for (const f of irmaos(arq)) if (fs.existsSync(f)) for (const l of fs.readFileSync(f, 'utf8').split('\n').slice(1)) if (l) s.add(l.split(',').slice(0, n).join(',')); return s; };
 async function json(url, tentativas = 3) { const b = await baixar(url, tentativas); if (!b) throw new Error('falhou: ' + url.slice(0, 90)); return JSON.parse(b.toString('utf8')); }
 const lista = x => Array.isArray(x) ? x : [x];
 
@@ -118,10 +120,11 @@ for (const [i, pt] of pontos.entries()) {
   if (N) {
     for (const o of N.obs) if (o.dbz != null) {
       const k = `${iso(o.time)},${pt.id}`;
-      linhasRadar.set(k, `${k},${o.dbz},${r2(o.rate)},${r2(o.area)}`);
+      linhasRadar.set(k, `${k},${o.dbz},${r2(o.rate)},${r2(o.area)},${o.dbz2 ?? ''}`);
     }
     const p60 = N.mv ? Math.max(0, ...N.series.filter(s => s.t > 0 && s.t <= 60 && s.p != null).map(s => s.p)) : null;
-    linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? ''].join(','));
+    const ee = N.etaEns; // faixa da chegada (10% e 90% dos cenários que chegam) e fração de cenários que trazem chuva em 3 h
+    linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : ''].join(','));
   }
 
   if (jaEmitido || !E) continue;
@@ -141,7 +144,7 @@ acrescentar(arqPrev, CAB, linhasPrev);
 // radar: um arquivo por dia do quadro; sem repetir quadros já gravados
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
-for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh', linhasNow);
+for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega', linhasNow);
 
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
