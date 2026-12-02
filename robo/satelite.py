@@ -5,12 +5,17 @@ Gera:
   satelite/ir.png     topos de nuvem coloridos (paleta oficial da NASA GIBS), chão transparente, em Web Mercator
   satelite/temp.png   temperatura de topo codificada em cinza: °C = valor / 1,5 − 110 (0 = sem dado)
   satelite.json       hora da imagem, caixa geográfica, nuvens crescendo rápido e topos ≤ −65 °C
-  raios.json          raios do GLM nos últimos 30 min: [lat, lon, segundos UTC, energia fJ]
+  raios.json          raios do GLM nos últimos 30 min: [lat, lon, segundos UTC, energia fJ]; no máximo 8000, primeiro
+                      os que estão a ≤300 km dos pontos do robô (em dia de muita tempestade, 8000 cobria só ~17 min)
+  raios_pontos.csv    raios por ponto do robô em blocos de 5 min (a ≤10, 15 e 30 km) e quantos arquivos do GLM havia
+                      no bloco; guarda 3 dias (o workflow traz o arquivo anterior antes de rodar). O robô horário copia
+                      para a branch dados (raios/AAAA/MM/DD.csv), onde o placar confere a frase "essa chuva tem raios".
 
 Por que não a banda 2 (visível): o arquivo Full Disk tem centenas de MB a cada 10 min; para a cor real o site
 já usa o GeoColor da NASA GIBS.
 """
 import concurrent.futures as cf
+import csv
 import datetime as dt
 import io
 import math
@@ -23,7 +28,7 @@ import h5py
 import numpy as np
 from PIL import Image
 
-from comum import SESSAO, agora_utc, get, salvar_json
+from comum import CAMPO_MOURAO, SESSAO, agora_utc, get, get_json, km, salvar_json
 
 BUCKET = 'https://noaa-goes19.s3.amazonaws.com'
 # Caixa: Sul do Brasil, Paraguai, nordeste da Argentina, Uruguai
@@ -230,7 +235,74 @@ def raios(minutos=30):
         for r in ex.map(um, chaves):
             out += r
     out.sort(key=lambda r: r[2])
-    return chaves, out[-8000:]
+    return chaves, out
+
+
+def carregar_pontos():
+    try:
+        return get_json('https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/dados/pontos.json', tentativas=2)['pontos']
+    except Exception as e:
+        print('pontos.json falhou, usando só Campo Mourão:', e)
+        return [CAMPO_MOURAO]
+
+
+def priorizar(rs, pontos, limite=8000, raio=300):
+    """No máximo `limite` raios: primeiro os mais novos a ≤ `raio` km de algum ponto do robô, depois os mais novos do resto."""
+    if len(rs) <= limite:
+        return rs
+    perto, longe = [], []
+    for r in rs:
+        (perto if min(km(r[0], r[1], p['lat'], p['lon']) for p in pontos) <= raio else longe).append(r)
+    fica = perto[-limite:] + (longe[-(limite - len(perto)):] if len(perto) < limite else [])
+    return sorted(fica, key=lambda r: r[2])
+
+
+CAMPOS_RP = ['bin', 'ponto', 'n10', 'n15', 'n30', 'arquivos']
+def raios_por_ponto(chaves, rs, pontos, arq):
+    """Conta raios por ponto em blocos de 5 min (só blocos já fechados) e junta com o arquivo anterior (3 dias).
+    Um bloco visto de novo numa rodada posterior fica com a versão que leu mais arquivos do GLM."""
+    if not chaves:
+        return 0
+    ini = [inicio(k).timestamp() for k in chaves]
+    ultimo = max(ini)
+    arqs = {}
+    for t in ini:
+        b = int(t // 300 * 300)
+        arqs[b] = arqs.get(b, 0) + 1
+    novos = {}
+    for b, n in arqs.items():
+        if b + 300 > ultimo:
+            continue  # bloco ainda aberto
+        for p in pontos:
+            novos[(b, p['id'])] = {'n10': 0, 'n15': 0, 'n30': 0, 'arquivos': n}
+    for la, lo, t, _ in rs:
+        b = int(t // 300 * 300)
+        for p in pontos:
+            c = novos.get((b, p['id']))
+            if c is None:
+                continue
+            d = km(la, lo, p['lat'], p['lon'])
+            if d <= 30:
+                c['n30'] += 1
+                c['n15'] += d <= 15
+                c['n10'] += d <= 10
+    tab = {}
+    arq = pathlib.Path(arq)
+    if arq.exists() and arq.stat().st_size:
+        with open(arq, newline='', encoding='utf-8') as f:
+            for r in csv.DictReader(f):
+                tab[(int(dt.datetime.strptime(r['bin'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=dt.timezone.utc).timestamp()), r['ponto'])] = {k: int(r[k]) for k in CAMPOS_RP[2:]}
+    for k, v in novos.items():
+        if k not in tab or v['arquivos'] >= tab[k]['arquivos']:
+            tab[k] = v
+    corte = agora_utc().timestamp() - 3 * 86400
+    with open(arq, 'w', newline='', encoding='utf-8') as f:
+        w = csv.writer(f, lineterminator='\n')
+        w.writerow(CAMPOS_RP)
+        for (b, pid), v in sorted(tab.items()):
+            if b >= corte:
+                w.writerow([dt.datetime.fromtimestamp(b, dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'), pid, v['n10'], v['n15'], v['n30'], v['arquivos']])
+    return len(novos)
 
 
 # ------------------------------------------------------------------ principal
@@ -269,11 +341,18 @@ def main(saida):
         resumo['erro_satelite'] = str(e)
     try:
         chaves, rs = raios()
+        pontos = carregar_pontos()
+        try:
+            print('raios por ponto: %d blocos novos' % raios_por_ponto(chaves, rs, pontos, saida / 'raios_pontos.csv'))
+        except Exception as e:  # não derruba o raios.json
+            print('raios por ponto falhou:', e)
+        total = len(rs)
+        rs = priorizar(rs, pontos)
         salvar_json(saida / 'raios.json', {'gerado': resumo['gerado'], 'arquivos': len(chaves),
                                            'de': chaves and inicio(chaves[0]).isoformat(timespec='minutes'),
                                            'campos': ['lat', 'lon', 'segundos_utc', 'energia_fJ'], 'raios': rs})
         resumo['raios'] = len(rs)
-        print(f'raios: {len(rs)} em {len(chaves)} arquivos GLM')
+        print(f'raios: {len(rs)} de {total} em {len(chaves)} arquivos GLM')
     except Exception as e:
         print('GLM falhou:', e)
         resumo['erro_raios'] = str(e)

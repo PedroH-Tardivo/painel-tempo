@@ -222,7 +222,33 @@ def redemet_stsc(pontos):
     return [{'alvo': iso_min(hora), 'ponto': p['id'], 'fonte': 'stsc', 'mm': sum(1 for la, lo in pts if km(p['lat'], p['lon'], la, lo) <= 30), 'detalhe': 'ocorrencias_30km'} for p in pontos]
 
 
+CAMPOS_RAIOS = ['bin', 'ponto', 'n10', 'n15', 'n30', 'arquivos']
+def raios_pontos(base):
+    """Copia os raios por ponto (blocos de 5 min, arquivo rolante da branch produtos) para raios/AAAA/MM/DD.csv.
+    Só blocos com mais de 40 min: depois disso o robô de satélite não os vê mais (janela de 30 min do GLM)."""
+    try:
+        txt = get('https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/produtos/raios_pontos.csv', tentativas=2).text
+    except Exception as e:
+        print('raios por ponto: falhou', e)
+        return 0
+    linhas = list(csv.DictReader(txt.splitlines()))
+    if not linhas or 'bin' not in linhas[0]:
+        print('raios por ponto: ainda sem arquivo')
+        return 0
+    limite = agora_utc() - dt.timedelta(minutes=40)
+    por_dia, novas = {}, 0
+    for l in linhas:
+        t = dt.datetime.strptime(l['bin'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=dt.timezone.utc)
+        if t <= limite:
+            por_dia.setdefault(arquivo_do_dia(base, 'raios', t), []).append(l)
+    for arq, ls in por_dia.items():
+        novas += acrescentar_csv(arq, CAMPOS_RAIOS, ls, ('bin', 'ponto'))
+    print(f'raios por ponto: {novas} blocos novos')
+    return novas
+
+
 def main(base):
+    raios_pontos(base)
     pontos = json.loads((pathlib.Path(base) / 'pontos.json').read_text(encoding='utf-8'))['pontos']
     linhas = inmet(pontos) + cemaden(pontos, base) + redemet_stsc(pontos)
     novas = 0

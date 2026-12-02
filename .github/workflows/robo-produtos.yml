@@ -34,6 +34,8 @@ jobs:
           git worktree add --detach produtos
           git -C produtos checkout -q --orphan produtos-novo
           git -C produtos rm -rfq . || true
+          # raios por ponto: o arquivo é rolante (3 dias), então traz o da rodada anterior
+          if git fetch -q --depth=1 origin produtos; then git show FETCH_HEAD:raios_pontos.csv > produtos/raios_pontos.csv 2>/dev/null || rm -f produtos/raios_pontos.csv; fi
 
       - name: Satélite (GOES-19 banda 13) e raios (GLM)
         run: python robo/satelite.py produtos
