@@ -45,6 +45,12 @@ async function getJ(url, ms = 25000, tries = 2) {
 function setStatus(k, ok, note, time) { S.status[k] = { ok, note, time: time ?? Date.now() }; }
 const normName = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const kmBetween = (a, b, c, d) => { const R = Math.PI / 180, x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return 6371 * Math.hypot(x, y); };
+// O robô só verifica Campo Mourão e as estações até 150 km (robo/pontos.py). Longe disso, o placar não vale para o local escolhido.
+const ROBO = { lat: -24.0458, lon: -52.3831, nome: 'Campo Mourão', raio: 300 };
+const roboKm = () => kmBetween(LOC.lat, LOC.lon, ROBO.lat, ROBO.lon);
+const placarAqui = () => roboKm() <= ROBO.raio ? S.placar : null;
+// Caixa do satélite e dos raios do robô (robo/satelite.py: lat −34…−16, lon −62…−42; raios com 2° de folga).
+const naCaixaRobo = () => LOC.lat >= -36 && LOC.lat <= -14 && LOC.lon >= -64 && LOC.lon <= -40;
 const dirTo = (a, b, c, d) => { const R = Math.PI / 180, e = (d - b) * Math.cos((a + c) / 2 * R), n = c - a; return COMP[Math.round(((Math.atan2(e, n) / R) + 360) % 360 / 45) % 8]; };
 const cache = (k, ttlMs, fn) => async () => { try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttlMs) return c.v; } catch (e) {} const v = await fn(); try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} return v; };
 
@@ -80,7 +86,8 @@ async function loadProdutos() {
     setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás`, t);
     S.prod.topoAqui = await topoNoPonto(S.prod.sat, v).catch(() => null);
   } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
-  if (ra.status === 'fulfilled') {
+  if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, 'o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
+  else if (ra.status === 'fulfilled') {
     const agoraS = Date.now() / 1000, lst = (ra.value.raios || []).filter(r => agoraS - r[2] <= 1800);
     const perto = lst.map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000, d: kmBetween(LOC.lat, LOC.lon, r[0], r[1]) })).filter(r => r.d <= 400);
     const r15 = perto.filter(r => Date.now() - r.t <= 15 * 60000).sort((a, b) => a.d - b.d);
@@ -164,8 +171,9 @@ const activeNow = a => { const n = Date.now(), i = Date.parse(String(a.ini).repl
 /* ---------------- verificação e combinação ---------------- */
 function verify() { S.verif = Combina.verify(S.radar, S.det); }
 function blend() {
-  S.blend = Combina.blend(S.ens, S.radar, Combina.pesoFamilia(S.placar, S.verif), Combina.calibra(S.placar), Nowcast.rate);
-  if (S.blend) S.blend.fontePeso = Combina.fontePeso(S.placar);
+  const P = placarAqui(); // pesos e calibração aprendidos em Campo Mourão só valem perto de lá
+  S.blend = Combina.blend(S.ens, S.radar, Combina.pesoFamilia(P, S.verif), Combina.calibra(P), Nowcast.rate);
+  if (S.blend) S.blend.fontePeso = Combina.fontePeso(P);
 }
 
 /* ---------------- severo ---------------- */
@@ -268,8 +276,10 @@ function renderResumo() {
   if (H.length) {
     const c = H.slice(0, 12).reduce((a, h) => a + Math.abs(h.p - .5) * 2, 0) / Math.min(12, H.length);
     const [lv, tx] = c >= .65 ? ['alta', 'os modelos concordam entre si'] : c >= .35 ? ['média', 'há alguma divergência entre os modelos'] : ['baixa', 'os modelos discordam; vale acompanhar o radar'];
-    const pp = S.placar && (S.placar.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
-    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
+    const P = placarAqui(), pp = P && (P.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
+    const onde = roboKm() <= 15 ? '' : `, em ${ROBO.nome} e arredores,`;
+    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
+      : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
 }
 
@@ -517,8 +527,11 @@ function renderModels() {
 const PL = { jan: '30d', banda: 'todas' };
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
+  const d = roboKm(), aviso = d <= 15 ? ''
+    : d <= ROBO.raio ? `<p class="sm">📍 O placar é medido em <b>${ROBO.nome}</b> e nas estações até 150 km de lá (o local escolhido fica a ${f0(d)} km). Os pesos aprendidos são usados aqui porque o clima é parecido, mas não foram conferidos neste ponto.</p>`
+    : `<p class="sm b-orange" style="padding:8px 10px;border:1px solid;border-radius:8px">📍 Este placar é de <b>${ROBO.nome}/PR</b> e arredores, a ${f0(d)} km do local escolhido. Por isso os pesos e a calibração do robô <b>não</b> estão sendo usados aqui: a previsão deste local usa a verificação das últimas 2 h contra o radar daqui.</p>`;
   if (!P || !P.casos) {
-    el.innerHTML = `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
+    el.innerHTML = aviso + `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
   }
   const pts = (P.pontos || []).map(p => `${esc(p.nome)} (${Object.entries(p.verdade || {}).map(([f, n]) => `${esc(f)}: ${n}`).join(', ') || 'sem casos'})`).join(' · ');
   const bt = (k, v, l) => `<button type="button" class="tab" data-pl="${k}" data-v="${v}" aria-selected="${PL[k] === v}">${l}</button>`;
@@ -531,7 +544,7 @@ function renderPlacar() {
   const N = P.nowcast || {};
   const nc = `<ul class="sm"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li></ul>`;
   const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
-  el.innerHTML = `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
+  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="grid2" style="margin-top:14px">

@@ -1,0 +1,126 @@
+# IDEIAS — análise do painel e o que dá para melhorar
+
+Arquivo de anotações das conversas com o Pedro: perguntas, ideias, e a análise de cada uma (vale a pena ou não, e por quê).
+Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
+
+---
+
+## 02/12/2026 — Estação Simepar de Campo Mourão, CEMADEN e o projeto "AgroRadar"
+
+- **Estação Simepar Campo Mourão** (`https://www.simepar.br/simepar/dados_estacoes/24075240`): a página traz as últimas 24 h, de hora em hora, com chuva, temperatura, umidade, pressão e vento, embutidas no HTML do gráfico. Em 02/12 marcou 11,2 mm (03–04 h) e 3,0 mm (04–05 h). O radar do robô estimou ~9,3 e ~2,6 mm (média dos quadros num raio de 4 km; no raio de 15 km, ~6,1 e ~3,0): **o radar como verdade está razoável aqui**.
+  - **Não dá para o robô ler a página**: o site responde 403 a qualquer acesso que não seja de navegador (Cloudflare) e o `robots.txt` bloqueia robôs. Não vamos driblar isso.
+  - **Caminho certo**: o Pedro pedir acesso ao Simepar por e-mail (como estudante da UTFPR, projeto de pesquisa). Se derem uma chave ou link autorizado, entra no `robo/observacoes.py` como verdade principal de Campo Mourão.
+  - Onde fica a estação: o mapa da própria página mostra o ponto; não consegui a coordenada exata por programa.
+- **CEMADEN**: cadastro em <https://ped.cemaden.gov.br/> → "Clique aqui para criar uma conta". Depois, salvar `CEMADEN_EMAIL` e `CEMADEN_SENHA` como segredos do repositório. Ver no mapa do CEMADEN se há pluviômetro em Campo Mourão. A tela de login do PED tem hCaptcha; falta confirmar se o pedido do token pelo robô (`sgaa.cemaden.gov.br`) funciona sem ele.
+- **"AgroRadar"** = pacote R `RedeAgroRadar` (CRAN, 2026). Ele **não** usa as estações: baixa a mesma imagem do mosaico do Simepar que já mostramos (`lb01.simepar.br/riak/pgw-radar/product1.jpeg`) e tira a **média das cores** num círculo em volta de pixels fixos de algumas cidades. É bem mais simples que o nosso nowcast (que converte cada pixel do RainViewer em dBZ) e sofre com o fundo verde do mapa. **Veredito**: não acrescenta precisão; só confirma que a imagem do mosaico pode ser lida. A única ideia aproveitável é usar o mosaico do Simepar como segunda opinião de "está chovendo em cima" quando o RainViewer falhar.
+
+---
+
+## 02/12/2026 — "A análise de Campo Mourão é de outro lugar? E se eu trocar o local (Araçatuba), funciona igual? O robô vai junto?"
+
+### O que o Pedro perguntou
+- Se a "verdade" não é um pluviômetro em Campo Mourão, a análise é de outro lugar e fica imprecisa?
+- Se escolher outra cidade no site (ex. Araçatuba/SP), funciona certinho? O robô passa a trabalhar para lá, continua em Campo Mourão, ou segue quem está acessando?
+
+### Resposta (conferida no código)
+- **A previsão é de Campo Mourão mesmo** (coordenadas da cidade). O que não é "de dentro" da cidade é só a **medição usada para conferir** se choveu: como não há pluviômetro automático lá, o robô usa a chuva que o radar viu num círculo de 15 km em volta da cidade. Os pontos vizinhos (estações do INMET até 150 km, ex. Nova Tebas, Goioerê, Maringá) são conferidos com o pluviômetro de verdade de cada estação.
+- **Trocar o local no site: a parte ao vivo funciona em qualquer lugar do Brasil**, porque é calculada no navegador de quem abre — radar, previsão pelo radar, modelos, ensembles, sondagem, avisos e estações do INMET.
+- **O robô NÃO segue o visitante.** O site é estático: ninguém avisa o robô do local escolhido. Ele só registra e verifica Campo Mourão + estações até 150 km (`robo/pontos.py`).
+- Consequências ao trocar de cidade:
+  1. Os **pesos e a calibração aprendidos em Campo Mourão são aplicados na cidade nova** (`Combina.pesoFamilia` não olha o local). Para Araçatuba (clima parecido, ~350 km) é razoável, mas não verificado; para o Nordeste pode ser errado.
+  2. O texto "nos últimos 30 dias o painel acertou X%" e a seção Placar falam **de Campo Mourão**, mesmo com outra cidade escolhida — pode enganar.
+  3. **Satélite do robô e raios** cobrem só a caixa lat −34…−16, lon −62…−42 (raios com 2° de folga): Sul, SP, MS, sul de MG/GO. Araçatuba está dentro; Alagoas, por ex., fica fora (sem raios e sem "nuvem crescendo" do robô; o satélite da NASA no mapa continua funcionando).
+
+### Análise / o que vale fazer
+- **Vale (fácil):** deixar claro no site quando o local escolhido está longe dos pontos do robô ("placar medido em Campo Mourão") e só usar pesos/calibração do robô até uns ~300 km dos pontos verificados; fora disso, voltar ao modo da verificação de 2 h contra o radar.
+- **Vale (médio):** lista de cidades fixas no robô (ex. Campo Mourão + Araçatuba + outras que o Pedro usar), cada uma com suas estações vizinhas e seu placar. Custo: mais pedidos à Open-Meteo por hora (cabe no limite grátis para poucas cidades) e mais linhas nos CSV.
+- **Não vale:** robô "seguir quem acessa" — exigiria um servidor recebendo os locais dos visitantes (custo, privacidade) e cada local novo começaria do zero no placar.
+
+---
+
+## 02/12/2026 — "Como o site é inteligente? Dá para pôr mais radares e satélites? Dá para fazer nosso próprio radar com dado cru?"
+
+### O que o Pedro perguntou (resumo fiel)
+1. O que o site faz para decidir a previsão, o que ele tem de diferente, o que está bom e funcionando.
+2. O que pode melhorar para a medição ficar a mais precisa possível.
+3. Procurar outros satélites e mais radares para pôr no site.
+4. "Aquele lá que é o primeiro desenho" (o mapa de radar/satélite no topo da seção *Radar*): existe coisa melhor para pôr ali?
+5. Dá para pegar dados **crus** de satélite e de radar e montar **o nosso próprio desenho** do radar, com as nuvens?
+6. Era uma pergunta, não uma ordem: analisar se é bom ou não e anotar aqui.
+
+### 1. O que o painel faz hoje (o que tem de "inteligente")
+- **Junta três escalas de tempo**: radar (0–2 h), ensembles de 6 centros (212 membros: ECMWF 51, AIFS 51, GEFS 31, ICON 40, MOGREPS 18, GEM 21) e 10 modelos determinísticos. Quase nenhum site junta isso para um ponto.
+- **Nowcast próprio**: lê os pixels do RainViewer, converte cor → dBZ, mede o campo de movimento (casamento de blocos entre agora e 30 min atrás) e empurra a chuva para frente. A chance de chuva é por **vizinhança** e o raio cresce com o prazo (incerteza honesta, não um "sim/não").
+- **Passagem radar → modelos** com peso exp(−prazo/120 min): nas primeiras horas manda o radar, depois os ensembles.
+- **Aprende sozinho** (robô no GitHub Actions): grava o que cada fonte previu, compara com o que choveu e ajusta o peso de cada família de modelo por prazo e a calibração das próprias porcentagens. Usa o **mesmo código** no site e no robô, então o que é avaliado é exatamente o que aparece na tela.
+- **Verificação sem trapaça**: a hora que já estava em andamento quando a previsão saiu não entra; pesos encolhidos para ×1 com poucos casos; calibração só com ≥300 casos e ≥30 horas de chuva.
+- **Satélite e raios próprios**: o robô baixa o GOES-19 banda 13 direto da NOAA a cada 10 min (topos de nuvem, "nuvem crescendo rápido") e os raios do GLM.
+- **Sondagem completa** (CAPE/CIN, cisalhamento, SRH, SCP, STP…) conferida contra o MetPy, com os ajustes certos para o Hemisfério Sul.
+- **Linguagem simples no topo** e detalhe técnico embaixo.
+
+### 2. O que está bom e funcionando (conferido em 02/12/2026)
+- Site no ar, robôs rodando (execuções de 02/12 com sucesso), `placar.json` sendo gerado.
+- **Mas o placar ainda está vazio**: 0 casos, sem pesos e sem calibração. O robô começou hoje. Até juntar algumas semanas com chuva, o site usa o modo antigo (peso pela verificação das últimas 2 h contra o radar). Isso é esperado, não é defeito.
+- Termodinâmica validada, nowcast coerente com o mosaico do Simepar (comparei os dois às 12:10–12:20 UTC: mesma chuva sobre Cascavel/Pato Branco e Londrina).
+
+### 3. Onde o painel perde precisão hoje (do mais importante para o menos)
+1. **A "verdade" de Campo Mourão é o próprio radar.** Não há estação automática do INMET na cidade e o CEMADEN ainda não está cadastrado. Então o robô verifica o radar contra o radar. Problemas: a conversão Z = 200·R^1,6 é genérica; o radar de Cascavel está a ~150 km (o feixe passa a ~2–3 km de altura e pode não ver chuva rasa). **Ação**: cadastrar o CEMADEN (já tem código pronto) e, se possível, um **pluviômetro próprio** (automático, com envio pela internet) em Campo Mourão — é a melhoria de maior impacto por real gasto. Com pluviômetros dá para corrigir o viés do radar (fator de correção médio por evento).
+2. **Previsão de ponto único nos ensembles.** Cada membro é lido só no ponto exato. Em chuva de verão (pancadas), o modelo acerta a chuva mas erra o lugar por 20–50 km, e o ponto exato dá "seco". **Ação**: pedir à Open-Meteo uma pequena grade em volta (ex. 9 pontos a ~15–20 km; a API aceita listas) e usar a fração de membros com chuva **na vizinhança**. Barato e costuma melhorar muito o Brier em convecção.
+3. **O peso radar × modelos é fixo** (exp(−t/120 min)). **Ação**: o robô já grava `painel_wradar`, `pn` e `pe`; dá para ajustar o tempo de 120 min por prazo a partir dos acertos (quando houver casos).
+4. **O nowcast não prevê nascimento nem morte da chuva**, só empurra o que já existe. Os sinais que avisam antes (nuvem crescendo no satélite, aumento brusco de raios) aparecem na tela mas **não entram na porcentagem**. **Ação**: (a) trocar/complementar o casamento de blocos por **pySTEPS** no robô (biblioteca aberta, padrão em serviços meteorológicos: fluxo óptico + decaimento por escala + ensemble de nowcasts → probabilidade de verdade); (b) usar "nuvem crescendo a ≤30 km" e "salto de raios" como ajuste da chance na primeira hora, calibrado pelo placar.
+5. **Só verifica "choveu ≥0,2 mm na hora".** Não diz se o painel acerta chuva forte. **Ação**: acrescentar limiares de 5 mm/h e 20 mm/dia, e verificar temperatura e rajada (já está nas pendências).
+6. **Combinação linear das famílias.** Com algumas semanas de dados, uma regressão logística por prazo (entrada = probabilidade de cada família + nowcast) costuma superar média ponderada + calibração. Fazer só depois de ter ≥1–2 meses de dados.
+7. **Cron do GitHub atrasa** (o `*/10` pode virar 15–25 min em horário de pico). Não dá para resolver de graça; só documentar e mostrar a idade do dado no site (já mostra).
+
+### 4. Outras fontes — o que pesquisei e o veredito
+
+| Fonte | O que é | Veredito |
+|---|---|---|
+| **Radares Simepar** (Cascavel, Teixeira Soares; novo radar banda S chegando) | Os radares que cobrem o PR de verdade | Sem API nem dado cru público. Só a imagem do mosaico (já está em "Mais mapas"). A imagem é 980×672 px (~1,1 km/px), sai a cada 10 min com ~15–20 min de atraso, **mas tem fundo de satélite verde por baixo e só 3 rótulos (fraco/moderado/forte)**: ler pixel → dBZ fica impreciso (verde do radar × verde da vegetação, JPEG). Não vale como dado numérico. Vale pedir ao Simepar acesso a dado (pesquisa/UTFPR) — e-mail institucional ajuda. |
+| **Radares DECEA (REDEMET)** | Imagens CAPPI/MAXCAPPI | Continua dependendo da `REDEMET_API_KEY`. Só imagem, e o PR é pouco coberto por eles. Prioridade baixa. |
+| **Radares CEMADEN** | Banda S/X, dado cru em formato Rainbow `.vol` | O dado cru existe, mas é **por formulário/e-mail** (Mapa Interativo → Downloads, ou radar@cemaden.gov.br), não em tempo real automático. Serve para estudo, não para o site ao vivo. |
+| **RainViewer** (o que já usamos) | Mosaico mundial, inclui os radares do PR | Continua sendo a melhor fonte **ao vivo e de graça** para o mapa. Limites desde 01/2026: zoom 7, paleta fixa, ~100 req/min por IP. Já estamos dentro disso. |
+| **GOES-19 L2 no bucket `noaa-goes19`** | Produtos prontos do satélite, de graça, sem conta | **Vale muito.** Além da banda 13 (já usada): `ABI-L2-DSIF` (CAPE/LI/K medidos pelo satélite, a cada 10 min — dá para checar se os modelos estão errando a instabilidade), `ABI-L2-ACHAF` (altura do topo), `ABI-L2-CTPF` (fase do topo: gelo/água), `ABI-L2-TPWF` (água precipitável), `ABI-L2-DMWF` (ventos pelas nuvens), `ABI-L2-CMIPM` (setores de 1 em 1 min, quando a NOAA aponta para a América do Sul — raro). Conferido: todos com arquivos de hoje. |
+| **GOES-19 RRQPE** (chuva estimada pelo satélite) | Era a chuva em mm/h a cada 10 min | **Saiu do bucket público em 03/11/2026** (conferido: último arquivo no dia 306). A NOAA aposentou a versão antiga; a nova (Enterprise Rain Rate) só sai pelo sistema PDA, que não é aberto. Não dá para usar. |
+| **GSMaP_NOW (JAXA)** | Chuva por satélite, global, atualiza a cada 30 min, quase sem atraso | Bom **tapa-buraco** onde o radar não alcança e para ver chuva chegando de longe. Exige cadastro grátis no FTP da JAXA (segredo no robô). Resolução ~10 km: não substitui radar. |
+| **GPM IMERG Early (NASA)** | Chuva por satélite, 30 min, ~4 h de atraso | Não serve para "agora". Serve como **mais uma verdade** na verificação do robô. Exige conta Earthdata (grátis). |
+| **MERGE/CPTEC (INPE)** | Chuva horária 10 km = pluviômetros + satélite | Ótimo como verdade para verificação (melhor que satélite sozinho). FTP aberto do INPE; falta confirmar o atraso do horário. |
+| **Meteosat (MTG)** | Satélite europeu | Vê o PR de lado (ângulo ruim). GOES-19 é melhor para nós. Não vale. |
+| **Blitzortung** | Rede amadora de raios | Termos proíbem redistribuir sem participar da rede. Já temos o GLM. Não vale. |
+
+### 5. "O primeiro desenho" (mapa da seção Radar) — tem coisa melhor?
+Para **ao vivo, de graça, sem chave e com leitura de pixel**, não achei nada melhor que o RainViewer para o radar nem que o GOES-19 para o satélite. O mosaico do Simepar é mais "bonito" para o PR mas é uma foto pronta (não dá para animar no mapa, dar zoom ou calcular em cima). A melhoria real não é trocar a fonte, é **desenhar o nosso** (próximo item).
+
+### 6. Dá para montar o nosso próprio radar com dado cru?
+**Satélite: sim, totalmente.** O GOES-19 é aberto e cru (o robô já faz isso com a banda 13). Dá para ir além: banda 2 (visível de 0,5 km) de dia, composição "sanduíche" (visível + infravermelho, mostra topos furando a tempestade), fase do topo, e a nossa própria cor real a partir das bandas 1–3.
+
+**Radar cru (volumes): não, para o Paraná, ao vivo.** Simepar e DECEA não publicam; CEMADEN só por pedido. O que existe é o RainViewer em imagem — e nós **já convertemos essa imagem em número (dBZ)**, então na prática já temos uma grade de radar "nossa".
+
+**O que vale fazer (o "nosso radar"):** um produto novo no robô (branch `produtos`, a cada 10 min):
+1. Grade de dBZ a partir do RainViewer em zoom 7 (~1,1 km/px, ~16 tiles por quadro, longe do limite).
+2. Onde o radar não cobre: chuva estimada pelo infravermelho do GOES (regressão temperatura de topo → chuva, **calibrada contra o próprio radar** onde os dois existem) ou GSMaP_NOW.
+3. Raios do GLM por cima.
+4. **Nowcast com pySTEPS** (ensemble de ~20 cenários) → mapas de "chance de chuva na próxima 1 h / 2 h" e o futuro animado.
+5. Desenhar com **a nossa paleta** (PNG transparente em Web Mercator, igual ao `satelite/ir.png`) e mostrar no mapa no lugar das camadas de projeção atuais.
+
+Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade), o site fica mais leve (o celular não processa nada, só baixa um PNG), e o placar passa a verificar o nowcast do robô. Custo: 1–2 dias de trabalho; roda em ~1–2 min no Actions (grátis em repo público).
+
+### 7. Ordem sugerida
+1. Cadastro CEMADEN + pensar em pluviômetro próprio (a verdade do ponto).
+2. Probabilidade dos ensembles por vizinhança (rápido, ganho grande em pancadas).
+3. "Nosso radar" no robô com pySTEPS + paleta própria (item 6).
+4. Produtos GOES-19 extras (DSIF para instabilidade, CTP/ACHA para o "nuvem crescendo") e satélite/raios entrando na chance da 1ª hora.
+5. Verificar limiares de chuva forte, temperatura e rajada.
+6. GSMaP_NOW / MERGE como fontes extras (tapa-buraco e verdade).
+7. Depois de 1–2 meses de dados: aprender o peso radar × modelos e trocar a combinação por regressão logística.
+
+### Fontes da pesquisa
+- RainViewer: <https://www.rainviewer.com/api/transition-faq.html>, <https://rainviewer.com/api.html>
+- Aposentadoria do RRQPE: <https://www.nesdis.noaa.gov/news/retirement-of-goes-r-rainfall-ratequantitative-precipitation-estimation-grrqpe>; Enterprise Rain Rate: <https://www.ospo.noaa.gov/products/atmosphere/err/>
+- Bucket GOES-19 (listagem conferida em 02/12/2026): <https://noaa-goes19.s3.amazonaws.com/>
+- GSMaP_NOW global: <https://www.eorc.jaxa.jp/en/news/2019/nw190701.html>, <https://sharaku.eorc.jaxa.jp/GSMaP/guide.html>
+- MERGE/CPTEC: <https://ftp.cptec.inpe.br/modelos/tempo/MERGE/GPM/MERGE_READ-ME.pdf>
+- CEMADEN (download de radar): <https://mapainterativo.cemaden.gov.br/arquivos/MapaInterativo.pdf>
+- Radares do Simepar: <https://www.parana.pr.gov.br/aen/Noticia/Simepar-completa-33-anos-com-expansao-nos-sistemas-de-monitoramento>
+- Radar da Colômbia no AWS (exemplo de país que publica dado cru): <https://registry.opendata.aws/ideam-radares/>
+- pySTEPS: <https://pysteps.github.io/>

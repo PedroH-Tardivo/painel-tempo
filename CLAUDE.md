@@ -63,6 +63,7 @@ Segredos do repositório (opcionais; sem eles o robô só pula a fonte): `CEMADE
 - Validação: `thermo.js` foi conferido contra o MetPy 1.7 num perfil do GFS (CAPE SB 3008 vs 2949 J/kg; LCL, EL, LI, K, TT iguais).
 
 ## Pendências
+- Ideias e análises das conversas com o Pedro (o que vale e o que não vale, com fontes): `IDEIAS.md`. Ler antes de propor melhorias.
 - Radares do DECEA (REDEMET `produtos/radar/{maxcappi|03km|...}`): esperando a `REDEMET_API_KEY`. O Paraná é coberto principalmente pelos radares do Simepar (não DECEA).
 - CEMADEN: código pronto, falta o cadastro (segredos acima).
 - Verificar temperatura e vento (hoje o placar só verifica chuva).
