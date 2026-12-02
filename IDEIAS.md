@@ -5,6 +5,25 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (noite) — "Tem tantas fontes e um negócio de peso. Elas estão sendo usadas em quê?"
+
+Mapa conferido no código (`combina.js`, `app.js`, `narrativa.js`):
+- **Radar (RainViewer):** chovendo agora, chegada, fim, força, gráfico, células, mm da última hora. Também entra na chance de chuva das primeiras horas, com peso e^(−prazo/120 min): ~100% agora, ~60% na hora seguinte, ~35% na outra, quase nada depois de 3 h.
+- **Ensembles (6 centros, 212 simulações):** a chance de chuva e os mm hora a hora (o "Próximas 12 horas", 3 h, 6 h, 12 h) e "≥20 mm em 12 h". É **aqui** que entra o peso: cada centro vale de ×0,5 a ×1,5.
+- **Peso de cada centro:** do placar do robô quando ele tem casos suficientes (ainda não tem: `pesos` vazio em 02/12). Até lá, das últimas 2 h: o modelo determinístico de cada centro é comparado com a chuva que o radar mediu, e quem acertou ganha peso.
+- **Modelos determinísticos (10 + WRF do INPE):**
+  - Entram na temperatura (mediana), na rajada, no ícone de trovoada e na tabela "Modelos".
+  - Os 6 que têm ensemble servem de "juiz" para o peso de 2 h.
+  - ARPEGE, JMA, CMA, AIGFS e WRF **não mexem na chance de chuva** (não têm família de ensemble). O placar mede cada um; se algum se mostrar muito melhor, dá para colocá-lo na chance.
+- **Sondagem (perfil do GFS):** só o "Tempo severo".
+- **Satélite e raios (GOES-19):** frases "tem raios" e "nuvem de tempestade", aviso de raio perto, "nuvem crescendo", mapa.
+- **INMET:** avisos oficiais, estações (mapa e "por onde passou").
+- **CEMADEN e INMET:** a verdade do placar, que depois vira o peso e a calibração.
+
+**Achado:** a confusão faz sentido. O site não diz em lugar nenhum, de forma simples, que **cada fonte serve a um prazo**: radar para as próximas 2 h, ensembles para depois, determinísticos como juízes e para temperatura/vento. **Sugestão:** um quadro curto "De onde vem cada número" no topo do "Como calculamos" (fonte → onde aparece → peso de agora). **Não implementado; esperando o Pedro.**
+
+---
+
 ## 02/12/2026 (noite) — "Só tá usando uma fonte então?" (sobre "chovendo agora", "chuva em X min" e "deve parar às…")
 
 **Resposta:** para esses três números, sim: só o radar (mosaico do RainViewer). Mas é uma fonte que já junta vários radares, e é a escolha certa para as próximas 2 horas. O resto do site usa outras fontes: a chance de chuva mistura o radar com 212 simulações de 6 centros; raios e "nuvem de tempestade" vêm do GOES-19 (GLM e infravermelho); "por onde passou" vem das estações do INMET; e o placar confere tudo com os pluviômetros do CEMADEN e do INMET.
