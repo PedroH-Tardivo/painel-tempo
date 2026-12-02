@@ -48,33 +48,53 @@
   const frac = (F, x, y, r, th) => { let n = 0, k = 0; disk(F, x, y, r, v => { n++; if (v >= th) k++; }); return n ? k / n : 0; };
   const meanRate = (F, x, y, r) => { let n = 0, s = 0; disk(F, x, y, r, v => { n++; s += rate(v); }); return n ? s / n : 0; };
 
-  // casamento de blocos: devolve deslocamento (px) que leva F1 (antigo) a F0 (novo)
-  function match(F0, F1, x0, x1, y0, y1, step, maxS, prior, lam) {
-    let best = null;
-    for (let dy = -maxS; dy <= maxS; dy++) for (let dx = -maxS; dx <= maxS; dx++) {
+  // casamento de blocos: devolve deslocamento (px) que leva F1 (antigo) a F0 (novo), com refinamento subpixel
+  // (parábola no custo em volta do melhor deslocamento inteiro: 1 px = ~2,2 km, grosso demais para 30 min).
+  function match(F0, F1, x0, x1, y0, y1, step, maxS, prior, lam, k30 = 1) {
+    const cost = (dx, dy) => {
       let s = 0, n = 0;
       for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
         const a = Math.max(0, at(F0, x, y) - 15), b = Math.max(0, at(F1, x - dx, y - dy) - 15);
         if (a > 0 || b > 0) { s += Math.abs(a - b); n++; }
       }
-      if (n < 25) continue;
-      const pen = prior ? lam * ((dx - prior[0]) ** 2 + (dy - prior[1]) ** 2) : 0.01 * (dx * dx + dy * dy);
-      const sc = s / n + pen; if (!best || sc < best.sc) best = { dx, dy, sc, n };
-    }
+      return n < 25 ? null : { s: s / n, n };
+    };
+    // penalidade por velocidade (não por deslocamento), para pares de 20 e 40 min valerem o mesmo; k = (30/dt)²
+    const pen = (dx, dy) => k30 * (prior ? lam * ((dx - prior[0]) ** 2 + (dy - prior[1]) ** 2) : 0.01 * (dx * dx + dy * dy));
+    let best = null; const C = new Map();
+    const tenta = (dx, dy) => { const key = dx + ',' + dy; if (C.has(key)) return; const c = cost(dx, dy); C.set(key, c ? c.s + pen(dx, dy) : null); if (c && (!best || C.get(key) < best.sc)) best = { dx, dy, sc: C.get(key), n: c.n }; };
+    // busca em grade grossa (passo 2) e depois fina (±2 em volta do melhor): ~1/4 das contas
+    const st = maxS > 8 ? 2 : 1;
+    for (let dy = -maxS; dy <= maxS; dy += st) for (let dx = -maxS; dx <= maxS; dx += st) tenta(dx, dy);
+    if (best && st > 1) { const bx = best.dx, by = best.dy; for (let dy = by - 2; dy <= by + 2; dy++) for (let dx = bx - 2; dx <= bx + 2; dx++) if (Math.abs(dx) <= maxS && Math.abs(dy) <= maxS) tenta(dx, dy); }
+    if (best) { const bx = best.dx, by = best.dy; tenta(bx - 1, by); tenta(bx + 1, by); tenta(bx, by - 1); tenta(bx, by + 1); }
+    if (!best) return null;
+    const sub = (m, z, p) => { if (m == null || p == null) return 0; const d = m - 2 * z + p; return d > 1e-9 ? Math.max(-0.5, Math.min(0.5, (m - p) / (2 * d))) : 0; };
+    const g = (dx, dy) => C.get(dx + ',' + dy) ?? null;
+    const ix = best.dx, iy = best.dy;
+    best.dx = ix + sub(g(ix - 1, iy), best.sc, g(ix + 1, iy));
+    best.dy = iy + sub(g(ix, iy - 1), best.sc, g(ix, iy + 1));
     return best;
   }
-  function motionField(F0, F1, dt, g) {
-    const R = 200, cx = Math.round(g.cx), cy = Math.round(g.cy);
+  const mcache = new Map(); // o mesmo par de quadros no mesmo lugar não precisa ser recalculado no minuto seguinte
+  function motionField(F0, F1, dt, g, key) {
+    if (key && mcache.has(key)) return mcache.get(key);
+    const m = motionField0(F0, F1, dt, g);
+    if (key) { mcache.set(key, m); if (mcache.size > 40) mcache.delete(mcache.keys().next().value); }
+    return m;
+  }
+  function motionField0(F0, F1, dt, g) {
+    const R = 200, cx = Math.round(g.cx), cy = Math.round(g.cy), maxS = Math.max(12, Math.ceil(18 * dt / 30)), k30 = (30 / dt) ** 2;
     let echo = 0; for (let y = cy - R; y <= cy + R; y += 4) for (let x = cx - R; x <= cx + R; x += 4) if (at(F0, x, y) >= 20) echo++;
     if (echo < 30) return null;
-    const gm = match(F0, F1, cx - R, cx + R, cy - R, cy + R, 4, 18, null, 0); if (!gm) return null;
+    const gm = match(F0, F1, cx - R, cx + R, cy - R, cy + R, 4, maxS, null, 0, k30); if (!gm) return null;
     const B = 80, nb = Math.ceil(2 * R / B), bx0 = cx - R, by0 = cy - R;
     const VX = new Float32Array(nb * nb), VY = new Float32Array(nb * nb), WT = new Float32Array(nb * nb);
     for (let j = 0; j < nb; j++) for (let i = 0; i < nb; i++) {
       const x0 = bx0 + i * B, y0 = by0 + j * B; let e = 0;
       for (let y = y0; y < y0 + B; y += 4) for (let x = x0; x < x0 + B; x += 4) if (at(F0, x, y) >= 20) e++;
       let v = [gm.dx, gm.dy], w = 0.2;
-      if (e >= 12) { const m = match(F0, F1, x0 - 10, x0 + B + 10, y0 - 10, y0 + B + 10, 3, 18, [gm.dx, gm.dy], 0.03); if (m) { v = [m.dx, m.dy]; w = 1; } }
+      if (e >= 12) { const m = match(F0, F1, x0 - 10, x0 + B + 10, y0 - 10, y0 + B + 10, 3, maxS, [gm.dx, gm.dy], 0.03, k30); if (m) { v = [m.dx, m.dy]; w = 1; } }
       VX[j * nb + i] = v[0] / dt; VY[j * nb + i] = v[1] / dt; WT[j * nb + i] = w;
     }
     // suavização 3x3 ponderada
@@ -84,19 +104,52 @@
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= nb || jj >= nb) continue; const w = WT[jj * nb + ii] * (a || b ? 0.5 : 1); sx += VX[jj * nb + ii] * w; sy += VY[jj * nb + ii] * w; sw += w; }
       SX[j * nb + i] = sx / sw; SY[j * nb + i] = sy / sw;
     }
-    const vAt = (x, y) => {
+    return campo({ global: [gm.dx / dt, gm.dy / dt], nb, B, bx0, by0, SX, SY, dt });
+  }
+  // interpolação bilinear do campo de blocos
+  function campo(m) {
+    const { nb, B, bx0, by0, SX, SY } = m;
+    m.vAt = (x, y) => {
       const fx = Math.min(Math.max((x - bx0) / B - 0.5, 0), nb - 1), fy = Math.min(Math.max((y - by0) / B - 0.5, 0), nb - 1);
       const i = Math.min(Math.floor(fx), nb - 2), j = Math.min(Math.floor(fy), nb - 2), a = fx - i, b = fy - j;
       const L = (A) => (A[j * nb + i] * (1 - a) + A[j * nb + i + 1] * a) * (1 - b) + (A[(j + 1) * nb + i] * (1 - a) + A[(j + 1) * nb + i + 1] * a) * b;
       return nb < 2 ? [SX[0], SY[0]] : [L(SX), L(SY)];
     };
-    return { global: [gm.dx / dt, gm.dy / dt], vAt, nb, B, bx0, by0, SX, SY };
+    return m;
+  }
+  /* Média de vários campos de movimento (pares de quadros diferentes), com peso pelo intervalo de tempo.
+     Um par só (agora × 30 min atrás) oscilava de um quadro para o outro; a média de pares que começam em
+     quadros diferentes tira esse "pisca-pisca" e o ruído de quantização. */
+  function media(mvs) {
+    if (!mvs.length) return null; if (mvs.length === 1) return mvs[0];
+    const { nb, B, bx0, by0 } = mvs[0], n = nb * nb, SX = new Float32Array(n), SY = new Float32Array(n); let sw = 0; const gl = [0, 0];
+    for (const m of mvs) { const w = m.dt; sw += w; gl[0] += m.global[0] * w; gl[1] += m.global[1] * w; for (let k = 0; k < n; k++) { SX[k] += m.SX[k] * w; SY[k] += m.SY[k] * w; } }
+    for (let k = 0; k < n; k++) { SX[k] /= sw; SY[k] /= sw; }
+    return campo({ global: [gl[0] / sw, gl[1] / sw], nb, B, bx0, by0, SX, SY, dt: sw / mvs.length });
   }
   // ponto de origem (para trás) de um pixel após t minutos
   function backtrack(mv, x, y, t) {
     if (!mv) return [x, y]; let px = x, py = y; const st = 10;
     for (let s = 0; s < t; s += st) { const h = Math.min(st, t - s), v = mv.vAt(px, py); px -= v[0] * h; py -= v[1] * h; }
     return [px, py];
+  }
+  // idem, com o vetor girado de ang (rad) e multiplicado por fv (cenários do conjunto de trajetórias)
+  function backtrackP(mv, x, y, t, fv, ang) {
+    const c = Math.cos(ang) * fv, s = Math.sin(ang) * fv; let px = x, py = y; const st = 10;
+    for (let k = 0; k < t; k += st) { const h = Math.min(st, t - k), v = mv.vAt(px, py); px -= (v[0] * c - v[1] * s) * h; py -= (v[0] * s + v[1] * c) * h; }
+    return [px, py];
+  }
+  /* Chegada da chuva por conjunto de trajetórias: cada campo de movimento (pares de quadros diferentes) × velocidade
+     ×0,85/1/1,15 × direção −15°/0/+15°. Para cada cenário, o primeiro minuto (passo de 5) em que chega chuva ≥20 dBZ
+     a ~4 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
+  function chegadaConjunto(F0, mvs, X, Y) {
+    const etas = []; let tot = 0;
+    for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
+      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 2) >= 20) { etas.push(t); break; } }
+    }
+    if (!tot) return null; etas.sort((a, b) => a - b);
+    const q = f => etas[Math.min(etas.length - 1, Math.floor(f * (etas.length - 1) + 0.5))];
+    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null };
   }
 
   function cells(F0, Fold, dtOld, mv, g) {
@@ -146,9 +199,13 @@
     const F = await Promise.all(use.map(f => radarField(rv.host, f.path, g)));
     const k0 = F.length - 1; if (!F[k0]) throw new Error('não carregou o radar');
     const F0 = F[k0], t0 = use[k0].time * 1000;
-    const pick = mins => { let best = null; for (let k = k0 - 1; k >= 0; k--) { const dm = (use[k0].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) { best = { F: F[k], dt: dm }; break; } } return best; };
-    const p30 = pick(30) || pick(20), p20 = pick(20) || pick(10);
-    const mv = p30 ? motionField(F0, p30.F, p30.dt, g) : null;
+    const pickFrom = (kn, mins) => { for (let k = kn - 1; k >= 0; k--) { const dm = (use[kn].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) return { F: F[k], dt: dm }; } return null; };
+    const pick = mins => pickFrom(k0, mins);
+    const p20 = pick(20) || pick(10);
+    // vários pares: agora × 20, 30 e 40 min atrás, e o quadro anterior × 30 min antes dele
+    const pares = [[k0, 20], [k0, 30], [k0, 40], [k0 - 1, 30]];
+    const mvs = pares.map(([kn, m]) => { if (kn < 0 || !F[kn]) return null; const p = pickFrom(kn, m); return p ? motionField(F[kn], p.F, p.dt, g, `${lat},${lon},${use[kn].time},${p.dt}`) : null; }).filter(Boolean);
+    const mv = media(mvs);
     const X = g.cx, Y = g.cy;
     // série futura a cada 5 min
     const series = [];
@@ -161,9 +218,10 @@
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null;
+    let eta = null, end = null, etaEns = null;
     if (mv) {
-      if (!raining) { const s = series.find(s => s.t > 0 && s.dbz >= 20); if (s) eta = s.t; }
+      // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
+      if (!raining) { etaEns = chegadaConjunto(F0, mvs, X, Y); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
       else { const k = series.findIndex((s, i) => i > 0 && s.dbz < 18 && (series[i + 1] == null || series[i + 1].dbz < 18)); if (k > 0) end = series[k].t; }
     }
     let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
@@ -179,7 +237,7 @@
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
-      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, end, near, max50, cells: cl, future: fut, arrows,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
     };
   }

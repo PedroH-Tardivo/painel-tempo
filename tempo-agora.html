@@ -538,33 +538,53 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   const frac = (F, x, y, r, th) => { let n = 0, k = 0; disk(F, x, y, r, v => { n++; if (v >= th) k++; }); return n ? k / n : 0; };
   const meanRate = (F, x, y, r) => { let n = 0, s = 0; disk(F, x, y, r, v => { n++; s += rate(v); }); return n ? s / n : 0; };
 
-  // casamento de blocos: devolve deslocamento (px) que leva F1 (antigo) a F0 (novo)
-  function match(F0, F1, x0, x1, y0, y1, step, maxS, prior, lam) {
-    let best = null;
-    for (let dy = -maxS; dy <= maxS; dy++) for (let dx = -maxS; dx <= maxS; dx++) {
+  // casamento de blocos: devolve deslocamento (px) que leva F1 (antigo) a F0 (novo), com refinamento subpixel
+  // (parábola no custo em volta do melhor deslocamento inteiro: 1 px = ~2,2 km, grosso demais para 30 min).
+  function match(F0, F1, x0, x1, y0, y1, step, maxS, prior, lam, k30 = 1) {
+    const cost = (dx, dy) => {
       let s = 0, n = 0;
       for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
         const a = Math.max(0, at(F0, x, y) - 15), b = Math.max(0, at(F1, x - dx, y - dy) - 15);
         if (a > 0 || b > 0) { s += Math.abs(a - b); n++; }
       }
-      if (n < 25) continue;
-      const pen = prior ? lam * ((dx - prior[0]) ** 2 + (dy - prior[1]) ** 2) : 0.01 * (dx * dx + dy * dy);
-      const sc = s / n + pen; if (!best || sc < best.sc) best = { dx, dy, sc, n };
-    }
+      return n < 25 ? null : { s: s / n, n };
+    };
+    // penalidade por velocidade (não por deslocamento), para pares de 20 e 40 min valerem o mesmo; k = (30/dt)²
+    const pen = (dx, dy) => k30 * (prior ? lam * ((dx - prior[0]) ** 2 + (dy - prior[1]) ** 2) : 0.01 * (dx * dx + dy * dy));
+    let best = null; const C = new Map();
+    const tenta = (dx, dy) => { const key = dx + ',' + dy; if (C.has(key)) return; const c = cost(dx, dy); C.set(key, c ? c.s + pen(dx, dy) : null); if (c && (!best || C.get(key) < best.sc)) best = { dx, dy, sc: C.get(key), n: c.n }; };
+    // busca em grade grossa (passo 2) e depois fina (±2 em volta do melhor): ~1/4 das contas
+    const st = maxS > 8 ? 2 : 1;
+    for (let dy = -maxS; dy <= maxS; dy += st) for (let dx = -maxS; dx <= maxS; dx += st) tenta(dx, dy);
+    if (best && st > 1) { const bx = best.dx, by = best.dy; for (let dy = by - 2; dy <= by + 2; dy++) for (let dx = bx - 2; dx <= bx + 2; dx++) if (Math.abs(dx) <= maxS && Math.abs(dy) <= maxS) tenta(dx, dy); }
+    if (best) { const bx = best.dx, by = best.dy; tenta(bx - 1, by); tenta(bx + 1, by); tenta(bx, by - 1); tenta(bx, by + 1); }
+    if (!best) return null;
+    const sub = (m, z, p) => { if (m == null || p == null) return 0; const d = m - 2 * z + p; return d > 1e-9 ? Math.max(-0.5, Math.min(0.5, (m - p) / (2 * d))) : 0; };
+    const g = (dx, dy) => C.get(dx + ',' + dy) ?? null;
+    const ix = best.dx, iy = best.dy;
+    best.dx = ix + sub(g(ix - 1, iy), best.sc, g(ix + 1, iy));
+    best.dy = iy + sub(g(ix, iy - 1), best.sc, g(ix, iy + 1));
     return best;
   }
-  function motionField(F0, F1, dt, g) {
-    const R = 200, cx = Math.round(g.cx), cy = Math.round(g.cy);
+  const mcache = new Map(); // o mesmo par de quadros no mesmo lugar não precisa ser recalculado no minuto seguinte
+  function motionField(F0, F1, dt, g, key) {
+    if (key && mcache.has(key)) return mcache.get(key);
+    const m = motionField0(F0, F1, dt, g);
+    if (key) { mcache.set(key, m); if (mcache.size > 40) mcache.delete(mcache.keys().next().value); }
+    return m;
+  }
+  function motionField0(F0, F1, dt, g) {
+    const R = 200, cx = Math.round(g.cx), cy = Math.round(g.cy), maxS = Math.max(12, Math.ceil(18 * dt / 30)), k30 = (30 / dt) ** 2;
     let echo = 0; for (let y = cy - R; y <= cy + R; y += 4) for (let x = cx - R; x <= cx + R; x += 4) if (at(F0, x, y) >= 20) echo++;
     if (echo < 30) return null;
-    const gm = match(F0, F1, cx - R, cx + R, cy - R, cy + R, 4, 18, null, 0); if (!gm) return null;
+    const gm = match(F0, F1, cx - R, cx + R, cy - R, cy + R, 4, maxS, null, 0, k30); if (!gm) return null;
     const B = 80, nb = Math.ceil(2 * R / B), bx0 = cx - R, by0 = cy - R;
     const VX = new Float32Array(nb * nb), VY = new Float32Array(nb * nb), WT = new Float32Array(nb * nb);
     for (let j = 0; j < nb; j++) for (let i = 0; i < nb; i++) {
       const x0 = bx0 + i * B, y0 = by0 + j * B; let e = 0;
       for (let y = y0; y < y0 + B; y += 4) for (let x = x0; x < x0 + B; x += 4) if (at(F0, x, y) >= 20) e++;
       let v = [gm.dx, gm.dy], w = 0.2;
-      if (e >= 12) { const m = match(F0, F1, x0 - 10, x0 + B + 10, y0 - 10, y0 + B + 10, 3, 18, [gm.dx, gm.dy], 0.03); if (m) { v = [m.dx, m.dy]; w = 1; } }
+      if (e >= 12) { const m = match(F0, F1, x0 - 10, x0 + B + 10, y0 - 10, y0 + B + 10, 3, maxS, [gm.dx, gm.dy], 0.03, k30); if (m) { v = [m.dx, m.dy]; w = 1; } }
       VX[j * nb + i] = v[0] / dt; VY[j * nb + i] = v[1] / dt; WT[j * nb + i] = w;
     }
     // suavização 3x3 ponderada
@@ -574,19 +594,52 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= nb || jj >= nb) continue; const w = WT[jj * nb + ii] * (a || b ? 0.5 : 1); sx += VX[jj * nb + ii] * w; sy += VY[jj * nb + ii] * w; sw += w; }
       SX[j * nb + i] = sx / sw; SY[j * nb + i] = sy / sw;
     }
-    const vAt = (x, y) => {
+    return campo({ global: [gm.dx / dt, gm.dy / dt], nb, B, bx0, by0, SX, SY, dt });
+  }
+  // interpolação bilinear do campo de blocos
+  function campo(m) {
+    const { nb, B, bx0, by0, SX, SY } = m;
+    m.vAt = (x, y) => {
       const fx = Math.min(Math.max((x - bx0) / B - 0.5, 0), nb - 1), fy = Math.min(Math.max((y - by0) / B - 0.5, 0), nb - 1);
       const i = Math.min(Math.floor(fx), nb - 2), j = Math.min(Math.floor(fy), nb - 2), a = fx - i, b = fy - j;
       const L = (A) => (A[j * nb + i] * (1 - a) + A[j * nb + i + 1] * a) * (1 - b) + (A[(j + 1) * nb + i] * (1 - a) + A[(j + 1) * nb + i + 1] * a) * b;
       return nb < 2 ? [SX[0], SY[0]] : [L(SX), L(SY)];
     };
-    return { global: [gm.dx / dt, gm.dy / dt], vAt, nb, B, bx0, by0, SX, SY };
+    return m;
+  }
+  /* Média de vários campos de movimento (pares de quadros diferentes), com peso pelo intervalo de tempo.
+     Um par só (agora × 30 min atrás) oscilava de um quadro para o outro; a média de pares que começam em
+     quadros diferentes tira esse "pisca-pisca" e o ruído de quantização. */
+  function media(mvs) {
+    if (!mvs.length) return null; if (mvs.length === 1) return mvs[0];
+    const { nb, B, bx0, by0 } = mvs[0], n = nb * nb, SX = new Float32Array(n), SY = new Float32Array(n); let sw = 0; const gl = [0, 0];
+    for (const m of mvs) { const w = m.dt; sw += w; gl[0] += m.global[0] * w; gl[1] += m.global[1] * w; for (let k = 0; k < n; k++) { SX[k] += m.SX[k] * w; SY[k] += m.SY[k] * w; } }
+    for (let k = 0; k < n; k++) { SX[k] /= sw; SY[k] /= sw; }
+    return campo({ global: [gl[0] / sw, gl[1] / sw], nb, B, bx0, by0, SX, SY, dt: sw / mvs.length });
   }
   // ponto de origem (para trás) de um pixel após t minutos
   function backtrack(mv, x, y, t) {
     if (!mv) return [x, y]; let px = x, py = y; const st = 10;
     for (let s = 0; s < t; s += st) { const h = Math.min(st, t - s), v = mv.vAt(px, py); px -= v[0] * h; py -= v[1] * h; }
     return [px, py];
+  }
+  // idem, com o vetor girado de ang (rad) e multiplicado por fv (cenários do conjunto de trajetórias)
+  function backtrackP(mv, x, y, t, fv, ang) {
+    const c = Math.cos(ang) * fv, s = Math.sin(ang) * fv; let px = x, py = y; const st = 10;
+    for (let k = 0; k < t; k += st) { const h = Math.min(st, t - k), v = mv.vAt(px, py); px -= (v[0] * c - v[1] * s) * h; py -= (v[0] * s + v[1] * c) * h; }
+    return [px, py];
+  }
+  /* Chegada da chuva por conjunto de trajetórias: cada campo de movimento (pares de quadros diferentes) × velocidade
+     ×0,85/1/1,15 × direção −15°/0/+15°. Para cada cenário, o primeiro minuto (passo de 5) em que chega chuva ≥20 dBZ
+     a ~4 km do ponto. Devolve a mediana e a faixa de 10% a 90% dos cenários que chegam, e a fração que chega em 3 h. */
+  function chegadaConjunto(F0, mvs, X, Y) {
+    const etas = []; let tot = 0;
+    for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
+      tot++; for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); if (dmax(F0, sx, sy, 2) >= 20) { etas.push(t); break; } }
+    }
+    if (!tot) return null; etas.sort((a, b) => a - b);
+    const q = f => etas[Math.min(etas.length - 1, Math.floor(f * (etas.length - 1) + 0.5))];
+    return { pChega: etas.length / tot, n: tot, med: etas.length ? q(0.5) : null, p10: etas.length ? q(0.1) : null, p90: etas.length ? q(0.9) : null };
   }
 
   function cells(F0, Fold, dtOld, mv, g) {
@@ -636,9 +689,13 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     const F = await Promise.all(use.map(f => radarField(rv.host, f.path, g)));
     const k0 = F.length - 1; if (!F[k0]) throw new Error('não carregou o radar');
     const F0 = F[k0], t0 = use[k0].time * 1000;
-    const pick = mins => { let best = null; for (let k = k0 - 1; k >= 0; k--) { const dm = (use[k0].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) { best = { F: F[k], dt: dm }; break; } } return best; };
-    const p30 = pick(30) || pick(20), p20 = pick(20) || pick(10);
-    const mv = p30 ? motionField(F0, p30.F, p30.dt, g) : null;
+    const pickFrom = (kn, mins) => { for (let k = kn - 1; k >= 0; k--) { const dm = (use[kn].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) return { F: F[k], dt: dm }; } return null; };
+    const pick = mins => pickFrom(k0, mins);
+    const p20 = pick(20) || pick(10);
+    // vários pares: agora × 20, 30 e 40 min atrás, e o quadro anterior × 30 min antes dele
+    const pares = [[k0, 20], [k0, 30], [k0, 40], [k0 - 1, 30]];
+    const mvs = pares.map(([kn, m]) => { if (kn < 0 || !F[kn]) return null; const p = pickFrom(kn, m); return p ? motionField(F[kn], p.F, p.dt, g, `${lat},${lon},${use[kn].time},${p.dt}`) : null; }).filter(Boolean);
+    const mv = media(mvs);
     const X = g.cx, Y = g.cy;
     // série futura a cada 5 min
     const series = [];
@@ -651,9 +708,10 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null;
+    let eta = null, end = null, etaEns = null;
     if (mv) {
-      if (!raining) { const s = series.find(s => s.t > 0 && s.dbz >= 20); if (s) eta = s.t; }
+      // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
+      if (!raining) { etaEns = chegadaConjunto(F0, mvs, X, Y); if (etaEns && etaEns.pChega >= 0.5) eta = etaEns.med; }
       else { const k = series.findIndex((s, i) => i > 0 && s.dbz < 18 && (series[i + 1] == null || series[i + 1].dbz < 18)); if (k > 0) end = series[k].t; }
     }
     let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
@@ -669,7 +727,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
-      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, end, near, max50, cells: cl, future: fut, arrows,
+      series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
     };
   }
@@ -902,6 +960,9 @@ function saveLoc(l) {
 
 /* ---------------- utilidades ---------------- */
 const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' });
+// Chegada da chuva: minutos arredondados (5 min até 1 h, 10 min depois) — o minuto exato seria precisão falsa.
+const emQuanto = mins => mins <= 5 ? null : mins < 60 ? `${Math.round(mins / 5) * 5} min` : (m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`)(Math.round(mins / 10) * 10);
+const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.etaEns.p10 >= 10 ? `entre ${fmtT(N.time + N.etaEns.p10 * 60000)} e ${fmtT(N.time + N.etaEns.p90 * 60000)}` : null;
 const fmtHH = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit' }).slice(0, 2) + 'h';
 const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;
 async function getJ(url, ms = 25000, tries = 2) {
@@ -1116,8 +1177,9 @@ function renderResumo() {
     const c = N.series[0].dbz; icon = c >= 45 ? '⛈️' : '🌧️'; big = 'Chovendo agora';
     sub = (c >= 45 ? 'Chuva forte' : c >= 30 ? 'Chuva moderada' : 'Chuva fraca') + '. ' + (N.mv && N.end != null ? `Deve parar ou diminuir por volta das ${fmtT(N.time + N.end * 60000)}.` : 'Deve continuar pelas próximas horas.');
   } else if (N && N.eta != null) {
-    const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)); icon = '🌦️';
-    big = mins <= 5 ? 'A chuva está chegando' : `Chuva em uns ${mins} minutos`; sub = `Deve começar por volta das ${fmtT(N.time + N.eta * 60000)}.`;
+    const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)), fx = faixaChegada(N); icon = '🌦️';
+    big = emQuanto(mins) ? `Chuva em cerca de ${emQuanto(mins)}` : 'A chuva está chegando';
+    sub = `Deve começar por volta das ${fmtT(N.time + N.eta * 60000)}` + (fx ? ` (${fx}).` : '.');
   } else if (B && B.p3 >= .6) { icon = '🌧️'; big = 'Deve chover nas próximas horas'; sub = firstWet ? `Mais provável a partir das ${fmtT(firstWet.start)}.` : ''; }
   else if (B && firstWet) { icon = '🌥️'; big = 'Seco agora, chuva mais tarde'; sub = `A chuva fica mais provável a partir das ${fmtT(firstWet.start)}.`; }
   else if (B && B.p12 >= .25) { icon = '⛅'; big = 'Pouca chance de chuva'; sub = `Chance de ${pct(B.p12)} nas próximas 12 horas.`; }
@@ -1172,7 +1234,8 @@ function renderHero() {
   } else if (N && N.eta != null) {
     const d = Math.max(...N.series.filter(s => s.t >= N.eta && s.t <= N.eta + 20).map(s => s.dbz));
     const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000));
-    big = mins <= 2 ? 'Chuva chegando' : `Chuva em ~${mins} min`; cls = 't3'; sub = `${intens(d)} · por volta das ${fmtT(N.time + N.eta * 60000)} · vindo do ${opp(N.dirTo)}`;
+    const fx = faixaChegada(N);
+    big = emQuanto(mins) ? `Chuva em ~${emQuanto(mins)}` : 'Chuva chegando'; cls = 't3'; sub = `${intens(d)} · por volta das ${fmtT(N.time + N.eta * 60000)}${fx ? ` (${fx})` : ''} · vindo do ${opp(N.dirTo)}`;
   } else if (B) {
     const [t, c] = tier(B.p1); big = pct(B.p1); cls = c; sub = `chance de chuva na próxima hora · ${t}` + (N ? ' · radar limpo sobre você' : '');
   }
@@ -1181,6 +1244,7 @@ function renderHero() {
   if (N) {
     if (!N.raining && N.near) L.push(`Chuva mais próxima: ${N.near.km} km para o ${N.near.dir} (${intens(N.near.dbz)}).`);
     if (N.mv) L.push(`A chuva na região anda para ${N.dirTo} a ~${N.spd} km/h.`);
+    if (!N.raining && N.eta == null && N.etaEns && N.etaEns.pChega >= 0.15) L.push(`Talvez chegue: em ${Math.round(N.etaEns.pChega * 100)}% dos cenários de movimento a chuva passa por aqui, por volta das ${fmtT(N.time + N.etaEns.med * 60000)}.`);
     const inc = (N.cells || []).filter(c => c.eta != null); if (inc.length) { const c = inc[0]; L.push(`Célula de ${c.dbz} dBZ (${c.trend || 'tendência indefinida'}) a ${c.km} km chega por volta das ${fmtT(N.time + c.eta * 60000)}.`); }
     if (N.acc1 >= .2) L.push(`Choveu ~${f1(N.acc1)} mm na última hora (estimativa do radar).`);
   }
@@ -1714,14 +1778,15 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <ol>
       <li><b>Cor → intensidade:</b> cada cor da imagem é convertida em refletividade (dBZ). 20 dBZ ≈ chuva fraca (~0,6 mm/h); 40 dBZ ≈ forte (~12 mm/h); 50+ dBZ ≈ muito forte, possível granizo.</li>
       <li><b>"Chovendo agora"</b> = o eco mais forte num raio de ~${raio4} km em volta do ponto é de 20 dBZ ou mais.</li>
-      <li><b>Para onde a chuva anda:</b> o quadro atual é comparado com o de ~30 min atrás em blocos de ~${f0(80 * kmpx)} km. Em cada bloco procura-se o deslocamento que faz as duas imagens baterem melhor. Os blocos com pouca chuva herdam o movimento geral, e depois tudo é suavizado.</li>
-      <li><b>Chegada e fim:</b> o radar atual é "empurrado" por esse movimento, em passos de 5 min, até 3 horas à frente. A chegada é o primeiro passo em que o seu ponto fica com 20 dBZ ou mais. O fim é o primeiro em que fica abaixo de 18 dBZ duas vezes seguidas.</li>
+      <li><b>Para onde a chuva anda:</b> o quadro atual é comparado com os de ~20, 30 e 40 min atrás, e o quadro anterior com o de 30 min antes dele, em blocos de ~${f0(80 * kmpx)} km. Em cada bloco procura-se o deslocamento que faz as duas imagens baterem melhor, com precisão de fração de pixel. Os blocos com pouca chuva herdam o movimento geral; depois tudo é suavizado e os ${N && N.nMov ? N.nMov : 4} campos viram uma média. Usar vários pares evita que a direção e a velocidade "pisquem" de um quadro para o outro.</li>
+      <li><b>Chegada:</b> o radar atual é "empurrado" para frente em passos de 5 min, até 3 horas, em 36 cenários: cada campo de movimento, com a velocidade ×0,85, ×1 e ×1,15 e a direção girada −15°, 0° e +15°. Em cada cenário, a chegada é o primeiro passo em que o seu ponto fica com 20 dBZ ou mais. O horário mostrado é a mediana dos cenários (só se mais da metade traz chuva); a faixa vai do 10º ao 90º por cento deles.</li>
+      <li><b>Fim:</b> o primeiro passo em que o ponto fica abaixo de 18 dBZ duas vezes seguidas, com o movimento médio.</li>
     </ol>
     ${N ? comoAgora('Agora', `<ul class="sm">
       <li>Quadro de radar das ${fmtT(N.time)} (${N.age} min atrás), ${N.frames.length} quadros lidos.</li>
       <li>Eco sobre você: <b>${N.series[0].dbz < 0 ? 'nenhum' : N.series[0].dbz + ' dBZ'}</b> → ${N.raining ? 'conta como chovendo' : 'não conta como chuva'}.</li>
       <li>Movimento: ${N.mv ? `<b>para ${N.dirTo} a ~${N.spd} km/h</b>` : 'chuva de menos na região para medir o movimento (aí não há previsão de chegada)'}.</li>
-      <li>${N.raining ? (N.end != null ? `Fim previsto: <b>${fmtT(N.time + N.end * 60000)}</b>.` : 'Sem fim previsto nas próximas 3 h.') : N.eta != null ? `Chegada prevista: <b>${fmtT(N.time + N.eta * 60000)}</b>.` : 'Nenhuma chuva projetada sobre você nas próximas 3 h.'}${N.near && !N.raining ? ` Chuva mais próxima: ${N.near.km} km para o ${N.near.dir}.` : ''}</li></ul>`) : '<p class="err">Radar indisponível agora.</p>'}
+      <li>${N.raining ? (N.end != null ? `Fim previsto: <b>${fmtT(N.time + N.end * 60000)}</b>.` : 'Sem fim previsto nas próximas 3 h.') : N.eta != null ? `Chegada prevista: <b>${fmtT(N.time + N.eta * 60000)}</b>${N.etaEns && N.etaEns.p10 != null ? ` (cenários: ${fmtT(N.time + N.etaEns.p10 * 60000)} a ${fmtT(N.time + N.etaEns.p90 * 60000)}; ${Math.round(N.etaEns.pChega * 100)}% trazem chuva em 3 h)` : ''}.` : N.etaEns && N.etaEns.pChega > 0 ? `Só ${Math.round(N.etaEns.pChega * 100)}% dos cenários trazem chuva em 3 h: sem chegada prevista.` : 'Nenhuma chuva projetada sobre você nas próximas 3 h.'}${N.near && !N.raining ? ` Chuva mais próxima: ${N.near.km} km para o ${N.near.dir}.` : ''}</li></ul>`) : '<p class="err">Radar indisponível agora.</p>'}
     ${comoConf('media', `Boa para a próxima hora quando a chuva só se desloca (frentes, linhas de instabilidade). Fraca em pancadas de verão, que nascem e morrem no lugar: o método só move a chuva que já existe e não prevê nascimento. ${nowcastPl && nowcastPl.casos_chegada ? `No placar, o horário de chegada erra em média ${f0(nowcastPl.chegada_erro_mediano_min)} min (${nowcastPl.casos_chegada} casos).` : 'O placar ainda não tem casos para medir o erro do horário de chegada.'}`)}`]);
 
   /* 2. Chance de chuva */

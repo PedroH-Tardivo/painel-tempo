@@ -5,6 +5,46 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 02/12/2026 (11h) — "Chuva em 105 min, depois 127… Quero que acerte. Dá para usar o vento, a chuva nas cidades de onde ela vem, pluviômetros?"
+
+### O que o Pedro pediu
+A chegada da chuva muda a cada atualização (105 → 127 min) e ele quer que ela acerte. Perguntou se dá para juntar mais dados: ver de que lado está o vento, a força da chuva nas cidades de onde ela vem, pluviômetros dessas cidades, se o vento está mandando a chuva para cá. "Estuda como meteorologista, vê nas entrelinhas", e avaliar se é possível. Disse também que o GitHub não deve dar conta do agendamento e que vai deixar um computador ligado rodando o robô depois.
+
+### Por que a chegada pulava (medido)
+Replay dos últimos 8 quadros do RainViewer para Campo Mourão (09h40–10h50): a chegada saiu **12:05, —, 13:00, 12:10, 12:30, 12:20, 12:50, 12:05**. Causas:
+1. O movimento vinha de **um par de quadros só** (agora × 30 min atrás) e o casamento de blocos era em pixel inteiro: 1 px = 2,2 km, então em 30 min cada pixel de erro vale ±4,5 km/h. A direção alternava L/NE de um quadro para o outro.
+2. A chegada era **uma trajetória só**: a 50–60 km, um erro de 10° ou de 3 km/h muda a hora em 15–25 min, ou faz a chuva "passar do lado".
+
+### O que foi feito ✅
+- Movimento = média de 4 campos (agora × 20, 30 e 40 min atrás; quadro anterior × 30 min antes dele), com refinamento **subpixel** e penalidade por velocidade (não por deslocamento). Busca grossa → fina e cache por par de quadros: o custo ficou igual ao de antes (~0,65 s).
+- Chegada = **36 cenários** (4 campos × velocidade ×0,85/1/1,15 × direção −15°/0/+15°): mostra a mediana e a faixa de 10% a 90% ("por volta das 12:20, entre 12:00 e 12:40"), e só dá horário se a maioria dos cenários trouxer chuva em 3 h; senão, "talvez chegue (X% dos cenários)".
+- Minutos arredondados (5 min até 1 h, 10 min depois): "em cerca de 1h10" em vez de "em 73 minutos".
+- Mesmo replay com o método novo: **12:20, 12:20, 12:35, 12:35, 12:25, 12:20, 12:30, 12:20** (faixa típica de 40–50 min). A conferência com a hora em que a chuva chegou de verdade ficou rodando.
+- Pluviômetros do CEMADEN: controle de qualidade "travado em zero" (`pluviometros_suspeitos` em `robo/observacoes.py`). Achou o `64671850` em Campo Mourão; a hora 04–05 h passou de 14,8 para 18,4 mm.
+
+### Dá para ficar "perfeito"? (o limite honesto)
+- O radar só mostra chuva que **já existe**. Pancada de verão nasce e morre em 30–60 min; empurrar o radar perde a maior parte do acerto depois de 1–2 h nesse tipo de chuva. Em frente fria ou linha de instabilidade, errar ±10–15 min a 1 h é possível; em pancadas espalhadas, a pergunta "vai chover aqui?" é incerta por natureza. Por isso a resposta certa é **horário + faixa + chance**, não um minuto exato.
+- O que dá para melhorar de verdade é: (1) faixa bem calibrada (quando o site diz "entre 12:00 e 12:40", a chuva tem de chegar nessa faixa ~8 em cada 10 vezes); (2) prever nascimento e morte da chuva; (3) acertar os milímetros.
+
+### Cada ideia do Pedro, avaliada
+| Ideia | Vale? | Por quê / como |
+|---|---|---|
+| **Ver de que lado está o vento** | Em parte | O movimento medido no radar **já é** a direção real da chuva, melhor que o vento de qualquer modelo. O vento dos modelos (700–500 hPa, o "vento que empurra as nuvens") serve: (a) quando há pouca chuva para medir o movimento (hoje aí o site não dá chegada nenhuma); (b) em **linhas de tempestade**, que andam para onde nascem células novas e não só com o vento (vetores de Corfidi: o desvio pode ser de 30–60°). O perfil do GFS já está carregado no site. Fazer: vento de 700 hPa como reserva + Corfidi como mais um cenário. |
+| **Força da chuva nas cidades de onde ela vem (pluviômetros)** | Sim, para os **milímetros** | Para o horário, o radar (a cada 10 min, 1 km) é muito melhor que pluviômetro (um ponto, dado atrasado). Mas pluviômetro × radar nas cidades onde está chovendo dá o **fator de correção** da conversão dBZ → mm/h (padrão em serviços meteorológicos), e confirma que o eco chega ao chão. Limite: CEMADEN só pelo robô (senha não pode ir para o site; 12 pedidos/min). Depende do computador ligado. |
+| **A chuva lá está ficando mais forte ou mais fraca?** | Sim | Já medimos a tendência de cada célula, o resfriamento do topo no satélite e os raios do GLM. Falta usar isso na chegada: célula enfraquecendo → menos cenários "chegam"; topo esfriando/salto de raios → mais. Precisa do placar para calibrar o quanto. |
+| **Juntar vários radares** | Já feito | O RainViewer já junta os radares do Brasil (inclusive Simepar). Dado cru do Simepar/DECEA não é público. |
+| **pySTEPS (nowcast de verdade, com crescimento/decaimento)** | Sim, no computador | Ensemble de 20+ nowcasts com decaimento por escala → mapas de chance e faixa de chegada melhores. Pesado para celular; certo para o robô no computador a cada 5–10 min. |
+| **Ensembles por vizinhança** | Ainda não | Medido hoje (5 pontos a ~25 km): os vizinhos diferem do centro em só 1–5 pontos percentuais (chuva de grande escala). Pode ajudar em pancadas espalhadas; o robô deve gravar as duas versões e o placar decidir. Não ligado no site. |
+
+### Ordem proposta (com o computador ligado)
+1. Robô no computador a cada 5–10 min (satélite, raios, placar).
+2. Robô grava a faixa de chegada e confere: ajustar o tamanho dos cenários até a faixa conter ~80% das chegadas.
+3. Correção radar × pluviômetro (CEMADEN) para os mm.
+4. pySTEPS no robô (mapa de chance e chegada) e tendência/satélite/raios entrando nos cenários.
+5. Vento de 700 hPa e Corfidi como reserva/cenário extra; ensembles por vizinhança gravados para o placar decidir.
+
+---
+
 ## 02/12/2026 — "Não tem modelo do Brasil?"
 
 - **Pergunta:** por que só modelos de fora? Não tem modelo brasileiro?

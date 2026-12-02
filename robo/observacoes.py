@@ -65,12 +65,41 @@ def _registros(resp):
     return [{c.replace('.', ''): v for c, v in r.items()} for r in csv.DictReader(linhas[k:], delimiter=sep)]  # cod.estacao → codestacao
 
 
+def _detalhe(txt):
+    """'cod:v cod:v' do campo detalhe → {cod: mm} (ignora a marca '(x)' de estação descartada)."""
+    out = {}
+    for par in (txt or '').split():
+        cod, _, v = par.rpartition(':')
+        try:
+            out[cod] = float(v.replace('(x)', ''))
+        except ValueError:
+            pass
+    return out
+
+
+def pluviometros_suspeitos(horas):
+    """Controle de qualidade: pluviômetro "travado em zero".
+    horas = lista de {estação: mm} (uma hora de um ponto). Numa hora em que as OUTRAS estações do mesmo ponto
+    (pelo menos 2) têm mediana ≥ 2 mm, a estação que marcou 0 conta como falha e a que marcou > 0 como acerto.
+    Suspeita = ≥ 2 falhas e mais falhas que acertos. (Um valor alto isolado já é segurado pela mediana.)"""
+    falha, ok = {}, {}
+    for h in horas:
+        if len(h) < 3:
+            continue
+        for cod, v in h.items():
+            outras = [x for c, x in h.items() if c != cod]
+            if statistics.median(outras) >= 2.0:
+                (falha if v == 0 else ok)[cod] = (falha if v == 0 else ok).get(cod, 0) + 1
+    return {c for c, n in falha.items() if n >= 2 and n > ok.get(c, 0)}
+
+
 def cemaden(pontos, base):
     """Pluviômetros do CEMADEN (inclui estações de parceiros, como a do Simepar em Campo Mourão).
     Usa /pcds/dados_rede: cada medição com data/hora (UTC) e coordenada; a soma por hora é feita aqui,
     na janela (fim − 1 h, fim]. NÃO usar /pcds-acum/acumulados-historicos: o acc1hr de lá não é a hora
     fechada (em 02/12/2026 somava duas horas da estação do Simepar).
-    Valor do ponto = MEDIANA das estações até 20 km (um pluviômetro com defeito não estraga a verdade).
+    Valor do ponto = MEDIANA das estações até 20 km (um pluviômetro com defeito não estraga a verdade),
+    tirando as estações "travadas em zero" (pluviometros_suspeitos, com as horas dos últimos 14 dias + as de agora).
     Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
     no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora."""
     email, senha = os.environ.get('CEMADEN_EMAIL'), os.environ.get('CEMADEN_SENHA')
@@ -92,7 +121,11 @@ def cemaden(pontos, base):
         return []
     agora = agora_utc()
     hora = agora.replace(minute=0, second=0, microsecond=0)
-    ja = {(r['alvo'], r['ponto']) for r in ler_csvs(base, 'obs', 1) if r.get('fonte') == 'cemaden'}
+    antigas = [r for r in ler_csvs(base, 'obs', 14) if r.get('fonte') == 'cemaden']
+    ja = {(r['alvo'], r['ponto']) for r in antigas if r['alvo'] >= iso_min(agora - dt.timedelta(days=1))}
+    historico = {}
+    for r in antigas:
+        historico.setdefault(r['ponto'], {})[r['alvo']] = _detalhe(r.get('detalhe'))
     ultimo, mostrou, out = 0.0, False, []
 
     def pede(params):
@@ -137,17 +170,28 @@ def cemaden(pontos, base):
             if v is None or v < 0 or (la is not None and lo is not None and km(p['lat'], p['lon'], la, lo) > 20):
                 continue
             por_est.setdefault(s.get('codestacao') or s.get('nome') or '?', []).append((t, v))
+        # todas as horas que dá para montar agora (as já gravadas também, para o controle de qualidade)
+        agora_h = {}
+        for k in range(0, 7):
+            fim = hora - dt.timedelta(hours=k)
+            h = {cod: round(sum(v for t, v in ms if fim - dt.timedelta(hours=1) < t <= fim), 1)
+                 for cod, ms in por_est.items() if max(t for t, _ in ms) >= fim}  # só estação que já mandou dado até o fim da hora
+            if h:
+                agora_h[iso_min(fim)] = h
+        hist = {**historico.get(p['id'], {}), **agora_h}
+        fora = pluviometros_suspeitos(hist.values())
+        if fora:
+            print('CEMADEN', p['id'], 'fora da mediana (travado em zero quando os vizinhos marcam chuva):', ', '.join(sorted(fora)))
         for fim in fins:
-            vals = []
-            for cod, ms in por_est.items():
-                if max(t for t, _ in ms) < fim:  # a estação ainda não mandou dado até o fim desta hora
-                    continue
-                vals.append((round(sum(v for t, v in ms if fim - dt.timedelta(hours=1) < t <= fim), 1), cod))
+            h = agora_h.get(iso_min(fim), {})
+            vals = [(v, c) for c, v in h.items()]
+            bons = [v for v, c in vals if c not in fora] or [v for v, _ in vals]
+            det = ' '.join(f'{c}:{v:g}' + ('(x)' if c in fora else '') for v, c in vals)
             if p['tipo'] == 'cidade':
-                print('CEMADEN', p['id'], iso_min(fim), ' '.join(f'{c}:{v:g}' for v, c in vals) or '(sem estação com dado completo)')
+                print('CEMADEN', p['id'], iso_min(fim), det or '(sem estação com dado completo)')
             if vals:
                 out.append({'alvo': iso_min(fim), 'ponto': p['id'], 'fonte': 'cemaden',
-                            'mm': round(statistics.median(v for v, _ in vals), 1), 'detalhe': ' '.join(f'{c}:{v:g}' for v, c in vals)[:160]})
+                            'mm': round(statistics.median(bons), 1), 'detalhe': det[:160]})
     return out
 
 

@@ -31,6 +31,9 @@ function saveLoc(l) {
 
 /* ---------------- utilidades ---------------- */
 const fmtT = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit', minute: '2-digit' });
+// Chegada da chuva: minutos arredondados (5 min até 1 h, 10 min depois) — o minuto exato seria precisão falsa.
+const emQuanto = mins => mins <= 5 ? null : mins < 60 ? `${Math.round(mins / 5) * 5} min` : (m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`)(Math.round(mins / 10) * 10);
+const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.etaEns.p10 >= 10 ? `entre ${fmtT(N.time + N.etaEns.p10 * 60000)} e ${fmtT(N.time + N.etaEns.p90 * 60000)}` : null;
 const fmtHH = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit' }).slice(0, 2) + 'h';
 const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;
 async function getJ(url, ms = 25000, tries = 2) {
@@ -245,8 +248,9 @@ function renderResumo() {
     const c = N.series[0].dbz; icon = c >= 45 ? '⛈️' : '🌧️'; big = 'Chovendo agora';
     sub = (c >= 45 ? 'Chuva forte' : c >= 30 ? 'Chuva moderada' : 'Chuva fraca') + '. ' + (N.mv && N.end != null ? `Deve parar ou diminuir por volta das ${fmtT(N.time + N.end * 60000)}.` : 'Deve continuar pelas próximas horas.');
   } else if (N && N.eta != null) {
-    const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)); icon = '🌦️';
-    big = mins <= 5 ? 'A chuva está chegando' : `Chuva em uns ${mins} minutos`; sub = `Deve começar por volta das ${fmtT(N.time + N.eta * 60000)}.`;
+    const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000)), fx = faixaChegada(N); icon = '🌦️';
+    big = emQuanto(mins) ? `Chuva em cerca de ${emQuanto(mins)}` : 'A chuva está chegando';
+    sub = `Deve começar por volta das ${fmtT(N.time + N.eta * 60000)}` + (fx ? ` (${fx}).` : '.');
   } else if (B && B.p3 >= .6) { icon = '🌧️'; big = 'Deve chover nas próximas horas'; sub = firstWet ? `Mais provável a partir das ${fmtT(firstWet.start)}.` : ''; }
   else if (B && firstWet) { icon = '🌥️'; big = 'Seco agora, chuva mais tarde'; sub = `A chuva fica mais provável a partir das ${fmtT(firstWet.start)}.`; }
   else if (B && B.p12 >= .25) { icon = '⛅'; big = 'Pouca chance de chuva'; sub = `Chance de ${pct(B.p12)} nas próximas 12 horas.`; }
@@ -301,7 +305,8 @@ function renderHero() {
   } else if (N && N.eta != null) {
     const d = Math.max(...N.series.filter(s => s.t >= N.eta && s.t <= N.eta + 20).map(s => s.dbz));
     const mins = Math.max(0, Math.round((N.time + N.eta * 60000 - Date.now()) / 60000));
-    big = mins <= 2 ? 'Chuva chegando' : `Chuva em ~${mins} min`; cls = 't3'; sub = `${intens(d)} · por volta das ${fmtT(N.time + N.eta * 60000)} · vindo do ${opp(N.dirTo)}`;
+    const fx = faixaChegada(N);
+    big = emQuanto(mins) ? `Chuva em ~${emQuanto(mins)}` : 'Chuva chegando'; cls = 't3'; sub = `${intens(d)} · por volta das ${fmtT(N.time + N.eta * 60000)}${fx ? ` (${fx})` : ''} · vindo do ${opp(N.dirTo)}`;
   } else if (B) {
     const [t, c] = tier(B.p1); big = pct(B.p1); cls = c; sub = `chance de chuva na próxima hora · ${t}` + (N ? ' · radar limpo sobre você' : '');
   }
@@ -310,6 +315,7 @@ function renderHero() {
   if (N) {
     if (!N.raining && N.near) L.push(`Chuva mais próxima: ${N.near.km} km para o ${N.near.dir} (${intens(N.near.dbz)}).`);
     if (N.mv) L.push(`A chuva na região anda para ${N.dirTo} a ~${N.spd} km/h.`);
+    if (!N.raining && N.eta == null && N.etaEns && N.etaEns.pChega >= 0.15) L.push(`Talvez chegue: em ${Math.round(N.etaEns.pChega * 100)}% dos cenários de movimento a chuva passa por aqui, por volta das ${fmtT(N.time + N.etaEns.med * 60000)}.`);
     const inc = (N.cells || []).filter(c => c.eta != null); if (inc.length) { const c = inc[0]; L.push(`Célula de ${c.dbz} dBZ (${c.trend || 'tendência indefinida'}) a ${c.km} km chega por volta das ${fmtT(N.time + c.eta * 60000)}.`); }
     if (N.acc1 >= .2) L.push(`Choveu ~${f1(N.acc1)} mm na última hora (estimativa do radar).`);
   }
