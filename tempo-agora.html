@@ -55,6 +55,8 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .rh{display:flex;flex-direction:column;align-items:center;gap:2px;background:rgba(10,18,24,.55);border:1px solid var(--line);border-radius:10px;padding:8px 4px}
 .rh .rt{font-weight:600;color:var(--mut);font-size:14px}.rh .ri{font-size:26px;line-height:1.2}.rh .rtemp{font:700 20px "Barlow Condensed",sans-serif;display:block}
 .rh .rp{font-weight:700;font-size:14px;color:var(--mut)}.rh .rp.maybe{color:#9fd8ff}.rh .rp.wet{color:var(--rain)}.rh .rmm{font-size:12px;color:var(--rain);min-height:16px}
+.plbar{display:inline-block;width:60px;height:6px;background:#1a2a36;border-radius:3px;vertical-align:middle;margin-left:4px;overflow:hidden}.plbar i{display:block;height:100%}
+ul.erros li{margin:6px 0}
 .hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
 .verdict{background:linear-gradient(160deg,#12324a,#0d1c27 70%);border:1px solid var(--line);border-radius:14px;padding:20px}
 .kick{margin:0;color:var(--mut);font-weight:600}
@@ -134,7 +136,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
 </header>
 <nav class="jump" aria-label="Seções"><div>
-  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#fontes">Fontes</a>
+  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#fontes">Fontes</a>
 </div></nav>
 
 <section class="band" id="resumo" aria-live="polite">
@@ -194,6 +196,12 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   </div>
   <h3>Cada modelo, hora a hora (mm)</h3>
   <div class="scroll" id="models"><p class="mut">Carregando…</p></div>
+</section>
+
+<section class="band" id="placar">
+  <h2>Placar: quem acerta e quem erra</h2>
+  <p class="mut sm" style="margin:0 0 8px">Um robô (GitHub Actions, de hora em hora) guarda o que cada fonte previu, compara com a chuva que caiu de verdade (estações do INMET, pluviômetros do CEMADEN quando disponíveis e radar) e ajusta sozinho o peso de cada modelo e a calibração das chances deste painel.</p>
+  <div id="placarbox"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="severo">
@@ -903,7 +911,41 @@ async function loadEns() {
   setStatus('Ensembles', true, S.ens.fam.map(f => f.name + ' ' + f.mem.length).join(' · '));
 }
 // Placar do robô (GitHub Actions): pesos por família/prazo, calibração e métricas. Sem ele, o painel usa o comportamento original.
-const DADOS = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/dados/';
+const DADOS = (() => { const q = new URLSearchParams(location.search).get('dados'); // ?dados=caminho/local/ para testes (só caminho relativo)
+  return q && /^[\w./-]+\/$/.test(q) && !q.includes('..') ? q : 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/dados/'; })();
+// Produtos do robô a cada ~10 min: GOES-19 banda 13 processado (direto da NOAA) e raios do GLM.
+const PROD = 'https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/produtos/';
+async function loadProdutos() {
+  const v = Math.floor(Date.now() / 120000);
+  const [sat, ra] = await Promise.allSettled([getJ(PROD + 'satelite.json?t=' + v, 20000, 1), getJ(PROD + 'raios.json?t=' + v, 25000, 1)]);
+  S.prod = { sat: sat.status === 'fulfilled' && sat.value.tempo ? sat.value : null, v };
+  if (S.prod.sat) {
+    const t = Date.parse(S.prod.sat.tempo); S.prod.sat.t = t;
+    setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás`, t);
+    S.prod.topoAqui = await topoNoPonto(S.prod.sat, v).catch(() => null);
+  } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
+  if (ra.status === 'fulfilled') {
+    const agoraS = Date.now() / 1000, lst = (ra.value.raios || []).filter(r => agoraS - r[2] <= 1800);
+    const perto = lst.map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000, d: kmBetween(LOC.lat, LOC.lon, r[0], r[1]) })).filter(r => r.d <= 400);
+    const r15 = perto.filter(r => Date.now() - r.t <= 15 * 60000).sort((a, b) => a.d - b.d);
+    S.raios = { lista: perto, n50: perto.filter(r => r.d <= 50).length, perto15: r15[0] || null, maisPerto: perto.slice().sort((a, b) => a.d - b.d)[0] || null, gerado: Date.parse(ra.value.gerado) };
+    setStatus('Raios (GOES-19 GLM)', Date.now() - S.raios.gerado < 60 * 60000, `${S.raios.n50} raio(s) a até 50 km em 30 min`, S.raios.gerado);
+  } else { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, String(ra.reason)); }
+}
+// Temperatura do topo da nuvem no ponto, lida do temp.png do robô (°C = valor/1,5 − 110).
+function topoNoPonto(sat, v) {
+  return new Promise((res, rej) => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try {
+      const [la0, lo0, la1, lo1] = sat.caixa, merc = la => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
+      const x = Math.floor((LOC.lon - lo0) / (lo1 - lo0) * im.width), y = Math.floor((merc(la1) - merc(LOC.lat)) / (merc(la1) - merc(la0)) * im.height);
+      if (x < 0 || y < 0 || x >= im.width || y >= im.height) return res(null);
+      const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(im, -x, -y);
+      const val = g.getImageData(0, 0, 1, 1).data[0]; res(val ? val / 1.5 - 110 : null);
+    } catch (e) { rej(e); } };
+    im.onerror = rej; im.src = PROD + 'satelite/temp.png?t=' + v;
+  });
+}
 async function loadPlacar() {
   try { S.placar = await getJ(DADOS + 'placar.json?t=' + Math.floor(Date.now() / 300000), 20000, 1); }
   catch (e) { S.placar = null; setStatus('Placar do robô', true, 'ainda sem dados (o robô precisa de algumas horas)'); return; }
@@ -1051,6 +1093,9 @@ function renderResumo() {
   const p6 = B ? B.p6 : (N && N.raining ? 1 : 0);
   if ((N && N.raining) || p6 >= .5) A.push(['☂️', 'Leve guarda-chuva', 'b-rain']); else if (p6 >= .25) A.push(['☂️', 'Talvez precise de guarda-chuva', 'b-maybe']); else A.push(['👍', 'Não precisa de guarda-chuva', 'b-ok']);
   if (sev >= 3) A.push(['⛔', 'Alto risco de temporal: evite áreas abertas e árvores', 'b-red']); else if (sev >= 2) A.push(['⚠️', 'Risco de temporal (raios, vento forte, granizo)', 'b-orange']);
+  const R = S.raios && S.raios.perto15;
+  if (R && R.d <= 15) A.push(['⚡', `Raios a ${f0(R.d)} km agora: fique em local fechado`, 'b-red']);
+  else if (R && R.d <= 40) A.push(['⚡', `Raios a ${f0(R.d)} km nos últimos 15 min`, 'b-orange']);
   const alBy = new Map(); for (const a of al) if (!alBy.has(a.ev) || alBy.get(a.ev).lvl < a.lvl) alBy.set(a.ev, a); // um por tipo, o mais grave
   for (const a of [...alBy.values()].slice(0, 2)) A.push(['📢', `Alerta oficial do INMET: ${esc(a.ev)} (${esc(a.sev).toLowerCase()})`, a.lvl >= 2 ? 'b-orange' : 'b-yellow']);
   const gust = D ? median(DET.map(([m]) => Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null)))) : null;
@@ -1067,7 +1112,8 @@ function renderResumo() {
   if (H.length) {
     const c = H.slice(0, 12).reduce((a, h) => a + Math.abs(h.p - .5) * 2, 0) / Math.min(12, H.length);
     const [lv, tx] = c >= .65 ? ['alta', 'os modelos concordam entre si'] : c >= .35 ? ['média', 'há alguma divergência entre os modelos'] : ['baixa', 'os modelos discordam; vale acompanhar o radar'];
-    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (S.placar && S.placar.casos ? ` <a href="#placar">Veja o placar de acertos</a>.` : '');
+    const pp = S.placar && (S.placar.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
+    $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx}.` + (m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
 }
 
@@ -1107,6 +1153,7 @@ function renderHero() {
   if (sat && sat.deep) chips.push(`<span class="chip" style="background:#5a1640">Topos ≤ −65 °C a até 100 km (convecção profunda)</span>`);
   const wet = (S.stations || []).filter(s => s.rain > 0 && s.d <= 150);
   if (wet.length) chips.push(`<span class="chip" style="background:#123a57">Estações com chuva: ${wet.slice(0, 3).map(s => esc(s.nome) + ' ' + f1(s.rain) + ' mm').join(', ')}</span>`);
+  if (S.raios && S.raios.maisPerto && S.raios.maisPerto.d <= 100) { const r = S.raios.maisPerto; chips.push(`<span class="chip" style="background:#4a3a08">⚡ Raio mais próximo: ${f0(r.d)} km, há ${Math.max(0, Math.round((Date.now() - r.t) / 60000))} min · ${S.raios.n50} a até 50 km em 30 min</span>`); }
   if (LOC.geoApprox) chips.push('<span class="chip">Avisos pelo município da estação mais próxima</span>');
   $('chips').innerHTML = chips.join('');
   const g = (v, lbl, c, sub) => `<div class="g"><div class="num ${c}">${v}</div><p><b>${lbl}</b><br>${sub}</p></div>`;
@@ -1134,7 +1181,7 @@ function renderStrip() {
 
 /* ---------------- mapa ---------------- */
 const M = { layers: {}, items: [], i: 0, play: true, hold: 0 };
-const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite', true], ['cells', 'Células', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
+const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite', true], ['cells', 'Células', true], ['raios', 'Raios', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
 function initMap() {
   if (!window.L) { $('map').innerHTML = '<p class="err" style="padding:16px">Mapa indisponível (biblioteca não carregou).</p>'; return; }
   const m = L.map('map', { scrollWheelZoom: false, zoomControl: true }).setView([LOC.lat, LOC.lon], 7);
@@ -1145,7 +1192,7 @@ function initMap() {
   L.tileLayer(ESRI + 'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 11, pane: 'lbl' }).addTo(m);
   M.map = m; M.ui = {}; try { M.ui = JSON.parse(localStorage.getItem('mapLayers')) || {}; } catch (e) {}
   $('layers').innerHTML = LAYERS.map(([k, l, d]) => `<label><input type="checkbox" data-k="${k}" ${(M.ui[k] ?? d) ? 'checked' : ''}> ${l}</label>`).join('')
-    + `<select id="satmode" aria-label="Tipo de imagem de satélite"><option value="geo">GeoColor (cor real)</option><option value="ir">Infravermelho (topo °C)</option></select>`;
+    + `<select id="satmode" aria-label="Tipo de imagem de satélite"><option value="geo">GeoColor (cor real)</option><option value="ir">Infravermelho (topo °C)</option><option value="robo">Infravermelho do robô (~10 min)</option></select>`;
   $('satmode').value = satMode();
   $('satmode').addEventListener('change', e => { M.ui.satmode = e.target.value; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildSat(); applyLayers(); satLegend(); });
   $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; if (k === 'sat') satLegend(); M.ui[k] = e.target.checked; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
@@ -1157,10 +1204,15 @@ function initMap() {
     const last = M.items.length - 1, nowI = M.items.findIndex(x => x.now); if ((M.i === last || M.i === nowI) && M.hold < 2) { M.hold++; return; } M.hold = 0; show((M.i + 1) % M.items.length); }, 650);
 }
 const on = k => M.ui[k] ?? LAYERS.find(x => x[0] === k)[2];
-const satMode = () => M.ui.satmode === 'ir' ? 'ir' : 'geo';
+const satMode = () => M.ui.satmode === 'ir' ? 'ir' : M.ui.satmode === 'robo' && S.prod && S.prod.sat ? 'robo' : 'geo';
 // Satélite no mapa: GeoColor (padrão, cor real de dia e nuvens/luzes à noite) ou IR banda 13. A análise numérica usa sempre a banda 13.
 function buildSat() {
-  (M.sat || []).forEach(s => s.layer.remove());
+  (M.sat || []).forEach(s => s.layer.remove()); if ($('satmode')) $('satmode').value = satMode();
+  if (satMode() === 'robo') { // imagem única do robô (GOES-19 direto da NOAA, Web Mercator)
+    const ps = S.prod.sat, [la0, lo0, la1, lo1] = ps.caixa;
+    M.sat = [{ time: ps.t, robo: true, layer: L.imageOverlay(PROD + 'satelite/ir.png?t=' + S.prod.v, [[la0, lo0], [la1, lo1]], { opacity: 0, pane: 'sat', interactive: false }) }];
+    M.layers.sat = M.sat.map(r => r.layer); return;
+  }
   const ir = satMode() === 'ir';
   M.sat = (M.satT || []).map(t => ({ time: t, layer: L.tileLayer(ir ? Nowcast.irTiles(t) : Nowcast.geoTiles(t), { opacity: 0, maxNativeZoom: ir ? 6 : 7, maxZoom: 11, pane: 'sat' }) }));
   M.layers.sat = M.sat.map(r => r.layer);
@@ -1169,12 +1221,13 @@ let irPal = null;
 async function satLegend() {
   const el = $('satleg'); if (!el) return;
   if (!on('sat')) { el.innerHTML = ''; return; }
+  const robo = satMode() === 'robo' ? ` Imagem do robô das ${fmtT(S.prod.sat.t)} (GOES-19 direto da NOAA, só nuvens; não anima).` : '';
   if (satMode() === 'geo') { el.innerHTML = '<span class="mut xs">Satélite GeoColor: de dia, cor real; à noite, nuvens altas em branco/cinza e nuvens baixas em azul sobre as luzes das cidades.</span>'; return; }
   try { irPal = irPal || await Nowcast.irPalette(); } catch (e) { el.innerHTML = '<span class="mut xs">Legenda do infravermelho indisponível.</span>'; return; }
   const lo = -90, hi = 40, P = irPal.filter(([, v]) => v >= lo && v <= hi), pct = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
   const grad = P.filter((x, i) => i % 3 === 0).map(([c, v]) => `rgb(${c.join(',')}) ${pct(v)}%`).join(',');
   const ticks = [-80, -60, -40, -20, 0, 20, 40].map(v => `<span style="left:${pct(v)}%">${v.toLocaleString('pt-BR')}</span>`).join('');
-  el.innerHTML = `<div class="sattit xs mut">Temperatura do topo da nuvem (°C) — quanto mais frio, mais alta e forte a nuvem; abaixo de −65 °C é convecção profunda</div><div class="satbar" style="background:linear-gradient(90deg,${grad})"></div><div class="satticks xs">${ticks}</div>`;
+  el.innerHTML = `<div class="sattit xs mut">Temperatura do topo da nuvem (°C) — quanto mais frio, mais alta e forte a nuvem; abaixo de −65 °C é convecção profunda.${robo}</div><div class="satbar" style="background:linear-gradient(90deg,${grad})"></div><div class="satticks xs">${ticks}</div>`;
 }
 function clearLayers() { for (const k in M.layers) { const v = M.layers[k]; (Array.isArray(v) ? v : [v]).forEach(l => l && l.remove()); } M.layers = {}; }
 function renderMap() {
@@ -1198,6 +1251,9 @@ function renderMap() {
       const h1 = [lb - h * Math.sin(ang - .45), lob - h * Math.cos(ang - .45)], h2 = [lb - h * Math.sin(ang + .45), lob - h * Math.cos(ang + .45)];
       return [L.polyline([a.from, a.to], { color: '#e7eef3', weight: 2, opacity: .85, pane: 'vec' }), L.polyline([h1, a.to, h2], { color: '#e7eef3', weight: 2, opacity: .85, pane: 'vec' })]; });
   }
+  // raios dos últimos 30 min: cor pela idade
+  M.layers.raios = (S.raios ? S.raios.lista : []).map(r => { const min = (Date.now() - r.t) / 60000, c = min <= 5 ? '#ffffff' : min <= 15 ? '#ffd400' : '#ff7a1a';
+    return L.circleMarker([r.la, r.lo], { radius: min <= 5 ? 3.5 : 2.5, stroke: false, fillColor: c, fillOpacity: .9, pane: 'vec', interactive: false, renderer: M.canvas || (M.canvas = L.canvas({ pane: 'vec' })) }); });
   M.layers.st = (S.stations || []).map(s => L.circleMarker([s.la, s.lo], { radius: 5, weight: 2, color: '#0a1218', fillColor: s.rain > 0 ? '#38a8ff' : '#b9c7d1', fillOpacity: .95 })
     .bindTooltip(`${s.nome}: ${f1(s.temp)}°, orvalho ${f1(s.dew)}°, rajada ${f0(s.gust)} km/h, chuva ${f1(s.rain)} mm (${fmtT(s.t)})`));
   buildTimeline(); applyLayers();
@@ -1210,7 +1266,7 @@ function applyLayers() {
   const m = M.map; if (!m) return;
   const tog = (arr, v) => (arr || []).forEach(l => { if (v && !m.hasLayer(l)) l.addTo(m); if (!v && m.hasLayer(l)) l.remove(); });
   tog(M.layers.fut, on('radar') && on('proj'));
-  tog(M.layers.cells, on('cells')); tog(M.layers.arrows, on('arrows')); tog(M.layers.st, on('st'));
+  tog(M.layers.cells, on('cells')); tog(M.layers.raios, on('raios')); tog(M.layers.arrows, on('arrows')); tog(M.layers.st, on('st'));
   show(M.i);
 }
 function show(i) {
@@ -1223,9 +1279,9 @@ function show(i) {
   (M.radar || []).forEach(r => r.layer.setOpacity(r.layer === it.layer ? .85 : 0)); (M.fut || []).forEach(r => r.layer.setOpacity(r.time === it.time && it.kind === 'f' ? .9 : 0));
   if (M.sat && M.sat.length) {
     const satAt = x => x.kind === 'f' ? Math.max(...M.satT) : M.satT.filter(t => t <= x.time).pop() ?? M.satT[0];
-    const st = satAt(it), sn = satAt(nx);
+    const st = M.sat[0].robo ? M.sat[0].time : satAt(it), sn = M.sat[0].robo ? st : satAt(nx);
     keep(M.sat, M.sat.filter(s => s.time === st || s.time === sn).map(s => s.layer), on('sat'));
-    const so = satMode() === 'ir' ? .6 : .8; M.sat.forEach(s => s.layer.setOpacity(s.time === st ? so : 0));
+    const so = satMode() === 'ir' ? .6 : satMode() === 'robo' ? .75 : .8; M.sat.forEach(s => s.layer.setOpacity(s.time === st ? so : 0));
   }
   $('tslider').value = i; const lab = $('tlab'); lab.className = it.kind === 'f' ? 'fut' : '';
   lab.textContent = fmtT(it.time) + (it.kind === 'f' ? ' · projeção' : it.now ? ' · último' : '');
@@ -1241,7 +1297,14 @@ function renderCells() {
 function renderSat() {
   const s = S.sat; if (!s) { $('satbox').innerHTML = `<p class="err">Satélite indisponível agora${S.satErr ? ' (' + esc(S.satErr) + ')' : ''}.</p>`; return; }
   const head = `<p class="sm">Imagem das ${fmtT(s.time)} (${s.age} min). Topo sobre você: <b>${Number.isFinite(s.here) ? f0(s.here) + ' °C' : 'céu limpo/sem dado'}</b>. Topo mais frio até 25 km: ${f0(s.min25)} °C; até 100 km: ${f0(s.min100)} °C${s.deep ? ' (convecção profunda)' : ''}.</p>`;
-  $('satbox').innerHTML = head + (s.cooling.length ? '<div class="scroll"><table><thead><tr><th>Distância</th><th>Topo</th><th>Esfriou (20 min)</th><th>Área</th></tr></thead><tbody>' + s.cooling.map(c => `<tr><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div>' : '<p>Nenhuma nuvem crescendo rápido num raio de 150 km.</p>');
+  const ps = S.prod && S.prod.sat;
+  let robo = '';
+  if (ps) {
+    const cres = (ps.crescendo || []).map(c => ({ ...c, d: kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) })).filter(c => c.d <= 150).sort((a, b) => a.d - b.d);
+    const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
+    robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
+  }
+  $('satbox').innerHTML = head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr><th>Distância</th><th>Topo</th><th>Esfriou (20 min)</th><th>Área</th></tr></thead><tbody>' + s.cooling.map(c => `<tr><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div>' : '<p>Nenhuma nuvem crescendo rápido num raio de 150 km.</p>');
 }
 
 /* ---------------- previsão ---------------- */
@@ -1292,6 +1355,47 @@ function renderModels() {
   for (const [m, label] of DET) { const a = D.h['precipitation_' + m]; if (!a || a.every(v => v == null)) continue; const wc = D.h['weather_code_' + m] || [];
     h += `<tr><td>${label}</td>${cols.map(j => cell(a[j])).join('')}<td>${f1(sum(a, D.i0 + 1, D.i0 + 12))}</td><td>${f1(sum(a, D.i0 + 1, D.i0 + 24))}</td><td>${wc.slice(D.i0 + 1, D.i0 + 13).some(v => v >= 95) ? 'sim' : 'não'}</td></tr>`; }
   $('models').innerHTML = h + '</tbody></table><p class="mut xs">Coluna = chuva na hora que começa no horário indicado.</p>';
+}
+
+/* ---------------- placar do robô ---------------- */
+const PL = { jan: '30d', banda: 'todas' };
+function renderPlacar() {
+  const P = S.placar, el = $('placarbox'); if (!el) return;
+  if (!P || !P.casos) {
+    el.innerHTML = `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
+  }
+  const pts = (P.pontos || []).map(p => `${esc(p.nome)} (${Object.entries(p.verdade || {}).map(([f, n]) => `${esc(f)}: ${n}`).join(', ') || 'sem casos'})`).join(' · ');
+  const bt = (k, v, l) => `<button type="button" class="tab" data-pl="${k}" data-v="${v}" aria-selected="${PL[k] === v}">${l}</button>`;
+  const nota = m => m && m.bss != null ? Math.round(m.bss * 100) : null;
+  const fontes = (P.fontes || []).map(f => ({ f, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n >= 5).sort((a, b) => (b.m.bss ?? -9) - (a.m.bss ?? -9));
+  const bar = v => v == null ? '' : `<span class="plbar"><i style="width:${Math.max(2, Math.min(100, (v + 100) / 2))}%;background:${v >= 20 ? 'var(--ok)' : v >= 0 ? 'var(--y)' : 'var(--r)'}"></i></span>`;
+  const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
+  const fams = Object.keys(P.pesos_detalhe || {}).sort();
+  const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
+  const N = P.nowcast || {};
+  const nc = `<ul class="sm"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li></ul>`;
+  const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
+  el.innerHTML = `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
+    <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
+    <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
+      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div></div>
+    </div>
+    <h3>Nowcast (radar)</h3>${nc}
+    <h3>Quando o painel errou feio</h3>${erros}
+    <p class="mut xs">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`;
+  el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
+  drawCal($('calfig'), P.calibracao);
+}
+function drawCal(el, C) {
+  if (!el || !C) return; const W = el.clientWidth || 320, H = el.clientHeight || 240, pl = 34, pb = 26, pt = 8, pr = 8;
+  const X = v => pl + v * (W - pl - pr), Y = v => H - pb - v * (H - pb - pt), mx = Math.max(1, ...(C.faixas || []).map(f => f.n));
+  let g = `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#8aa2b2" stroke-dasharray="4 4"/>`;
+  for (const v of [0, .25, .5, .75, 1]) g += `<text x="${X(v)}" y="${H - 8}" fill="#8aa2b2" font-size="11" text-anchor="${v === 1 ? 'end' : v === 0 ? 'start' : 'middle'}">${v * 100}%</text><text x="${pl - 4}" y="${Y(v) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${v * 100}%</text>`;
+  for (const f of C.faixas || []) g += `<circle cx="${X(f.prevista)}" cy="${Y(f.observada)}" r="${3 + 6 * Math.sqrt(f.n / mx)}" fill="#38a8ff" fill-opacity=".75"><title>Painel disse ~${Math.round(f.prevista * 100)}%: choveu em ${Math.round(f.observada * 100)}% (${f.n} casos)</title></circle>`;
+  if ((C.pontos || []).length) g += `<polyline fill="none" stroke="#ffd400" stroke-width="2" points="${[[0, 0], ...C.pontos.map(p => [p.prevista, p.corrigida]), [1, 1]].map(([a, b]) => X(a) + ',' + Y(b)).join(' ')}"><title>Correção aplicada</title></polyline>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confiabilidade: chance dita × frequência observada">${g}<text x="${X(.5)}" y="${pt + 10}" fill="#8aa2b2" font-size="11" text-anchor="middle">bolinhas: chuva observada · amarelo: correção</text></svg>`;
 }
 
 /* ---------------- severo: render ---------------- */
@@ -1425,6 +1529,7 @@ function checkAlerts() {
   if (N) for (const c of N.cells.filter(c => c.dbz >= 50 && c.eta != null && c.eta <= 60)) fire('cell' + Math.round(c.lat * 10) + Math.round(c.lon * 10), `Célula forte (${c.dbz} dBZ) chegando`, `Por volta das ${fmtT(N.time + c.eta * 60000)} · ${c.trend || ''}.`);
   for (const a of (S.alerts || []).filter(a => a.lvl >= 2 && activeNow(a))) fire('inmet' + a.id, `INMET: ${a.ev} (${a.sev})`, a.risco.slice(0, 140));
   if (S.sat) for (const c of S.sat.cooling.filter(c => c.km <= 40)) fire('sat' + Math.round(S.sat.time / 1800000), 'Tempestade se formando perto', `Nuvem crescendo rápido a ${c.km} km (${c.dir}).`);
+  if (S.raios && S.raios.perto15 && S.raios.perto15.d <= 20) fire('raio' + Math.round(Date.now() / 1800000), `Raios a ${f0(S.raios.perto15.d)} km`, `${LOC.name}: descargas nos últimos 15 min. Procure abrigo.`);
   try { localStorage.setItem('alSent', JSON.stringify(sent)); } catch (e) {}
   for (const [t, b] of out.slice(0, 2)) notify(t, b);
 }
@@ -1442,14 +1547,14 @@ async function loadAll() {
       loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
       loadLevels('gfs').then(() => setStatus('Perfil vertical GFS', true, '21 níveis')).catch(e => setStatus('Perfil vertical GFS', false, e.message)),
-      loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadPlacar(),
+      loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadPlacar(), loadProdutos().catch(e => console.warn(e)),
       rvP.catch(e => setStatus('Radar (RainViewer)', false, e.message)), radarP, satP
     ];
     delete S.cacheLev.ecmwf;
     await Promise.all(tasks);
     await resolveGeo(); await loadInmet().catch(e => setStatus('Avisos INMET', false, e.message));
     for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
-    for (const f of [renderResumo, renderHero, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
+    for (const f of [renderResumo, renderHero, renderPlacar, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus]) try { f(); } catch (e) { console.error(f.name, e); }
     renderSounding().catch(e => console.error(e));
     checkAlerts();
     const bad = Object.values(S.status).filter(v => !v.ok).length;
