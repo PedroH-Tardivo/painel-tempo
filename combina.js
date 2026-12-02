@@ -5,10 +5,12 @@
    (peso pela verificação das últimas 2 h contra o radar, sem calibração). */
 (function (G) {
   'use strict';
-  // [id Open-Meteo, rótulo, família de ensemble correspondente, extra?]. Extras: pedidos à parte e opcionais.
+  // [id, rótulo, família de ensemble correspondente, origem]. Origem: nada = Open-Meteo (pedido principal);
+  // 1 = Open-Meteo em pedido à parte e opcional; 'inpe' = modelo brasileiro baixado pelo robô (inpe/wrf.json na branch dados).
   const DET = [['ecmwf_ifs', 'ECMWF 9 km', 'ECMWF'], ['ecmwf_aifs025_single', 'AIFS (IA)', 'AIFS'], ['gfs_seamless', 'GFS', 'GFS'], ['icon_seamless', 'ICON', 'ICON'],
     ['ukmo_seamless', 'UKMO', 'UKMO'], ['gem_seamless', 'GEM', 'GEM'], ['meteofrance_seamless', 'ARPEGE', null], ['jma_seamless', 'JMA', null],
-    ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1]];
+    ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1],
+    ['inpe_wrf', 'WRF 7 km (INPE)', null, 'inpe']];
   // [sufixo das chaves de membros, família]
   const ENSF = [['ecmwf_ifs025_ensemble', 'ECMWF'], ['ecmwf_aifs025_ensemble', 'AIFS'], ['ncep_gefs025', 'GFS'], ['icon_seamless_eps', 'ICON'], ['ukmo_global_ensemble_20km', 'UKMO'], ['gem_global_ensemble', 'GEM']];
   const ENS_MODELS = 'ecmwf_ifs025,ecmwf_aifs025,gfs025,icon_seamless,ukmo_global_ensemble_20km,gem_global_ensemble';
@@ -27,6 +29,23 @@
     if (!e || !e.hourly || !j || e.hourly.time.length !== j.hourly.time.length) return;
     for (const k in e.hourly) if (k !== 'time') j.hourly[k.endsWith('_' + id) ? k : k + '_' + id] = e.hourly[k];
   }
+  const doOpenMeteo = d => !d[3], extraOM = d => d[3] === 1;
+
+  /* Junta o WRF do INPE (série por hora gravada pelo robô) aos determinísticos de um ponto.
+     Usa o ponto do robô mais perto (até 10 km); rodada com mais de 36 h fica de fora. */
+  function juntaInpe(D, wrf, lat, lon, now) {
+    if (!D || !wrf || !wrf.pontos || !Array.isArray(wrf.horas)) return null;
+    if (!(now - Date.parse(String(wrf.rodada).replace('Z', ':00Z')) <= 36 * 3600e3)) return null;
+    const km = (a, b, c, d) => { const R = Math.PI / 180, x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return 6371 * Math.hypot(x, y); };
+    let best = null, bd = 10;
+    for (const [id, p] of Object.entries(wrf.pontos)) { const d = km(lat, lon, p.lat, p.lon); if (d <= bd) { bd = d; best = { id, ...p }; } }
+    if (!best) return null;
+    const pos = new Map(wrf.horas.map((t, k) => [Date.parse(t.replace('Z', ':00Z')), k]));
+    const serie = a => D.T.map(t => { const k = pos.get(t); return k == null || !a ? null : a[k]; });
+    D.h.precipitation_inpe_wrf = serie(best.mm); D.h.temperature_2m_inpe_wrf = serie(best.t2m); D.h.wind_gusts_10m_inpe_wrf = serie(best.rajada);
+    return { ponto: best.id, nome: best.nome, km: bd, rodada: wrf.rodada };
+  }
+
   const idxNow = (T, now) => { let i0 = 0; for (let i = 0; i < T.length; i++) if (T[i] <= now) i0 = i; return i0; };
   function parseDet(j, now) { const off = j.utc_offset_seconds || 0, T = j.hourly.time.map(t => ep(t, off)); return { h: j.hourly, T, i0: idxNow(T, now), elev: j.elevation, tz: j.timezone }; }
   function parseEns(j, now) {
@@ -105,5 +124,5 @@
     return { hours, p1: win(1), p3: win(3), p6: win(6), p12: win(12), heavy, famTab };
   }
 
-  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, mergeExtra, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
+  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, doOpenMeteo, extraOM, mergeExtra, juntaInpe, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
 })(globalThis);

@@ -81,20 +81,21 @@ const lista = x => Array.isArray(x) ? x : [x];
 /* ---------- entrada ---------- */
 const pontos = JSON.parse(fs.readFileSync(path.join(DADOS, 'pontos.json'), 'utf8')).pontos;
 let placar = null; try { placar = JSON.parse(fs.readFileSync(path.join(DADOS, 'placar.json'), 'utf8')); } catch (e) { /* ainda não há */ }
+let wrf = null; try { wrf = JSON.parse(fs.readFileSync(path.join(DADOS, 'inpe', 'wrf.json'), 'utf8')); } catch (e) { /* robo/inpe.py ainda não rodou */ }
 const lats = pontos.map(p => p.lat), lons = pontos.map(p => p.lon);
 const { DET, ENSF } = Combina;
 
 console.log(`pontos: ${pontos.map(p => p.id).join(', ')}`);
 const [detP, ensP, rvP, ...extrasP] = await Promise.allSettled([
-  json(Combina.detUrl(lats, lons, DET.filter(d => !d[3]))),
+  json(Combina.detUrl(lats, lons, DET.filter(Combina.doOpenMeteo))),
   json(Combina.ensUrl(lats, lons)),
   json('https://api.rainviewer.com/public/weather-maps.json'),
-  ...DET.filter(d => d[3]).map(d => json(Combina.detUrl(lats, lons, [d]), 2))
+  ...DET.filter(Combina.extraOM).map(d => json(Combina.detUrl(lats, lons, [d]), 2))
 ]);
 if (detP.status !== 'fulfilled' && ensP.status !== 'fulfilled') { console.error('Open-Meteo indisponível:', detP.reason, ensP.reason); process.exit(1); }
 const detJ = detP.status === 'fulfilled' ? lista(detP.value) : null, ensJ = ensP.status === 'fulfilled' ? lista(ensP.value) : null;
 const rv = rvP.status === 'fulfilled' ? rvP.value : null;
-DET.filter(d => d[3]).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && detJ) lista(e.value).forEach((x, i) => Combina.mergeExtra(detJ[i], x, d[0])); else console.warn('extra sem dado:', d[0]); });
+DET.filter(Combina.extraOM).forEach((d, k) => { const e = extrasP[k]; if (e.status === 'fulfilled' && detJ) lista(e.value).forEach((x, i) => Combina.mergeExtra(detJ[i], x, d[0])); else console.warn('extra sem dado:', d[0]); });
 
 /* ---------- por ponto ---------- */
 const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar'];
@@ -108,7 +109,9 @@ const linhasPrev = [], linhasRadar = new Map(), linhasNow = [];
 for (const [i, pt] of pontos.entries()) {
   let N = null;
   if (rv) { try { N = await Nowcast.radar(rv, pt.lat, pt.lon, { images: false }); } catch (e) { console.warn(pt.id, 'nowcast:', e.message); } }
-  const D = detJ ? Combina.parseDet(detJ[i], agora) : null, E = ensJ ? Combina.parseEns(ensJ[i], agora) : null;
+  const D = detJ ? Combina.parseDet(detJ[i], agora) : null;
+  Combina.juntaInpe(D, wrf, pt.lat, pt.lon, agora);
+  const E = ensJ ? Combina.parseEns(ensJ[i], agora) : null;
   const verif = Combina.verify(N, D);
   const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), Combina.calibra(placar), Nowcast.rate);
 

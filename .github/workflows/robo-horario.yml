@@ -52,6 +52,8 @@ jobs:
 
       - name: Pontos (Campo Mourão + estações INMET até 150 km)
         run: python robo/pontos.py dados
+      - name: Modelo brasileiro WRF 7 km do INPE (1 rodada por dia; pula se já tem)
+        run: python robo/inpe.py dados
       - name: Previsões (modelos, ensembles e o próprio painel)
         run: node robo/previsao.mjs dados
       - name: Observações (INMET, CEMADEN, REDEMET)

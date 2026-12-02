@@ -66,6 +66,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   itens.push(['temp', 'Temperatura, máxima/mínima e rajadas de vento', `
     <ul>
       <li><b>Temperatura agora e em cada hora:</b> a mediana (o valor do meio) dos ${DET.length} modelos determinísticos. A mediana não se deixa levar por um modelo maluco.</li>
+      <li><b>Quais modelos:</b> 10 globais de centros de fora (via Open-Meteo) e o <b>WRF 7 km do INPE</b>, modelo brasileiro só da América do Sul. O WRF roda 1 vez por dia (00 UTC) e chega por volta das 3h da manhã; o robô baixa só a chuva, a temperatura e a rajada dos pontos dele, então ele só aparece a até 10 km desses pontos.${S.wrf ? ` Agora: rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}.` : ''}</li>
       <li><b>Máxima e mínima das próximas 24 h:</b> a maior e a menor dessas medianas hora a hora.</li>
       <li><b>Rajadas:</b> para cada modelo, a maior rajada das próximas 12 h; o aviso usa a mediana entre os modelos (45 km/h = "vento forte", 60 km/h = "ventania").</li>
     </ul>

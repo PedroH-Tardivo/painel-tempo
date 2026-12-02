@@ -6,7 +6,7 @@ Site estático (HTML + JS puro, sem build) publicado no GitHub Pages (https://pe
 - `index.html` — layout e CSS (tema escuro, fonte Barlow/Barlow Condensed). Carrega Leaflet 1.9.4 do cdnjs. Ordem: **Resumo** (linguagem simples para leigos) → agora em detalhe → mapa → células → previsão → **Placar** → severo → sondagem → oficial → mais mapas → **como calculamos** → fontes.
 - `thermo.js` — termodinâmica de sondagem: parcelas SB/ML/MU, CAPE/CIN (com temperatura virtual), LCL/LFC/EL, LI, K, TT, água precipitável, isotermas, bulbo úmido, cisalhamento, Bunkers, SRH, SCP, EHI, SHIP. Exporta `Thermo` (browser) ou `module.exports` (Node).
 - `nowcast.js` — leitura quantitativa do radar (RainViewer) e do satélite GOES-19 IR (NASA GIBS). `Nowcast.radar(rv, lat, lon, {images})`, `Nowcast.satellite(lat, lon)`, `irTiles/geoTiles` (camadas do mapa), `irPalette` (legenda).
-- `combina.js` — **lista de modelos (DET, ENSF), URLs do Open-Meteo, verificação de 2 h contra o radar e a combinação radar + ensembles**. É o mesmo código no site e no robô (Node), então a previsão registrada é a que o site mostra. Mudou a lista de modelos? Mude aqui.
+- `combina.js` — **lista de modelos (DET, ENSF; DET[3]: nada = Open-Meteo, 1 = Open-Meteo à parte, 'inpe' = WRF do robô, juntado por `juntaInpe`), URLs do Open-Meteo, verificação de 2 h contra o radar e a combinação radar + ensembles**. É o mesmo código no site e no robô (Node), então a previsão registrada é a que o site mostra. Mudou a lista de modelos? Mude aqui.
 - `app.js` — carrega dados, chama `Combina`, desenha a interface.
 - `como.js` — seção "Como cada número é calculado" (método, números usados agora e confiabilidade de cada item). O `app.js` guarda tudo num bloco fechado e chama `renderComo({ S, $, esc, … })`. **Mudou um cálculo? Atualize o texto aqui.** Os números da tela têm links `#como-<id>` que abrem o item.
 - `tempo-agora.html` — versão arquivo único (os 5 JS embutidos). **Não editar à mão**: gerar com `python3 gerar-arquivo-unico.py` depois de mexer em index.html/JS.
@@ -22,7 +22,7 @@ e abrir http://localhost:8000. Não abrir via `file://`. Para testar o placar co
 Robô local (pasta de trabalho fora do repo, ex. no scratchpad):
 ```
 pip install -r robo/requirements.txt && npm ci --prefix robo
-python robo/pontos.py DIR && node robo/previsao.mjs DIR && python robo/observacoes.py DIR && python robo/verifica.py DIR
+python robo/pontos.py DIR && python robo/inpe.py DIR && node robo/previsao.mjs DIR && python robo/observacoes.py DIR && python robo/verifica.py DIR
 python robo/satelite.py DIR_PRODUTOS
 ```
 
@@ -31,6 +31,7 @@ python robo/satelite.py DIR_PRODUTOS
 - RainViewer: `api.rainviewer.com/public/weather-maps.json` + tiles. Plano grátis força a paleta "Universal Blue" (código 2); `nowcast.js` converte cor → dBZ (índice do array = dBZ). Zoom máximo útil: 7. **Limite: 500 tiles/min e rajada de 300 por IP** — o mapa só mantém o quadro visível e o próximo (tiles têm cache de 48 h).
 - NASA GIBS: IR `GOES-East_ABI_Band13_Clean_Infrared` (`GoogleMapsCompatible_Level6`, PNG) e cor real `GOES-East_ABI_GeoColor` (`GoogleMapsCompatible_Level7`, `.jpg`), URL `.../{tempo ISO}/{matriz}/{z}/{linha=y}/{coluna=x}` (y antes de x). Tempos de 10 em 10 min, atraso ~30 min. Paleta IR em `colormaps/v1.3/Clean_Longwave_Infrared_Window_Band.xml` (°C).
 - Mapa de fundo: Esri `server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_{Base,Reference}/MapServer/tile/{z}/{y}/{x}` (a CARTO passou a exigir chave em 2026).
+- INPE/CPTEC (modelo brasileiro **WRF 7 km**, rodada 00 UTC, pronta até +60 h ~06 UTC): `dataserver.cptec.inpe.br/dataserver_modelos/wrf/ams_07km/brutos/AAAA/MM/DD/00/WRF_cpt_07KM_{rodada}_{alvo}.{inv,grib2}`, um GRIB2 (~200 MB) por hora com `.inv` (posição de cada campo): o robô baixa só `APCP` (acumulado desde 0 h), `TMP 2 m` e `GUST` por Range (~2 MB/hora) e decodifica com `eccodes` (complex packing). Eta 8 km e MONAN 10 km também estão lá (ver `IDEIAS.md`), ainda não usados.
 - INMET: `apiprevmet3.inmet.gov.br/avisos/ativos` (filtrar por `geocodes` IBGE), `/previsao/{ibge}`, `/estacao/proxima/{ibge}` (só a ÚLTIMA hora da estação mais próxima; `HR_MEDICAO` em UTC marca o fim da hora; `CHUVA` em mm). Lista de estações: `apitempo.inmet.gov.br/estacoes/T` (IBGE em `CD_WSI`, 4º bloco, 7 primeiros dígitos). Campo Mourão não tem estação automática operando: as mais próximas são Nova Tebas (A822, 61 km), Goioerê (A825), Maringá (A835), Cidade Gaúcha (A869), Laranjeiras do Sul (B804).
 - IBGE: `servicodados.ibge.gov.br/api/v1/localidades/...` para achar o código do município.
 - Produtos do robô: `raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/{dados|produtos}/...` (CORS liberado, cache de 5 min).
@@ -38,7 +39,7 @@ python robo/satelite.py DIR_PRODUTOS
 
 ## O robô (GitHub Actions)
 Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
-- `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
+- `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `inpe.py` (WRF; 1×/dia, pula se já tem) → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
 - `robo-produtos.yml` (cron `2-59/5`): `satelite.py` e **force-push** de um commit só na branch **`produtos`** (sem histórico).
 
 Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
@@ -47,6 +48,7 @@ Arquivos da branch `dados` (CSV por dia UTC, só acrescenta):
 - `radar/AAAA/MM/DD.csv` — cada quadro do RainViewer sobre cada ponto: dBZ (raio ~4 km), mm/h em ~4 km e em 15 km.
 - `nowcast/AAAA/MM/DD.csv` — o que o nowcast disse: chovendo, chegada (min), fim (min), chance em 60 min.
 - `obs/AAAA/MM/DD.csv` — chuva por hora: `inmet`, `cemaden`, e `stsc` (nº de trovoadas REDEMET a ≤30 km).
+- `inpe/wrf.json` — WRF 7 km do INPE nos pontos: `rodada`, `horas` (fim da hora, UTC), `pontos[id].{mm,t2m,rajada}`. O site usa no ponto do robô a até 10 km; rodada com mais de 36 h é ignorada.
 - `placar.json` — lido pelo site (ver formato em `robo/verifica.py`): `pesos[FAM][banda]`, `calibracao`, `fontes` (métricas 7d/30d por prazo), `nowcast`, `erros` (texto pronto), `pontos`.
 - `historico/diario.csv` — resumo diário por fonte e prazo.
 

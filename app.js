@@ -61,12 +61,17 @@ const LEV_EC = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100];
 const ll = () => `latitude=${LOC.lat.toFixed(4)}&longitude=${LOC.lon.toFixed(4)}&timezone=auto`;
 
 async function loadDet() {
-  const extra = DET.filter(d => d[3]);
+  const extra = DET.filter(Combina.extraOM);
   // Modelos extras (passo de 3–6 h, às vezes lentos) vão em pedidos à parte: se falharem, os principais seguem.
-  const [j, ...ex] = await Promise.all([getJ(Combina.detUrl(LOC.lat, LOC.lon, DET.filter(d => !d[3])), 40000), ...extra.map(d => getJ(Combina.detUrl(LOC.lat, LOC.lon, [d]), 40000).catch(() => null))]);
+  // O WRF do INPE (modelo brasileiro) vem do robô: só existe nos pontos dele (Campo Mourão e estações até 150 km).
+  const [j, wrf, ...ex] = await Promise.all([getJ(Combina.detUrl(LOC.lat, LOC.lon, DET.filter(Combina.doOpenMeteo)), 40000),
+    getJ(DADOS + 'inpe/wrf.json?t=' + Math.floor(Date.now() / 300000), 20000, 1).catch(() => null),
+    ...extra.map(d => getJ(Combina.detUrl(LOC.lat, LOC.lon, [d]), 40000).catch(() => null))]);
   ex.forEach((e, k) => Combina.mergeExtra(j, e, extra[k][0]));
   S.tz = j.timezone || S.tz; S.det = Combina.parseDet(j, Date.now());
-  setStatus('Modelos determinísticos', true, `${DET.filter(([m]) => (j.hourly['precipitation_' + m] || []).some(v => v != null)).length} de ${DET.length} modelos`);
+  S.wrf = Combina.juntaInpe(S.det, wrf, LOC.lat, LOC.lon, Date.now());
+  const n = DET.filter(([m]) => (S.det.h['precipitation_' + m] || []).some(v => v != null)).length;
+  setStatus('Modelos determinísticos', true, `${n} de ${DET.length} modelos · WRF do INPE: ${S.wrf ? `rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}` + (S.wrf.km > 1 ? ` (ponto ${S.wrf.nome}, ${f0(S.wrf.km)} km)` : '') : wrf ? 'só a até 10 km dos pontos do robô' : 'sem dado'}`);
 }
 async function loadEns() {
   S.ens = Combina.parseEns(await getJ(Combina.ensUrl(LOC.lat, LOC.lon)), Date.now());
@@ -519,8 +524,8 @@ function renderModels() {
   const sum = (a, j0, j1) => a.slice(j0, j1 + 1).reduce((s, v) => s + (v || 0), 0);
   let h = '<table class="heat"><thead><tr><th>Modelo</th>' + cols.map(j => `<th style="text-align:center">${fmtHH(D.T[j] - 3600e3)}</th>`).join('') + '<th>12h</th><th>24h</th><th>Trovoada?</th></tr></thead><tbody>';
   for (const [m, label] of DET) { const a = D.h['precipitation_' + m]; if (!a || a.every(v => v == null)) continue; const wc = D.h['weather_code_' + m] || [];
-    h += `<tr><td>${label}</td>${cols.map(j => cell(a[j])).join('')}<td>${f1(sum(a, D.i0 + 1, D.i0 + 12))}</td><td>${f1(sum(a, D.i0 + 1, D.i0 + 24))}</td><td>${wc.slice(D.i0 + 1, D.i0 + 13).some(v => v >= 95) ? 'sim' : 'não'}</td></tr>`; }
-  $('models').innerHTML = h + '</tbody></table><p class="mut xs">Coluna = chuva na hora que começa no horário indicado.</p>';
+    h += `<tr><td>${label}</td>${cols.map(j => cell(a[j])).join('')}<td>${f1(sum(a, D.i0 + 1, D.i0 + 12))}</td><td>${f1(sum(a, D.i0 + 1, D.i0 + 24))}</td><td>${!wc.length ? '<span class="mut">—</span>' : wc.slice(D.i0 + 1, D.i0 + 13).some(v => v >= 95) ? 'sim' : 'não'}</td></tr>`; }
+  $('models').innerHTML = h + '</tbody></table><p class="mut xs">Coluna = chuva na hora que começa no horário indicado.' + (S.wrf ? ` WRF 7 km (INPE) = modelo brasileiro, rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)} (1 por dia; chega ~3h da manhã, horário de Brasília).` : '') + '</p>';
 }
 
 /* ---------------- placar do robô ---------------- */

@@ -257,7 +257,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   </div>
 </section>
 
-<footer>Radar: RainViewer (radares nacionais). Satélite: NOAA GOES-19 via NASA GIBS e NOAA STAR. Modelos e ensembles: Open-Meteo (ECMWF IFS 9 km, AIFS, GFS, ICON, UKMO, GEM, ARPEGE, JMA). Avisos, previsão e estações: INMET. Cálculos de sondagem validados contra o MetPy. Probabilidade não é certeza; para o seu ponto exato, o radar das últimas 1–2 horas é o que mais vale.</footer>
+<footer>Radar: RainViewer (radares nacionais). Satélite: NOAA GOES-19 via NASA GIBS e NOAA STAR. Modelos e ensembles: Open-Meteo (ECMWF IFS 9 km, AIFS, GFS, ICON, UKMO, GEM, ARPEGE, JMA, CMA, AIGFS) e o modelo brasileiro WRF 7 km do INPE/CPTEC (baixado pelo robô). Avisos, previsão e estações: INMET. Cálculos de sondagem validados contra o MetPy. Probabilidade não é certeza; para o seu ponto exato, o radar das últimas 1–2 horas é o que mais vale.</footer>
 
 <dialog id="dlgLoc"><h2 style="margin-top:0">Escolher local</h2>
   <form id="locForm" style="display:flex;gap:8px"><input type="search" id="locQ" placeholder="Cidade (ex.: Maringá)" autocomplete="off" aria-label="Cidade"><button type="submit">Buscar</button></form>
@@ -745,10 +745,12 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
    (peso pela verificação das últimas 2 h contra o radar, sem calibração). */
 (function (G) {
   'use strict';
-  // [id Open-Meteo, rótulo, família de ensemble correspondente, extra?]. Extras: pedidos à parte e opcionais.
+  // [id, rótulo, família de ensemble correspondente, origem]. Origem: nada = Open-Meteo (pedido principal);
+  // 1 = Open-Meteo em pedido à parte e opcional; 'inpe' = modelo brasileiro baixado pelo robô (inpe/wrf.json na branch dados).
   const DET = [['ecmwf_ifs', 'ECMWF 9 km', 'ECMWF'], ['ecmwf_aifs025_single', 'AIFS (IA)', 'AIFS'], ['gfs_seamless', 'GFS', 'GFS'], ['icon_seamless', 'ICON', 'ICON'],
     ['ukmo_seamless', 'UKMO', 'UKMO'], ['gem_seamless', 'GEM', 'GEM'], ['meteofrance_seamless', 'ARPEGE', null], ['jma_seamless', 'JMA', null],
-    ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1]];
+    ['cma_grapes_global', 'CMA (China)', null, 1], ['ncep_aigfs025', 'AIGFS (IA)', null, 1],
+    ['inpe_wrf', 'WRF 7 km (INPE)', null, 'inpe']];
   // [sufixo das chaves de membros, família]
   const ENSF = [['ecmwf_ifs025_ensemble', 'ECMWF'], ['ecmwf_aifs025_ensemble', 'AIFS'], ['ncep_gefs025', 'GFS'], ['icon_seamless_eps', 'ICON'], ['ukmo_global_ensemble_20km', 'UKMO'], ['gem_global_ensemble', 'GEM']];
   const ENS_MODELS = 'ecmwf_ifs025,ecmwf_aifs025,gfs025,icon_seamless,ukmo_global_ensemble_20km,gem_global_ensemble';
@@ -767,6 +769,23 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     if (!e || !e.hourly || !j || e.hourly.time.length !== j.hourly.time.length) return;
     for (const k in e.hourly) if (k !== 'time') j.hourly[k.endsWith('_' + id) ? k : k + '_' + id] = e.hourly[k];
   }
+  const doOpenMeteo = d => !d[3], extraOM = d => d[3] === 1;
+
+  /* Junta o WRF do INPE (série por hora gravada pelo robô) aos determinísticos de um ponto.
+     Usa o ponto do robô mais perto (até 10 km); rodada com mais de 36 h fica de fora. */
+  function juntaInpe(D, wrf, lat, lon, now) {
+    if (!D || !wrf || !wrf.pontos || !Array.isArray(wrf.horas)) return null;
+    if (!(now - Date.parse(String(wrf.rodada).replace('Z', ':00Z')) <= 36 * 3600e3)) return null;
+    const km = (a, b, c, d) => { const R = Math.PI / 180, x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return 6371 * Math.hypot(x, y); };
+    let best = null, bd = 10;
+    for (const [id, p] of Object.entries(wrf.pontos)) { const d = km(lat, lon, p.lat, p.lon); if (d <= bd) { bd = d; best = { id, ...p }; } }
+    if (!best) return null;
+    const pos = new Map(wrf.horas.map((t, k) => [Date.parse(t.replace('Z', ':00Z')), k]));
+    const serie = a => D.T.map(t => { const k = pos.get(t); return k == null || !a ? null : a[k]; });
+    D.h.precipitation_inpe_wrf = serie(best.mm); D.h.temperature_2m_inpe_wrf = serie(best.t2m); D.h.wind_gusts_10m_inpe_wrf = serie(best.rajada);
+    return { ponto: best.id, nome: best.nome, km: bd, rodada: wrf.rodada };
+  }
+
   const idxNow = (T, now) => { let i0 = 0; for (let i = 0; i < T.length; i++) if (T[i] <= now) i0 = i; return i0; };
   function parseDet(j, now) { const off = j.utc_offset_seconds || 0, T = j.hourly.time.map(t => ep(t, off)); return { h: j.hourly, T, i0: idxNow(T, now), elev: j.elevation, tz: j.timezone }; }
   function parseEns(j, now) {
@@ -845,7 +864,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { hours, p1: win(1), p3: win(3), p6: win(6), p12: win(12), heavy, famTab };
   }
 
-  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, mergeExtra, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
+  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, doOpenMeteo, extraOM, mergeExtra, juntaInpe, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
 })(globalThis);
 
 </script>
@@ -913,12 +932,17 @@ const LEV_EC = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100];
 const ll = () => `latitude=${LOC.lat.toFixed(4)}&longitude=${LOC.lon.toFixed(4)}&timezone=auto`;
 
 async function loadDet() {
-  const extra = DET.filter(d => d[3]);
+  const extra = DET.filter(Combina.extraOM);
   // Modelos extras (passo de 3–6 h, às vezes lentos) vão em pedidos à parte: se falharem, os principais seguem.
-  const [j, ...ex] = await Promise.all([getJ(Combina.detUrl(LOC.lat, LOC.lon, DET.filter(d => !d[3])), 40000), ...extra.map(d => getJ(Combina.detUrl(LOC.lat, LOC.lon, [d]), 40000).catch(() => null))]);
+  // O WRF do INPE (modelo brasileiro) vem do robô: só existe nos pontos dele (Campo Mourão e estações até 150 km).
+  const [j, wrf, ...ex] = await Promise.all([getJ(Combina.detUrl(LOC.lat, LOC.lon, DET.filter(Combina.doOpenMeteo)), 40000),
+    getJ(DADOS + 'inpe/wrf.json?t=' + Math.floor(Date.now() / 300000), 20000, 1).catch(() => null),
+    ...extra.map(d => getJ(Combina.detUrl(LOC.lat, LOC.lon, [d]), 40000).catch(() => null))]);
   ex.forEach((e, k) => Combina.mergeExtra(j, e, extra[k][0]));
   S.tz = j.timezone || S.tz; S.det = Combina.parseDet(j, Date.now());
-  setStatus('Modelos determinísticos', true, `${DET.filter(([m]) => (j.hourly['precipitation_' + m] || []).some(v => v != null)).length} de ${DET.length} modelos`);
+  S.wrf = Combina.juntaInpe(S.det, wrf, LOC.lat, LOC.lon, Date.now());
+  const n = DET.filter(([m]) => (S.det.h['precipitation_' + m] || []).some(v => v != null)).length;
+  setStatus('Modelos determinísticos', true, `${n} de ${DET.length} modelos · WRF do INPE: ${S.wrf ? `rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}` + (S.wrf.km > 1 ? ` (ponto ${S.wrf.nome}, ${f0(S.wrf.km)} km)` : '') : wrf ? 'só a até 10 km dos pontos do robô' : 'sem dado'}`);
 }
 async function loadEns() {
   S.ens = Combina.parseEns(await getJ(Combina.ensUrl(LOC.lat, LOC.lon)), Date.now());
@@ -1371,8 +1395,8 @@ function renderModels() {
   const sum = (a, j0, j1) => a.slice(j0, j1 + 1).reduce((s, v) => s + (v || 0), 0);
   let h = '<table class="heat"><thead><tr><th>Modelo</th>' + cols.map(j => `<th style="text-align:center">${fmtHH(D.T[j] - 3600e3)}</th>`).join('') + '<th>12h</th><th>24h</th><th>Trovoada?</th></tr></thead><tbody>';
   for (const [m, label] of DET) { const a = D.h['precipitation_' + m]; if (!a || a.every(v => v == null)) continue; const wc = D.h['weather_code_' + m] || [];
-    h += `<tr><td>${label}</td>${cols.map(j => cell(a[j])).join('')}<td>${f1(sum(a, D.i0 + 1, D.i0 + 12))}</td><td>${f1(sum(a, D.i0 + 1, D.i0 + 24))}</td><td>${wc.slice(D.i0 + 1, D.i0 + 13).some(v => v >= 95) ? 'sim' : 'não'}</td></tr>`; }
-  $('models').innerHTML = h + '</tbody></table><p class="mut xs">Coluna = chuva na hora que começa no horário indicado.</p>';
+    h += `<tr><td>${label}</td>${cols.map(j => cell(a[j])).join('')}<td>${f1(sum(a, D.i0 + 1, D.i0 + 12))}</td><td>${f1(sum(a, D.i0 + 1, D.i0 + 24))}</td><td>${!wc.length ? '<span class="mut">—</span>' : wc.slice(D.i0 + 1, D.i0 + 13).some(v => v >= 95) ? 'sim' : 'não'}</td></tr>`; }
+  $('models').innerHTML = h + '</tbody></table><p class="mut xs">Coluna = chuva na hora que começa no horário indicado.' + (S.wrf ? ` WRF 7 km (INPE) = modelo brasileiro, rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)} (1 por dia; chega ~3h da manhã, horário de Brasília).` : '') + '</p>';
 }
 
 /* ---------------- placar do robô ---------------- */
@@ -1733,6 +1757,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   itens.push(['temp', 'Temperatura, máxima/mínima e rajadas de vento', `
     <ul>
       <li><b>Temperatura agora e em cada hora:</b> a mediana (o valor do meio) dos ${DET.length} modelos determinísticos. A mediana não se deixa levar por um modelo maluco.</li>
+      <li><b>Quais modelos:</b> 10 globais de centros de fora (via Open-Meteo) e o <b>WRF 7 km do INPE</b>, modelo brasileiro só da América do Sul. O WRF roda 1 vez por dia (00 UTC) e chega por volta das 3h da manhã; o robô baixa só a chuva, a temperatura e a rajada dos pontos dele, então ele só aparece a até 10 km desses pontos.${S.wrf ? ` Agora: rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}.` : ''}</li>
       <li><b>Máxima e mínima das próximas 24 h:</b> a maior e a menor dessas medianas hora a hora.</li>
       <li><b>Rajadas:</b> para cada modelo, a maior rajada das próximas 12 h; o aviso usa a mediana entre os modelos (45 km/h = "vento forte", 60 km/h = "ventania").</li>
     </ul>
