@@ -317,21 +317,37 @@ def chegada_chao(now_rows, pluvio_rows):
     Só conta a previsão em que:
       - o nowcast não dizia "chovendo" e o pluviômetro estava seco nos 30 min antes;
       - há medição antes (até 90 min antes) e depois do fim da janela de 3 h (o pluviômetro estava mandando dado);
-      - a medição com chuva veio ≤CHAO_GAP min depois da anterior (senão não se sabe quando começou).
+      - dá para saber quando começou: o aparelho é "fino" (já mandou dado fora da hora cheia) ou a medição com
+        chuva veio ≤CHAO_GAP min depois da anterior do mesmo aparelho.
+    Como os pluviômetros do CEMADEN mandam (visto em 02/12/2026): seco, 1 medição por hora (sempre no mesmo minuto,
+    ex. :10); quando a báscula vira, mandam no bloco de 10 min em que virou (ex. 20:40). Então nesses aparelhos o
+    começo é conhecido com ~10 min de precisão mesmo com a medição seca anterior 50 min antes. Já os que só mandam de
+    hora em hora (estações de outras redes) não dizem quando começou: a chuva desses só conta se a anterior era recente.
     Atenção: o pluviômetro marca a partir de 0,2 mm (uma "báscula"); chuva fraca leva alguns minutos para chegar
     nisso, então espera-se um viés positivo de alguns minutos contra o radar. E o pluviômetro é um ponto: chuva que
     passou a 2 km (o radar conta) pode não cair nele — por isso o "alarme falso" daqui é mais alto que o do radar."""
-    med = collections.defaultdict(list)  # ponto → [(t, mm)]
+    med = collections.defaultdict(set)  # ponto → {(t, mm, aparelho)}
     for r in pluvio_rows:
         v, d = num(r.get('mm')), num(r.get('km'))
         if v is None or (d is not None and d > CHAO_KM):
             continue
-        med[r['ponto']].append((parse_iso(r['datahora']), v))
-    for k in med:
-        med[k].sort()
-    vistos, itens, falsos, sem_aviso, casos_sem, descartados, gaps = set(), [], 0, 0, 0, 0, []
-    for ms in med.values():  # intervalo entre medições durante a chuva (para saber a precisão do começo)
-        gaps += [(b[0] - a[0]).total_seconds() / 60 for a, b in zip(ms, ms[1:]) if b[1] > 0 and a[1] > 0]
+        med[r['ponto']].add((parse_iso(r['datahora']), v, r.get('estacao') or '?'))
+    med = {k: sorted(v) for k, v in med.items()}
+    por_ap = collections.defaultdict(list)  # aparelho → [(t, mm)]
+    for ms in med.values():
+        for t, v, e in ms:
+            por_ap[e].append((t, v))
+    gaps, finos, anterior = [], set(), {}  # anterior[(aparelho, t)] = minutos desde a medição anterior do aparelho
+    for e, ms in por_ap.items():
+        ms = sorted(set(ms))
+        for a, b in zip(ms, ms[1:]):
+            g = (b[0] - a[0]).total_seconds() / 60
+            anterior[(e, b[0])] = g
+            if g < 55:
+                finos.add(e)
+            if a[1] > 0 and b[1] > 0:
+                gaps.append(g)  # intervalo durante a chuva
+    vistos, itens, falsos, sem_aviso, casos_sem, descartados = set(), [], 0, 0, 0, 0
     for r in now_rows:
         k = (r['ponto'], r['quadro'])
         if k in vistos or r.get('movimento') != '1' or r.get('chovendo') != '0' or r['ponto'] not in med:
@@ -339,17 +355,18 @@ def chegada_chao(now_rows, pluvio_rows):
         vistos.add(k)
         t0, ms = parse_iso(r['quadro']), med[r['ponto']]
         mins = lambda t: (t - t0).total_seconds() / 60
-        if not any(-90 <= mins(t) <= 0 for t, _ in ms) or not any(mins(t) >= 180 for t, _ in ms):
+        if not any(-90 <= mins(t) <= 0 for t, _, _ in ms) or not any(mins(t) >= 180 for t, _, _ in ms):
             continue  # pluviômetro sem dado em volta da previsão (ou a janela ainda não fechou)
-        if any(-30 < mins(t) <= 0 and v > 0 for t, v in ms):
+        if any(-30 < mins(t) <= 0 and v > 0 for t, v, _ in ms):
             continue  # já chovia no chão
-        i = next((j for j, (t, v) in enumerate(ms) if 0 < mins(t) <= 180 and v > 0), None)
+        mol = next(((t, e) for t, v, e in ms if 0 < mins(t) <= 180 and v > 0), None)
         ini = None
-        if i is not None:
-            if i == 0 or mins(ms[i][0]) - mins(ms[i - 1][0]) > CHAO_GAP:
+        if mol is not None:
+            t, e = mol
+            if e not in finos and anterior.get((e, t), 1e9) > CHAO_GAP:
                 descartados += 1
                 continue
-            ini = mins(ms[i][0])
+            ini = mins(t)
         if r['eta_min'] not in ('', None):
             eta = float(r['eta_min'])
             if ini is None:
@@ -369,7 +386,7 @@ def chegada_chao(now_rows, pluvio_rows):
             'chao_na_faixa': round(sum(fx) / len(fx), 3) if fx else None, 'chao_falso_alarme': falsos,
             'chao_chuva_sem_aviso': sem_aviso, 'chao_casos_sem_horario': casos_sem, 'chao_descartados': descartados,
             'chao_intervalo_min': round(gaps[len(gaps) // 2]) if gaps else None, 'chao_por_prazo': por_faixa_de_prazo(itens),
-            'chao_pontos': len(med)}
+            'chao_pontos': len(med), 'chao_aparelhos': len(por_ap), 'chao_aparelhos_finos': len(finos)}
 
 
 FORCA_DBZ = (20, 30, 40, 50)  # mesma régua do nowcast.js: 1 fraca, 2 moderada, 3 forte, 4 muito forte
