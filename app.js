@@ -157,7 +157,7 @@ async function loadPluv() {
   S.pluv = null; const K = 'Pluviômetros CEMADEN (pelo robô)';
   const pts = (await getJ(DADOS + 'pontos.json?t=' + Math.floor(Date.now() / 3600000), 20000, 1)).pontos || [];
   const p = pts.map(x => ({ ...x, d: kmBetween(LOC.lat, LOC.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d)[0];
-  if (!p || p.d > 15) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão e estações do INMET até 150 km)'); return; }
+  if (!p || p.d > 15) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
   const dia = ms => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '/'), v = Math.floor(Date.now() / 300000);
   const txts = await Promise.all([Date.now() - 864e5, Date.now()].map(ms => fetch(DADOS + 'obs/' + dia(ms) + '.csv?t=' + v).then(r => r.ok ? r.text() : '').catch(() => '')));
   const horas = [];

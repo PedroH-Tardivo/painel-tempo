@@ -123,7 +123,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   /* Pluviômetros do CEMADEN */
   const PV = S.pluv, uPV = PV && PV.horas[PV.horas.length - 1];
   itens.push(['pluv', 'Pluviômetros da cidade (CEMADEN)', `
-    <p><b>De onde vem:</b> a rede de pluviômetros do CEMADEN (Centro Nacional de Monitoramento e Alertas de Desastres), que inclui a estação do Simepar em Campo Mourão. Só o robô consegue ler (precisa de login, e a senha não pode ficar no site). Ele soma a chuva de cada hora fechada e grava; o site lê o que o robô gravou. Por isso chega com <b>1 a 1,5 h de atraso</b> e só existe perto dos pontos do robô (Campo Mourão e as cidades das estações do INMET até 150 km).</p>
+    <p><b>De onde vem:</b> a rede de pluviômetros do CEMADEN (Centro Nacional de Monitoramento e Alertas de Desastres), que inclui a estação do Simepar em Campo Mourão. Só o robô consegue ler (precisa de login, e a senha não pode ficar no site). Ele soma a chuva de cada hora fechada e grava; o site lê o que o robô gravou. Por isso chega com <b>1 a 1,5 h de atraso</b> e só existe perto dos pontos do robô (Campo Mourão, as cidades das estações do INMET até 150 km e ~30 cidades com pluviômetro do CEMADEN até 200 km).</p>
     <ol>
       <li><b>Valor usado</b> = o do meio (mediana) entre os aparelhos da cidade; com 2, a média. Assim um aparelho que marca demais ou de menos não puxa o número sozinho.</li>
       <li><b>(x)</b> = aparelho fora da conta: nos últimos 14 dias marcou 0 em pelo menos 2 horas em que os outros marcaram 2 mm ou mais (parece entupido ou travado).</li>
