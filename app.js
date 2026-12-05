@@ -356,6 +356,10 @@ function renderResumo() {
   let tNow = null, tMax = null, tMin = null;
   if (D) { const col = k => D.h ? DET.map(([m]) => (D.h['temperature_2m_' + m] || [])[k]) : []; tNow = median(col(D.i0)); const fut = []; for (let k = D.i0; k <= D.i0 + 24 && k < D.T.length; k++) fut.push(median(col(k))); tMax = Math.max(...fut.filter(Number.isFinite)); tMin = Math.min(...fut.filter(Number.isFinite)); }
   $('ricon').textContent = icon; $('rbig').textContent = big; $('rsub').textContent = sub;
+  // Céu vivo: a cor do topo da página acompanha o tempo de agora (cores no index.html, html[data-ceu])
+  const dia = isDay(Date.now()), ceu = icon === '⛈️' ? 'temporal' : ['🌧️', '🌦️'].includes(icon) ? (dia ? 'chuva' : 'noitechuva') : !dia ? 'noite' : ['☀️', '⛅', '🌤️'].includes(icon) ? 'dia' : 'nublado';
+  document.documentElement.dataset.ceu = ceu;
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = { dia: '#174f86', nublado: '#34485b', chuva: '#2a4054', temporal: '#3a3156', noite: '#13254a', noitechuva: '#1b2a3c' }[ceu];
   S.narr = narra(); const PA = placarAqui(), fr = S.narr ? Narrativa.frases(S.narr, { fmtT, talvez: PA && PA.nowcast && PA.nowcast.talvez && PA.nowcast.talvez.talvez }) : [];
   $('rnarr').innerHTML = fr.map(f => `<li data-id="${esc(f.id)}">${esc(f.texto)} <span class="grau">${esc(GRAU[f.grau] || '')}</span></li>`).join(''); $('rnarr').hidden = !fr.length;
   renderGrafico(N);
