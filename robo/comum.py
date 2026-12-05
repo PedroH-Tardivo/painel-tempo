@@ -78,21 +78,31 @@ def ler_csvs(base, pasta, dias):
 
 
 def acrescentar_csv(arq, campos, linhas, chave):
-    """Acrescenta linhas a um CSV diário sem repetir a chave (tupla de campos)."""
+    """Acrescenta linhas a um CSV diário sem repetir a chave (tupla de campos).
+    Se o arquivo do dia já existe com OUTRO cabeçalho (colunas novas), grava num irmão DD_2.csv, DD_3.csv…
+    com o cabeçalho certo (ler_csvs lê todos); a chave não se repete entre os irmãos."""
     if not linhas:
         return 0
     arq = pathlib.Path(arq)
     arq.parent.mkdir(parents=True, exist_ok=True)
-    ja = set()
-    if arq.exists():
-        with open(arq, newline='', encoding='utf-8') as f:
-            for r in csv.DictReader(f):
-                ja.add(tuple(r[c] for c in chave))
+    ja, destino = set(), None
+    for k in range(1, 50):
+        irmao = arq if k == 1 else arq.with_name(f'{arq.stem}_{k}{arq.suffix}')
+        if not irmao.exists():
+            destino = destino or irmao
+            break
+        with open(irmao, newline='', encoding='utf-8') as f:
+            leitor = csv.DictReader(f)
+            if leitor.fieldnames == campos and destino is None:
+                destino = irmao
+            for r in leitor:
+                if all(c in r for c in chave):
+                    ja.add(tuple(r[c] for c in chave))
     novas = [l for l in linhas if tuple(str(l[c]) for c in chave) not in ja]
-    if not novas:
+    if not novas or destino is None:
         return 0
-    novo = not arq.exists()
-    with open(arq, 'a', newline='', encoding='utf-8') as f:
+    novo = not destino.exists()
+    with open(destino, 'a', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=campos, lineterminator='\n')
         if novo:
             w.writeheader()

@@ -31,7 +31,7 @@ CAMPOS = ['alvo', 'ponto', 'fonte', 'mm', 'detalhe']
 CAMPOS_PLUVIO = ['datahora', 'ponto', 'estacao', 'mm', 'km']
 PLUVIO_KM = 5  # medições cruas guardadas só dos pluviômetros a ≤5 km do ponto (chegada da chuva conferida no chão)
 PLUVIO = []    # preenchido por pluviometros(): {datahora, ponto, estacao, mm, km}
-CAMPOS_TEMPO = ['alvo', 'ponto', 't2m', 't2m_max', 't2m_min', 'rajada_kmh', 'vento_kmh']
+CAMPOS_TEMPO = ['alvo', 'ponto', 't2m', 't2m_max', 't2m_min', 'rajada_kmh', 'vento_kmh', 'vento_dir', 'pressao_hpa', 'umidade', 'orvalho']
 TEMPO = []     # preenchido por inmet(): temperatura e vento da última hora da estação
 
 
@@ -62,7 +62,9 @@ def inmet(pontos):
         t = dt.datetime.strptime(f"{d['DT_MEDICAO']} {hr}", '%Y-%m-%d %H%M').replace(tzinfo=dt.timezone.utc)
         out.append({'alvo': iso_min(t), 'ponto': p['id'], 'fonte': 'inmet', 'mm': mm, 'detalhe': ''})
         tv = {'t2m': num(d.get('TEM_INS')), 't2m_max': num(d.get('TEM_MAX')), 't2m_min': num(d.get('TEM_MIN')),
-              'rajada_kmh': _kmh(d.get('VEN_RAJ')), 'vento_kmh': _kmh(d.get('VEN_VEL'))}
+              'rajada_kmh': _kmh(d.get('VEN_RAJ')), 'vento_kmh': _kmh(d.get('VEN_VEL')),
+              # desde 05/12: para conferir frente fria (vento virando, pressão subindo, ar secando); pressão da estação, não ao nível do mar
+              'vento_dir': num(d.get('VEN_DIR')), 'pressao_hpa': num(d.get('PRE_INS')), 'umidade': num(d.get('UMD_INS')), 'orvalho': num(d.get('PTO_INS'))}
         if tv['t2m'] is not None or tv['rajada_kmh'] is not None:
             TEMPO.append({'alvo': iso_min(t), 'ponto': p['id'], **{k: '' if v is None else v for k, v in tv.items()}})
     return out
