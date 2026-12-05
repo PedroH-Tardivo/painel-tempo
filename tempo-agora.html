@@ -674,11 +674,11 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   /* Cenários no ponto: cada campo de movimento (pares de quadros diferentes) × velocidade ×0,85/1/1,15 × direção
      −15°/0/+15° (36 cenários com 4 campos). Para cada um, de 5 em 5 min até 3 h: dBZ a ~2 km (régua de "chovendo") e
      mm/h médio a ~4 km, e a posição (p, em px do quadro atual) de onde vem a chuva daquele passo. Chegada, fim, força,
-     o gráfico do Resumo e a origem da chuva saem daqui. */
+     o gráfico do Resumo e a origem da chuva saem daqui. fvs (opcional, só a sombra do robô) troca os fatores de velocidade. */
   const PASSOS = 36; // 5, 10, …, 180 min (índice 0 = agora)
-  function cenarios(F0, mvs, X, Y) {
+  function cenarios(F0, mvs, X, Y, fvs) {
     const out = [], d0 = dmax(F0, X, Y, 1), r0 = meanRate(F0, X, Y, 2);
-    for (const mv of mvs) for (const fv of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
+    for (const mv of mvs) for (const fv of fvs || [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
       const d = [d0], r = [r0], p = [[X, Y]];
       for (let t = 5; t <= 180; t += 5) { const [sx, sy] = backtrackP(mv, X, Y, t, fv, a * RAD); d.push(dmax(F0, sx, sy, 1)); r.push(meanRate(F0, sx, sy, 2)); p.push([sx, sy]); }
       out.push({ d, r, p });
@@ -901,14 +901,48 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       const v = mv.vAt(x, y); arrows.push({ from: g.toLL(x, y), to: g.toLL(x + v[0] * 60, y + v[1] * 60), spd: Math.round(Math.hypot(v[0], v[1]) * g.kmpx * 60) });
     }
     const gv = mv && mv.vAt(X, Y);
+    // chegada em sombra (frente B1): só quando quem chama pede (o robô); o site não pede e nada acima muda
+    const sombra = opts.sombra && mv ? chegadaSombra({ F0, F, use, g, mvs, pickFrom, X, Y, raining, lat, lon }) : null;
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
       series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, origem, forma, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0),
       // só para Nowcast.sinais (robô): todas as células e o quadro de ~30 min atrás (25–35 min), já baixados
-      aux: { cells: clAll, ant30: pick(30), vel: gv || null }
+      aux: { cells: clAll, ant30: pick(30), vel: gv || null }, sombra
     };
+  }
+
+  /* ------------------- CHEGADA EM SOMBRA (frente B1; só o robô grava, o site não usa) -------------------
+     O diagnóstico B0 (IDEIAS.md, 04/12) mostrou que o erro da chegada vem sobretudo da velocidade oscilando de uma
+     rodada para a outra (o vetor da mesma chuva pulou de 30 para 45 km/h em 30 min). Duas chegadas a mais, gravadas
+     lado a lado com a atual para o placar decidir:
+       estab: velocidade estabilizada. Os 4 pares de quadros de hoje (agora × 20/30/40 min, quadro anterior × 30 min)
+         mais os mesmos 4 pares terminando ~30 e ~60 min atrás (ou seja, os campos que as rodadas de 30 e 60 min atrás
+         viram, com os quadros que já estão baixados): até 12 campos, 108 cenários (cada campo × velocidade
+         ×0,85/1/1,15 × direção ±15°). Chegada = mediana dos cenários que chegam, só se ≥50% chegam em 3 h (a mesma
+         regra da atual); faixa 10–90%. vel/dir = campo médio (os 12) no ponto. Não precisa de estado entre rodadas.
+       k11, k12: os mesmos 36 cenários de hoje com a velocidade ×1,1 e ×1,2 (a frente de 02/12 andou mais rápido que o vetor).
+     Custo: 8 casamentos de blocos a mais por ponto (os quadros já estão na memória). */
+  const SOMBRA_ANTES = [30, 60]; // minutos antes do quadro mais recente em que terminam os pares a mais
+  function chegadaSombra(o) {
+    const { F0, F, use, g, mvs, pickFrom, X, Y, raining, lat, lon } = o, k0 = F.length - 1;
+    const idx = mins => { for (let k = k0 - 1; k >= 0; k--) { const dm = (use[k0].time - use[k].time) / 60; if (F[k] && Math.abs(dm - mins) <= 5) return k; } return -1; };
+    const grupo = kn => [[kn, 20], [kn, 30], [kn, 40], [kn - 1, 30]].map(([k, m]) => {
+      if (k < 0 || !F[k]) return null; const p = pickFrom(k, m);
+      return p ? motionField(F[k], p.F, p.dt, g, `${lat},${lon},${use[k].time},${p.dt}`) : null;
+    }).filter(Boolean);
+    const mvE = mvs.slice(); SOMBRA_ANTES.forEach(m => { const k = idx(m); if (k >= 0) mvE.push(...grupo(k)); });
+    const v = media(mvE).vAt(X, Y), out = { campos: mvE.length, vel: Math.round(Math.hypot(v[0], v[1]) * g.kmpx * 60), dir: null, estab: null, k11: null, k12: null };
+    if (Math.hypot(v[0], v[1]) > 1e-4) out.dir = Math.round((Math.atan2(-v[0], v[1]) / RAD + 360) % 360); // de onde vem, como dir_graus
+    if (raining) return out; // chegada só sem chuva no ponto (como a atual)
+    const ce = chegadaConjunto(cenarios(F0, mvE, X, Y));
+    if (ce) out.estab = { med: ce.pChega >= 0.5 ? ce.med : null, p10: ce.p10, p90: ce.p90, pChega: ce.pChega };
+    [[1.1, 'k11'], [1.2, 'k12']].forEach(([k, nome]) => {
+      const c = chegadaConjunto(cenarios(F0, mvs, X, Y, [0.85 * k, k, 1.15 * k]));
+      out[nome] = c && c.pChega >= 0.5 ? c.med : null;
+    });
+    return out;
   }
 
   /* ------------------- SINAIS DE CHUVA NASCENDO (só leitura) -------------------
