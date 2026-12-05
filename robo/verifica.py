@@ -14,7 +14,9 @@ Evento verificado: "chove ≥ 0,2 mm na hora". Só entram horas que começam dep
   exponencial dos casos (meia-vida de 7 dias) e encolhido para ×1 quando há poucos casos.
 - Calibração do painel: tabela de confiabilidade em faixas de 10% (probabilidade antes da correção × frequência
   observada), suavizada em direção à diagonal e forçada a ser crescente; só é aplicada com casos suficientes.
-- Nowcast: erro do horário de chegada da chuva e acerto de "chove / não chove na próxima 1 h".
+- Nowcast: erro do horário de chegada da chuva e acerto de "chove / não chove na próxima 1 h". "Eco novo" (chegou em
+  menos da metade do tempo previsto: nasceu à frente) e "chuva sem aviso" contada por começo de chuva. Chegadas em
+  sombra (nowcast.sombra: velocidade estabilizada, ×1,1 e ×1,2) conferidas com a mesma régua, lado a lado com a atual.
 - Frases do Resumo (narrativa.js): fim e força da chuva; "tem raios" contra os raios do GLM por ponto (raios/*.csv).
 - Janelas do topo (chance de chover na próxima 1/3/6/12 h, painel_j*): evento = ≥0,2 mm em alguma das k horas
   fechadas a partir da 1ª hora cheia depois da emissão (a mesma régua de "hora em andamento não entra").
@@ -516,14 +518,122 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
     med = lambda a: a[len(a) // 2] if a else None
     fim, forca = fim_e_forca(now_rows, serie)
     ra = frase_raios(now_rows, raios_rows, agora or agora_utc())
-    chao = chegada_chao(now_rows, pluvio_rows, eco_radar(radar_rows))
+    eco, casos_chao = eco_radar(radar_rows), []
+    chao = chegada_chao(now_rows, pluvio_rows, eco, casos_chao)
+    # campos novos (B1): "eco novo" e "chuva sem aviso" por começo de chuva (ponto × hora do começo), não por rodada
+    nr, nc = resumo_chegadas(casos_radar(now_rows, serie)), resumo_chegadas(casos_chao)
+    novos = {'chegada_eco_novo': nr['eco_novo'], 'chegada_sem_eco_novo': nr['sem_eco_novo'],
+             'chuva_sem_aviso_eventos': nr['sem_aviso_eventos'], 'chuva_sem_aviso_eventos_nenhum': nr['sem_aviso_eventos_nenhum'],
+             'comecos_conferidos': nr['eventos'],
+             'chao_eco_novo': nc['eco_novo'], 'chao_sem_eco_novo': nc['sem_eco_novo'],
+             'chao_chuva_sem_aviso_eventos': nc['sem_aviso_eventos'], 'chao_chuva_sem_aviso_eventos_nenhum': nc['sem_aviso_eventos_nenhum'],
+             'chao_comecos_conferidos': nc['eventos']}
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
             'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
             'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, 'chegada_por_prazo': por_faixa_de_prazo(por_prazo),
-            **fim, **forca, **ra, **chao,
+            **fim, **forca, **ra, **chao, **novos, 'sombra': chegada_sombra(now_rows, serie, pluvio_rows, eco),
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
+
+
+# ---------------------------------------------------------------- chegada em sombra (B1)
+ECO_NOVO_RAZAO = 2.0  # "eco novo": velocidade implícita (vel × previsto ÷ real) > 2× o vetor, ou seja, previsto > 2× real…
+ECO_NOVO_MIN = 20     # …e chegou ≥20 min antes do previsto (com quadros de 10 min, chegadas curtas têm ±10 min de ruído)
+def eco_novo(c):
+    """A chuva chegou cedo demais para ter vindo andando com o vetor: nasceu (ou cresceu) entre a chuva e o ponto.
+    Como vel_implicita = vel_kmh × previsto ÷ real, "vel_implicita > 2 × vel_kmh" é o mesmo que previsto > 2 × real
+    (não depende da velocidade). Nenhuma correção de velocidade ou de tempo pega esses casos (diagnóstico B0)."""
+    return (c['eta'] is not None and c['real'] is not None and c['real'] > 0
+            and c['eta'] > ECO_NOVO_RAZAO * c['real'] and c['eta'] - c['real'] >= ECO_NOVO_MIN)
+
+
+def casos_radar(now_rows, serie):
+    """As mesmas chegadas que o nowcast() confere contra o radar (mesmas regras), uma por (ponto, quadro), com o
+    detalhe de cada uma: eta (None = não deu horário), real (min até o 1º quadro ≥20 dBZ em 3 h; None = não choveu),
+    dentro (da faixa 10–90%), sem (sem horário com os cenários calculados, e a chuva veio em até 2 h), calc (cenários
+    calculados) e ini (hora do começo da chuva: com o ponto, a chave do "evento")."""
+    out, vistos = [], set()
+    for r in now_rows:
+        k = (r['ponto'], r['quadro'])
+        if k in vistos:
+            continue
+        vistos.add(k)
+        if r['chovendo'] != '0' or r.get('movimento') != '1':
+            continue
+        t0, s = parse_iso(r['quadro']), serie.get(r['ponto'], {})
+        janela = [t for t in s if t0 < t <= t0 + dt.timedelta(minutes=180)]
+        if len(janela) < 15:
+            continue
+        ini = min((t for t in janela if s[t] >= 20), default=None)
+        real = (ini - t0).total_seconds() / 60 if ini is not None else None
+        eta = float(r['eta_min']) if r.get('eta_min') not in ('', None) else None
+        p10, p90, calc = num(r.get('eta_p10')), num(r.get('eta_p90')), num(r.get('p_chega')) is not None
+        out.append({'ponto': r['ponto'], 't0': t0, 'eta': eta, 'real': real, 'ini': ini, 'calc': calc,
+                    'dentro': p10 - 10 <= real <= p90 if None not in (eta, real, p10, p90) else None,
+                    'sem': eta is None and calc and real is not None and real <= 120})
+    return out
+
+
+def resumo_chegadas(casos, ref=None):
+    """Resumo de uma lista de chegadas (casos_radar ou chegada_chao): erro, viés, faixa, por prazo, falso alarme,
+    "eco novo" e "chuva sem aviso" por rodada (chuva_sem_aviso, a régua antiga) e por começo de chuva:
+    sem_aviso_eventos = começos com ≥1 rodada sem aviso; sem_aviso_eventos_nenhum = começos que nenhuma rodada avisou;
+    eventos = começos conferidos (a chuva começou até 2 h depois de uma rodada conferida).
+    ref = (eco, com_eta) da chegada atual, para marcar o eco novo igual em todas as variantes (comparação pareada):
+    rodada em que a atual deu horário segue a marcação dela; nas outras, marca pela própria variante."""
+    com = [c for c in casos if c['eta'] is not None and c['real'] is not None]
+    def marca(c):
+        k = (c['ponto'], c['t0'])
+        return k in ref[0] if ref is not None and k in ref[1] else eco_novo(c)
+    def mets(sub):
+        e = [c['real'] - c['eta'] for c in sub]
+        ab = sorted(abs(x) for x in e)
+        return {'casos': len(sub), 'erro_mediano_min': round(ab[len(ab) // 2]) if ab else None,
+                'erro_medio_min': round(sum(ab) / len(ab), 1) if ab else None, 'vies_min': round(sum(e) / len(e), 1) if e else None,
+                'por_prazo': por_faixa_de_prazo([(c['eta'], c['real'] - c['eta'], c['dentro']) for c in sub])}
+    fx = [c['dentro'] for c in com if c['dentro'] is not None]
+    eventos = {(c['ponto'], c['ini']) for c in casos if c['real'] is not None and c['real'] <= 120}
+    avisados = {(c['ponto'], c['ini']) for c in com}
+    sem = {(c['ponto'], c['ini']) for c in casos if c['sem']}
+    return {**mets(com), 'casos_faixa': len(fx), 'na_faixa': round(sum(fx) / len(fx), 3) if fx else None,
+            'falso_alarme': sum(1 for c in casos if c['eta'] is not None and c['real'] is None),
+            'chuva_sem_aviso': sum(1 for c in casos if c['sem']), 'casos_sem_horario': sum(1 for c in casos if c['eta'] is None and c['calc']),
+            'sem_aviso_eventos': len(sem), 'sem_aviso_eventos_nenhum': len(eventos - avisados), 'eventos': len(eventos),
+            'eco_novo': sum(1 for c in com if marca(c)), 'sem_eco_novo': mets([c for c in com if not marca(c)])}
+
+
+# (nome, eta, p10, p90, coluna que diz "cenários calculados") de cada chegada gravada; k11/k12 não têm faixa
+SOMBRA_VARIANTES = (('atual', 'eta_min', 'eta_p10', 'eta_p90', 'p_chega'),
+                    ('estab', 'eta_estab', 'eta_estab_p10', 'eta_estab_p90', 'estab_p_chega'),
+                    ('k11', 'eta_k11', None, None, 'p_chega'),
+                    ('k12', 'eta_k12', None, None, 'p_chega'))
+def chegada_sombra(now_rows, serie, pluvio_rows=(), eco=None):
+    """Confere as chegadas gravadas em sombra (nowcast.js, chegadaSombra) com a mesma régua da atual (radar e chão,
+    por prazo), só nas rodadas que gravaram a sombra: a "atual" daqui é a chegada do site nessas mesmas rodadas
+    (comparação pareada). estab = velocidade estabilizada com os pares de quadros dos últimos ~60 min; k11/k12 =
+    velocidade ×1,1/×1,2. O eco novo é marcado pela atual e tirado de todas as variantes em sem_eco_novo."""
+    rows = [r for r in now_rows if 'eta_k11' in r]
+    out = {'nota': ('chegadas em sombra (o site ainda não mostra), conferidas como a atual: radar (≥20 dBZ a ~2 km) e chão '
+                    '(pluviômetros a ≤5 km); estab = velocidade estabilizada com os pares de quadros dos últimos ~60 min, '
+                    'k11/k12 = velocidade ×1,1/×1,2; sem_eco_novo tira as chegadas marcadas como eco novo pela atual'),
+           'rodadas': len({r['emissao'] for r in rows}), 'desde': min((r['emissao'] for r in rows), default=None),
+           'radar': {}, 'chao': {}}
+    if not rows:
+        return out
+    vista = lambda e, a, b, p: [{**r, 'eta_min': r.get(e) or '', 'eta_p10': (r.get(a) or '') if a else '',
+                                 'eta_p90': (r.get(b) or '') if b else '', 'p_chega': r.get(p) or ''} for r in rows]
+    ref = {}
+    for nome, e, a, b, p in SOMBRA_VARIANTES:
+        v = vista(e, a, b, p)
+        cs = {'radar': casos_radar(v, serie), 'chao': []}
+        chegada_chao(v, pluvio_rows, eco, cs['chao'])
+        for onde, lst in cs.items():
+            if onde not in ref:  # a 1ª variante (atual) define o eco novo
+                ref[onde] = ({(c['ponto'], c['t0']) for c in lst if eco_novo(c)},
+                             {(c['ponto'], c['t0']) for c in lst if c['eta'] is not None and c['real'] is not None})
+            out[onde][nome] = resumo_chegadas(lst, ref[onde])
+    return out
 
 
 PRAZOS_CHEGADA = ((0, 30), (30, 60), (60, 120), (120, 181))  # minutos da chegada prevista
@@ -543,7 +653,7 @@ def por_faixa_de_prazo(itens):
 
 CHAO_KM = 5         # pluviômetros a ≤5 km do ponto
 CHAO_GAP = 20       # a 1ª medição com chuva só vale se a anterior foi ≤20 min antes (sabe-se quando começou)
-def chegada_chao(now_rows, pluvio_rows, eco=None):
+def chegada_chao(now_rows, pluvio_rows, eco=None, casos=None):
     """Confere a chegada do nowcast no CHÃO, com as medições cruas dos pluviômetros do CEMADEN a ≤5 km do ponto
     (pluvio/AAAA/MM/DD.csv, gravado pelo observacoes.py). Começo real = horário da 1ª medição > 0 depois da previsão.
     Só conta a previsão em que:
@@ -559,7 +669,8 @@ def chegada_chao(now_rows, pluvio_rows, eco=None):
     "chovem" com o céu limpo: Ibiporã e Mundo Novo em 03–05/12/2026). O horário continua sendo o do pluviômetro.
     Atenção: o pluviômetro marca a partir de 0,2 mm (uma "báscula"); chuva fraca leva alguns minutos para chegar
     nisso, então espera-se um viés positivo de alguns minutos contra o radar. E o pluviômetro é um ponto: chuva que
-    passou a 2 km (o radar conta) pode não cair nele — por isso o "alarme falso" daqui é mais alto que o do radar."""
+    passou a 2 km (o radar conta) pode não cair nele — por isso o "alarme falso" daqui é mais alto que o do radar.
+    casos (lista, opcional): recebe o detalhe de cada chegada conferida, no formato de casos_radar (o retorno não muda)."""
     med = collections.defaultdict(set)  # ponto → {(t, mm, aparelho)}
     for r in pluvio_rows:
         v, d = num(r.get('mm')), num(r.get('km'))
@@ -604,6 +715,12 @@ def chegada_chao(now_rows, pluvio_rows, eco=None):
                 descartados += 1
                 continue
             ini = mins(t)
+        if casos is not None:
+            eta_c = float(r['eta_min']) if r['eta_min'] not in ('', None) else None
+            p10c, p90c, calc = num(r.get('eta_p10')), num(r.get('eta_p90')), num(r.get('p_chega')) is not None
+            casos.append({'ponto': r['ponto'], 't0': t0, 'eta': eta_c, 'real': ini, 'ini': mol[0] if ini is not None else None, 'calc': calc,
+                          'dentro': p10c - 10 <= ini <= p90c + 10 if None not in (eta_c, ini, p10c, p90c) else None,
+                          'sem': eta_c is None and calc and ini is not None and ini <= 120})
         if r['eta_min'] not in ('', None):
             eta = float(r['eta_min'])
             if ini is None:
