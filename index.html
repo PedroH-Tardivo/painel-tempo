@@ -24,7 +24,8 @@
 :root{--ceu1:#14263a;--ceu2:#0e1b27;--glass:rgba(255,255,255,.055);--glass2:rgba(255,255,255,.09);--gline:rgba(255,255,255,.11);--rad:16px;--bg:#0a1218;--panel:#101c25;--panel2:#0c171f;--line:#1f303d;--ink:#e7eef3;--mut:#8aa2b2;--rain:#38a8ff;--y:#ffd400;--o:#ff8a00;--r:#ff3b3b;--ok:#3ddc97;--ctl:#55708a;--safe-t:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
-html{background:var(--bg)}
+html{background:var(--bg);color-scheme:dark}
+.rhours,.scroll{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
 /* CÉU VIVO: o topo da página tem a cor do céu de agora (renderResumo põe data-ceu no <html>) */
 html[data-ceu=dia]{--ceu1:#174f86;--ceu2:#113a62}html[data-ceu=nublado]{--ceu1:#34485b;--ceu2:#223241}html[data-ceu=chuva]{--ceu1:#2a4054;--ceu2:#172736}html[data-ceu=temporal]{--ceu1:#3a3156;--ceu2:#1d1930}html[data-ceu=noite]{--ceu1:#13254a;--ceu2:#0c1830}html[data-ceu=noitechuva]{--ceu1:#1b2a3c;--ceu2:#111d2a}
 body{margin:0;background:linear-gradient(180deg,var(--ceu1) 0,var(--ceu2) 480px,var(--bg) 860px) no-repeat,var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-top:var(--safe-t)}
