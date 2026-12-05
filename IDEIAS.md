@@ -603,3 +603,8 @@ Pares ponto × hora em 02–05/12 (dados do robô: `radar/*.csv` × `obs/*.csv`,
 - Leitura: tirar ICON e GFS (BSS −0,9 a −1,9 e −0,3 a −0,6) pesa mais do que qualquer ajuste de peso — os pesos atuais só vão até ×0,5, e com 6 famílias as duas ruins ainda puxam a média. Mas o ranking saiu dos mesmos dias em que é medido e são só 4 dias de chuva (um evento grande domina): por isso só sombra. Em 0–6 h a calibração está piorando o painel (0,32 → 0,21); o `calibracao.efeito` deve desligá-la quando juntar ≥10 horas com chuva em ≥3 dias calibrados.
 - D1: o peso do radar (e^(−t/120): ~0,85 / 0,5 / 0,3 / 0,2 nos prazos 1–4) não tem como ser medido nos CSVs antigos (falta a chance do radar separada). Começa a aprender com o `radar_p` gravado; o prazo 1 quase sempre é a hora em andamento (fora do placar), então o que conta é 2–4 h.
 
+
+## 05/12/2026 (manhã) — primeiros números em produção dos testes em sombra
+- **C2 (chuva nascendo), placar das 12h23 UTC:** 150 casos sem aviso do radar, choveu em 10 (radar), 1 dia. A chance atual (`p60`) teve BSS +0,11; a regra `p_nasce` −0,11 (7 avisos, 5 falsos) e a logística −0,18. Na noite que gerou a regra ela ganhava (+0,23): é o risco de tirar regra de uma noite só. Continua em sombra; o aceite pede ≥3 dias. Se seguir negativa depois de 3 dias, refazer a regra com todos os dias (ou largar).
+- **Chegada em sombra (B1):** 11 rodadas, 38–41 chegadas conferidas no radar por variante. Ainda 1 dia.
+- **Calibração:** nos casos reais com ela ligada (`efeito`), 0–6 h piorou (BSS 0,42 → 0,32; 954 casos, 1 dia) e 6–12 h melhorou (0,34 → 0,46). A regra do `bandas_off` (≥3 dias) desliga 0–6 h sozinha se continuar assim. O retro D2 (agente da frente D) também mostrou a calibração tirando nota em 0–6 h.
