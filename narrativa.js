@@ -122,7 +122,7 @@
   function fraseFim(N, fmtT = fmtPadrao, agora = Date.now()) {
     const F = N && N.fimEns; if (!F) return null;
     const t = m => fmtT(N.time + m * 60000);
-    if (F.pAcaba < .5) return `Deve continuar por mais de 3 horas (até depois das ${t(180)}).`;
+    if (F.pAcaba < .5 || !Number.isFinite(F.med)) return `Deve continuar por mais de 3 horas (até depois das ${t(180)}).`;
     if (N.time + F.med * 60000 <= agora) return 'Deve parar ou enfraquecer a qualquer momento.';
     const fx = F.p90 - F.p10 >= 10 ? (Number.isFinite(F.p90) ? `entre ${t(F.p10)} e ${t(F.p90)}` : `entre ${t(F.p10)} e depois das ${t(180)}`) : null;
     return `Deve parar por volta das ${t(F.med)}` + (fx ? ` (${fx})` : '') + '.';
