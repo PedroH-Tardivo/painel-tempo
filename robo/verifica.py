@@ -23,6 +23,9 @@ Evento verificado: "chove ≥ 0,2 mm na hora". Só entram horas que começam dep
 - Temperatura 2 m e rajada (previsoes_tempo/ × obs_tempo/ do INMET): erro médio absoluto e viés por fonte e prazo.
 - Efeito da calibração: BSS do painel antes (painel_pb) × depois (painel_p) nos casos em que ela estava ligada;
   a banda de prazo em que ela piorou (com amostra mínima) vai para calibracao.bandas_off e o site deixa de aplicá-la ali.
+- Combinação em sombra (frente D, bloco `combinacao`): radar_p, d1_p (peso do radar aprendido por prazo) e d2_p (só as
+  melhores famílias) conferidos com as mesmas regras do painel; aprende combinacao.w_radar[prazo] e avalia o D2 nos
+  CSVs antigos (retro_d2, dentro da amostra).
 """
 import collections
 import datetime as dt
@@ -31,6 +34,7 @@ import math
 import pathlib
 import re
 import sys
+import traceback
 from zoneinfo import ZoneInfo
 
 from comum import agora_utc, arquivo_do_dia, ler_csvs, num, parse_iso, salvar_json
@@ -967,6 +971,209 @@ def erros_recentes(cs, nomes_ponto):
     return errs[:30]
 
 
+# ---------------------------------------------------------------- D. combinação da chance hora a hora (modo sombra)
+COMB_D2_MIN_N = 100     # = D2_MIN_N do combina.js: família só concorre ao D2 com ≥100 casos na banda (30 dias)
+COMB_D2_K = (2, 3)      # retro: média das 2 e das 3 melhores famílias (o robô grava d2_p com 3 = D2_K do combina.js)
+COMB_W_ENCOLHE = 150    # peso do radar aprendido encolhido para o de sempre por n/(n+150), n = horas com chuva
+COMB_W_PRAZOS = range(1, 13)
+
+
+def _r3(x):
+    return None if x is None else round(x, 3)
+
+
+def _clip01(x):
+    return min(1.0, max(0.0, x))
+
+
+def casos_combinacao(prev_rows, verd, agora):
+    """Frente D. Um caso por linha do previsoes/*.csv com as variantes da chance da hora, com as MESMAS regras do
+    painel em pares(): hora em andamento fora, verdade com o controle de qualidade de pluviômetro, janela de 30 dias.
+    Campos: painel (painel_p, o que o site mostra), painel_pb (antes da calibração), wradar, radar (radar_p), ens_mix
+    (mix_ens_p; nas linhas sem ela, reconstruída de (painel_pb − wradar·radar_p)/(1 − wradar)), d1, d2,
+    fams = {família: ens_<FAM>_p} e sombra = a linha já tem as colunas da frente D (mesmo período para todas as variantes)."""
+    out = []
+    for r in prev_rows:
+        pb = num(r.get('painel_pb'))
+        if pb is None:
+            continue
+        alvo, emissao = parse_iso(r['alvo']), parse_iso(r['emissao'])
+        if hora_em_andamento(alvo, emissao):
+            continue
+        v = verd.get((r['ponto'], alvo))
+        if v is None:
+            continue
+        idade = (agora - alvo).total_seconds() / 86400
+        if idade > JANELA:
+            continue
+        prazo = int(r['prazo'])
+        p = num(r.get('painel_p'))
+        w = num(r.get('painel_wradar')) or 0.0
+        rad, mix = num(r.get('radar_p')), num(r.get('mix_ens_p'))
+        if mix is None and rad is not None and w < 0.99:
+            mix = _clip01((pb - w * rad) / (1 - w))
+        fams = {}
+        for col, val in r.items():
+            if col.startswith('ens_') and col.endswith('_p'):
+                x = num(val)
+                if x is not None:
+                    fams[col[4:-2]] = x
+        out.append({'banda': banda(prazo), 'prazo': prazo, 'o': 1 if v[0] >= LIMIAR else 0, 'ponto': r['ponto'], 'alvo': alvo,
+                    'emissao': emissao, 'idade_d': idade, 'painel': p if p is not None else pb, 'painel_pb': pb, 'wradar': w,
+                    'radar': rad, 'ens_mix': mix, 'd1': num(r.get('d1_p')), 'd2': num(r.get('d2_p')), 'fams': fams,
+                    'sombra': 'd2_p' in r})
+    return out
+
+
+def _metrica_comb(sub, chave):
+    """Brier, BSS (climatologia da própria amostra), n, n_chuva e horas/dias com chuva da probabilidade `chave`."""
+    m = metricas([{'p': c[chave], 'o': c['o']} for c in sub])
+    if not m:
+        return None
+    horas = {(c['ponto'], c['alvo']) for c in sub if c['o']}
+    return {'brier': m['brier'], 'bss': m['bss'], 'n': m['n'], 'n_chuva': m['chuva'], 'horas_chuva': len(horas),
+            'dias_chuva': len({a.astimezone(TZ).date() for _, a in horas})}
+
+
+def sombra_combinacao(cc):
+    """(a) Conferência em sombra, por banda de prazo, só nas linhas que gravaram a frente D.
+    painel / painel_pb: todos esses casos; ens (mix_ens_p), radar, d1, d2: os casos em que a variante existe, e em cada
+    um o painel_pb e o painel NOS MESMOS CASOS (comparação pareada: a climatologia do BSS muda com a amostra).
+    melhor_familia: a família de ensemble de maior BSS nos casos do painel (a régua do aceite)."""
+    sb = [c for c in cc if c['sombra']]
+    res = {}
+    for nome, chave in (('painel', 'painel'), ('painel_pb', 'painel_pb'), ('ens', 'ens_mix'), ('radar', 'radar'), ('d1', 'd1'), ('d2', 'd2')):
+        porb = {}
+        for b in BANDAS:
+            sub = [c for c in sb if c['banda'] == b and c[chave] is not None]
+            m = _metrica_comb(sub, chave)
+            if not m:
+                continue
+            if nome not in ('painel', 'painel_pb'):
+                for ref in ('painel_pb', 'painel'):
+                    mr = metricas([{'p': c[ref], 'o': c['o']} for c in sub])
+                    m[ref] = {'brier': mr['brier'], 'bss': mr['bss']}
+            porb[b] = m
+        res[nome] = porb
+    melhor = {}
+    for b in BANDAS:
+        sub = [c for c in sb if c['banda'] == b]
+        best = None
+        for fam in sorted({f for c in sub for f in c['fams']}):
+            sf = [{'p': c['fams'][fam], 'o': c['o']} for c in sub if fam in c['fams']]
+            m = metricas(sf)
+            if m and m['bss'] is not None and m['n'] >= len(sub) * 0.9 and (best is None or m['bss'] > best['bss']):
+                best = {'fonte': 'ens_' + fam, 'bss': m['bss'], 'brier': m['brier'], 'n': m['n']}
+        if best:
+            melhor[b] = best
+    res['melhor_familia'] = melhor
+    return res
+
+
+def aprende_w_radar(cc):
+    """(b) Peso do radar por prazo (1–12 h) que minimiza o Brier de w·radar_p + (1 − w)·ens_mix nos casos com radar_p.
+    Mínimos quadrados com casos pesados pelo decaimento (meia-vida de 7 dias): w = Σ d(o − e) / Σ d², d = radar − ens,
+    limitado a 0…1. Encolhido para o peso de sempre (média do painel_wradar desses casos = exp(−t/120) como aplicado)
+    por n/(n + 150), n = horas com chuva (ponto × hora; num prazo fixo cada hora aparece uma vez). Publicado em w_radar
+    só com ≥MIN_HORAS_CHUVA horas com chuva em ≥MIN_DIAS_CHUVA dias (mesma régua dos pesos); o detalhe sai sempre."""
+    pub, det = {}, {}
+    for h in COMB_W_PRAZOS:
+        sub = [c for c in cc if c['prazo'] == h and c['radar'] is not None and c['ens_mix'] is not None]
+        if not sub:
+            continue
+        ws = [decaimento(c) for c in sub]
+        sw = sum(ws)
+        num_ = sum(wi * (c['radar'] - c['ens_mix']) * (c['o'] - c['ens_mix']) for wi, c in zip(ws, sub))
+        den = sum(wi * (c['radar'] - c['ens_mix']) ** 2 for wi, c in zip(ws, sub))
+        prior = sum(wi * c['wradar'] for wi, c in zip(ws, sub)) / sw if sw > 0 else math.exp(-(h - 0.5) / 2)
+        bruto = _clip01(num_ / den) if den > 1e-9 else None
+        horas = {(c['ponto'], c['alvo']) for c in sub if c['o']}
+        dias = len({a.astimezone(TZ).date() for _, a in horas})
+        k = len(horas) / (len(horas) + COMB_W_ENCOLHE)
+        w = prior + k * (bruto - prior) if bruto is not None else prior
+        brier = lambda f: sum(wi * (f(c) - c['o']) ** 2 for wi, c in zip(ws, sub)) / sw
+        det[str(h)] = {'n': len(sub), 'horas_chuva': len(horas), 'dias_chuva': dias, 'w_atual': _r3(prior), 'w_bruto': _r3(bruto),
+                       'confianca': _r3(k), 'w': _r3(w),
+                       'brier_atual': _r3(brier(lambda c: c['wradar'] * c['radar'] + (1 - c['wradar']) * c['ens_mix'])),
+                       'brier_w': _r3(brier(lambda c: w * c['radar'] + (1 - w) * c['ens_mix']))}
+        if len(horas) >= MIN_HORAS_CHUVA and dias >= MIN_DIAS_CHUVA:
+            pub[str(h)] = round(w, 3)
+    return pub, det
+
+
+def _ranking_familias(fontes, b):
+    """Mesma regra do Combina.melhoresFamilias: famílias com BSS de 30 dias na banda e ≥COMB_D2_MIN_N casos, do maior BSS."""
+    fs = []
+    for f in fontes:
+        m = (f.get('30d') or {}).get(b) or {}
+        if f.get('tipo') == 'ens' and m.get('bss') is not None and (m.get('n') or 0) >= COMB_D2_MIN_N:
+            fs.append((m['bss'], f['id'][4:]))
+    return [fam for _, fam in sorted(fs, reverse=True)]
+
+
+def retro_d2(cc, fontes, pesos):
+    """(c) D2 retroativo em TODAS as linhas da janela (as colunas ens_<FAM>_p já existiam): média das k melhores famílias
+    (ranking pelo BSS de 30 dias das fontes desta mesma rodada, ou seja, DENTRO DA AMOSTRA: otimista) com os pesos atuais
+    do placar (1 sem peso), no lugar da média de todas. Com radar na hora (wradar > 0) troca só a parte dos ensembles:
+    d2 = painel_pb + (1 − wradar)·(média das k − média de todas, com os mesmos pesos); sem radar, d2 = média das k.
+    Aproximação: os pesos por família da hora da emissão não foram gravados (podiam ser os do placar daquela hora ou a
+    verificação de 2 h). Comparado com painel_pb (antes da calibração) e painel_p nos mesmos casos."""
+    res = {}
+    for b in BANDAS:
+        rank = _ranking_familias(fontes, b)
+        sub = [c for c in cc if c['banda'] == b and c['fams']]
+        if len(rank) < 2 or not sub:
+            continue
+        pw = lambda fam: ((pesos.get(fam) or {}).get(b) or 1.0)
+        f0 = next(f for f in fontes if f['id'] == 'ens_' + rank[0])
+        rb = {'familias': rank, 'melhor_familia': {'fonte': f0['id'], 'bss': f0['30d'][b]['bss']}}  # a régua do aceite
+        for k in COMB_D2_K:
+            top = rank[:k]
+            casos = []
+            for c in sub:
+                if any(f not in c['fams'] for f in top):
+                    continue
+                topk = sum(pw(f) * c['fams'][f] for f in top) / sum(pw(f) for f in top)
+                todas = sum(pw(f) * x for f, x in c['fams'].items()) / sum(pw(f) for f in c['fams'])
+                w = c['wradar']
+                d2 = topk if w < 0.005 else _clip01(c['painel_pb'] + (1 - w) * (topk - todas))
+                casos.append({**c, 'd2r': d2})
+            m = _metrica_comb(casos, 'd2r')
+            if not m:
+                continue
+            for ref in ('painel_pb', 'painel'):
+                mr = metricas([{'p': c[ref], 'o': c['o']} for c in casos])
+                m[ref] = {'brier': mr['brier'], 'bss': mr['bss']}
+            m['familias'] = top
+            rb[f'k{k}'] = m
+        res[b] = rb
+    res['nota'] = ('DENTRO DA AMOSTRA (otimista): o ranking das famílias saiu dos mesmos casos em que é medido, e os pesos são os '
+                   'do placar atual (os da hora da emissão não foram gravados). Serve para decidir se vale gravar o D2; '
+                   'quem decide é a conferência em sombra (combinacao.sombra.d2).')
+    return res
+
+
+def combinacao(prev_rows, verd, agora, fontes, pesos):
+    """Bloco `combinacao` do placar (frente D do PLANO, modo sombra; o site ainda não usa)."""
+    cc = casos_combinacao(prev_rows, verd, agora)
+    w_pub, w_det = aprende_w_radar(cc)
+    return {
+        'nota': ('Frente D em sombra: variantes da chance hora a hora gravadas pelo robô (radar_p, mix_ens_p, d1_p, d2_p), todas '
+                 'ANTES da calibração (comparar com painel_pb). d1 = peso do radar aprendido por prazo (w_radar); d2 = só as '
+                 'melhores famílias de ensemble por banda. Aceite para ligar no site: BSS ≥ melhor fonte isolada em 0–6 e '
+                 '6–12 h, em ≥5 dias de chuva.'),
+        'casos_sombra': sum(1 for c in cc if c['sombra']),
+        'sombra': sombra_combinacao(cc),
+        'w_radar': w_pub,
+        'w_radar_detalhe': w_det,
+        'regra_w_radar': (f'w que minimiza o Brier de w·radar_p + (1 − w)·mix_ens_p por prazo (h), encolhido para o peso de sempre '
+                          f'por n/(n+{COMB_W_ENCOLHE}) (n = horas com chuva); publicado só com ≥{MIN_HORAS_CHUVA} horas com chuva '
+                          f'em ≥{MIN_DIAS_CHUVA} dias'),
+        'd2_familias': {b: _ranking_familias(fontes, b)[:3] for b in BANDAS},
+        'retro_d2': retro_d2(cc, fontes, pesos),
+    }
+
+
 # ---------------------------------------------------------------- histórico diário (cresce devagar)
 def historico_diario(base, cs, agora):
     arq = pathlib.Path(base) / 'historico' / 'diario.csv'
@@ -1058,12 +1265,21 @@ def main(base):
         'pontos': [{'id': p['id'], 'nome': p['nome'], 'tipo': p.get('tipo'), 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
         'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }
+    try:  # frente D (sombra): uma falha aqui não pode derrubar o placar
+        placar['combinacao'] = combinacao(prev, verd, agora, fontes, pesos)
+    except Exception:
+        traceback.print_exc()
+        placar['combinacao'] = {'nota': 'falhou nesta rodada', 'casos_sombra': 0, 'w_radar': {}, 'retro_d2': {}}
     salvar_json(pathlib.Path(base) / 'placar.json', placar)
     historico_diario(base, cs, agora)
     print(f"placar: {len(fontes)} fontes · pesos: {json.dumps(pesos)} · calibração aplicada: {cal['aplicar']} "
           f"(desligada em: {', '.join(cal['bandas_off']) or 'nenhuma banda'}) · erros listados: {len(placar['erros'])}")
     jn = placar['janelas']
     print('janelas:', ' · '.join(f"{k} h: n={jn[k]['30d']['n']} bss={jn[k]['30d']['bss']}" for k in map(str, JANELAS) if k in jn and jn[k].get('30d')) or 'sem casos ainda')
+    cb = placar['combinacao']
+    print(f"combinação (sombra): {cb.get('casos_sombra')} casos · w_radar publicado: {cb.get('w_radar') or 'nenhum'} · retro D2:",
+          ' · '.join(f"{b} k3 bss={cb['retro_d2'][b].get('k3', {}).get('bss')} (painel_pb {cb['retro_d2'][b].get('k3', {}).get('painel_pb', {}).get('bss')})"
+                     for b in BANDAS if b in cb.get('retro_d2', {})) or 'sem casos')
     print('temperatura/rajada:', ' · '.join(f"{v} {len(placar['tempo'][v])} fontes" for v, _, _ in TEMPO_VARS), f"· {placar['tempo']['horas_obs']} horas observadas")
 
 
