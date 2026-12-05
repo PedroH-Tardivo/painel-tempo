@@ -4,7 +4,10 @@ Uso: python robo/satelite.py <pasta de saída (branch produtos)>
 Gera:
   satelite/ir.png     topos de nuvem coloridos (paleta oficial da NASA GIBS), chão transparente, em Web Mercator
   satelite/temp.png   temperatura de topo codificada em cinza: °C = valor / 1,5 − 110 (0 = sem dado)
-  satelite.json       hora da imagem, caixa geográfica, nuvens crescendo rápido e topos ≤ −65 °C
+  satelite.json       hora da imagem, caixa geográfica, nuvens crescendo rápido e topos ≤ −65 °C; `crescendo` tem
+                      só os 200 núcleos mais frios da caixa (o site usa); `crescendo_pontos` tem TODOS os núcleos a
+                      ≤100 km de algum ponto do robô (sem o corte, que tirava os topos de −30 a −38 °C, justamente
+                      as nuvens começando a crescer), para o nowcast/*.csv (Nowcast.sinais)
   raios.json          raios do GLM nos últimos 30 min: [lat, lon, segundos UTC, energia fJ]; no máximo 8000, primeiro
                       os que estão a ≤300 km dos pontos do robô (em dia de muita tempestade, 8000 cobria só ~17 min)
   raios_pontos.csv    raios por ponto do robô em blocos de 5 min (a ≤10, 15 e 30 km) e quantos arquivos do GLM havia
@@ -17,6 +20,7 @@ já usa o GeoColor da NASA GIBS.
 import concurrent.futures as cf
 import csv
 import datetime as dt
+import functools
 import io
 import math
 import pathlib
@@ -181,7 +185,7 @@ def min_disco(F, r):
     return out
 
 
-def componentes(mask, T, extra, LON, LAT, kmpx):
+def componentes(mask, T, extra, LON, LAT, kmpx, limite=200):
     vistos = np.zeros(mask.shape, bool)
     out = []
     ny, nx = mask.shape
@@ -205,7 +209,7 @@ def componentes(mask, T, extra, LON, LAT, kmpx):
         if extra is not None:
             item['esfriou'] = round(float(np.nanmax(extra[ys, xs])), 1)
         out.append(item)
-    return sorted(out, key=lambda c: c['topo'])[:200]
+    return sorted(out, key=lambda c: c['topo'])[:limite]
 
 
 # ------------------------------------------------------------------ raios (GLM)
@@ -238,12 +242,18 @@ def raios(minutos=30):
     return chaves, out
 
 
+@functools.lru_cache(maxsize=1)  # satélite e raios usam a mesma lista: baixa uma vez
 def carregar_pontos():
     try:
         return get_json('https://raw.githubusercontent.com/PedroH-Tardivo/painel-tempo/dados/pontos.json', tentativas=2)['pontos']
     except Exception as e:
         print('pontos.json falhou, usando só Campo Mourão:', e)
         return [CAMPO_MOURAO]
+
+
+def perto_dos_pontos(itens, pontos, raio=100, limite=1000):
+    """Núcleos a ≤ `raio` km (centro) de algum ponto do robô, os mais frios primeiro."""
+    return [c for c in itens if min(km(c['lat'], c['lon'], p['lat'], p['lon']) for p in pontos) <= raio][:limite]
 
 
 def priorizar(rs, pontos, limite=8000, raio=300):
@@ -331,11 +341,15 @@ def main(saida):
             rN = max(1, round(13 / kmpx))  # mesmo critério do site: −30 °C, esfriou ≥ 6 °C em 20 min num raio de ~13 km
             velho = min_disco(T20, rN)
             dT = np.where(np.isfinite(velho), velho - T, np.nan)
-            crescendo = componentes((T <= -30) & (dT >= 6), T, dT, LON, LAT, kmpx)
+            todos = componentes((T <= -30) & (dT >= 6), T, dT, LON, LAT, kmpx, limite=None)
+            crescendo = todos[:200]
+            resumo['crescendo_pontos'] = perto_dos_pontos(todos, carregar_pontos())
+            resumo['crescendo_total'] = len(todos)
         frios = componentes(T <= -65, T, None, LON, LAT, kmpx)
         resumo.update({'tempo': inicio(novo).isoformat(timespec='minutes'), 'tempo_antigo': inicio(antigo).isoformat(timespec='minutes'),
                        'km_px': round(kmpx, 2), 'crescendo': crescendo, 'topos_frios': frios})
-        print(f'satélite ok: {len(crescendo)} núcleos crescendo, {len(frios)} áreas ≤ −65 °C')
+        print(f'satélite ok: {len(crescendo)} de {resumo.get("crescendo_total", 0)} núcleos crescendo '
+              f'({len(resumo.get("crescendo_pontos", []))} a ≤100 km dos pontos), {len(frios)} áreas ≤ −65 °C')
     except Exception as e:
         print('satélite falhou:', e)
         resumo['erro_satelite'] = str(e)
