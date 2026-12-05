@@ -714,7 +714,9 @@ function placarEfeito(C) {
   return L.length ? `<p class="mut xs" style="margin:12px 0 4px">A correção ajuda? Nota das previsões reais em que ela estava ligada, sem e com a correção. Com poucos dias de chuva o resultado ainda muda muito; ela só é desligada num prazo com ≥100 casos e ≥10 horas com chuva em ≥3 dias.</p><div class="scroll"><table><thead><tr><th>Prazo</th><th>Nota sem</th><th>Nota com</th><th>Casos</th><th>Situação</th></tr></thead><tbody>${L.join('')}</tbody></table></div>` : '';
 }
 const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais estavam abertos
-const dobra = (k, titulo, html) => `<details class="ajuda" ${ABERTO[k] ? 'open' : ''} ontoggle="ABERTO['${k}']=this.open"><summary>${titulo}</summary><div>${html}</div></details>`;
+// (o ontoggle inline antigo procurava ABERTO no escopo global, que não existe: dava ReferenceError e nunca lembrava)
+const dobra = (k, titulo, html) => `<details class="ajuda" data-dobra="${k}" ${ABERTO[k] ? 'open' : ''}><summary>${titulo}</summary><div>${html}</div></details>`;
+document.addEventListener('toggle', e => { const k = e.target && e.target.dataset && e.target.dataset.dobra; if (k) ABERTO[k] = e.target.open; }, true); // "toggle" não sobe: escuta na captura
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
