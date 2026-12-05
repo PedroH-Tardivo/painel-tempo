@@ -1222,7 +1222,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
      N        resultado de Nowcast.radar (origem, forma, cenários…)
      raios    { lista: [{ la, lo, t (ms) }], gerado (ms) }        raios do GLM (raios.json do robô)
      topo     Narrativa.topoGrade(…)                               temperatura do topo da nuvem (temp.png do robô)
-     estacoes [{ nome, la, lo, t (fim da hora, ms), rain (mm), gust (km/h) }]   INMET, última hora fechada
+     estacoes [{ nome, la, lo, t (fim da hora, ms), rain (mm), gust (km/h), fonte? }]   INMET, última hora fechada;
+             fonte: 'pluv' = pluviômetros de uma cidade do robô (CEMADEN + ANA, mediana), chega com 1–2 h de atraso
      agora    ms (padrão Date.now())
    Uso: const A = Narrativa.avalia({ N, raios, topo, estacoes }); const F = Narrativa.frases(A, { fmtT });
    F = [{ id, texto, grau, detalhe, t }] em ordem de tempo (t em min: passado < 0 < futuro). */
@@ -1254,7 +1255,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     topoVelho: 60,       // imagem do satélite com até 60 min
     estKm: 10,           // estação a até 10 km do rastro de 60 min da chuva…
     estMm: 1,            // …com ≥1 mm na última hora fechada…
-    estVelho: 90         // …e dado com até 90 min
+    estVelho: 90,        // …e dado com até 90 min
+    pluvVelho: 150       // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
   };
   const TIPOS = {
     linha: 'uma linha de temporais', faixa: 'uma faixa organizada de chuva',
@@ -1316,12 +1318,12 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     // 3) tipo pela forma do eco (nowcast.js, formaEco)
     if (N.forma) A.tipo = { ...N.forma, ok: !!N.forma.classe };
 
-    // 4) estações do INMET por onde a chuva passou: a ≤10 km do rastro (origem agora e 10…60 min antes)
+    // 4) estações do INMET e pluviômetros das cidades por onde a chuva passou: a ≤10 km do rastro (origem agora e 10…60 min antes)
     if (estacoes && estacoes.length) {
       const rastro = O.pts.map(p => ({ lat: p.lat, lon: p.lon })).concat(O.rastro || []);
       const lista = [];
       for (const s of estacoes) {
-        if (!Number.isFinite(s.la) || !Number.isFinite(s.t) || (agora - s.t) / 60000 > R.estVelho) continue;
+        if (!Number.isFinite(s.la) || !Number.isFinite(s.t) || (agora - s.t) / 60000 > (s.fonte === 'pluv' ? R.pluvVelho : R.estVelho)) continue;
         const d = perto(s.la, s.lo, rastro);
         if (d <= R.estKm) lista.push({ ...s, dRastro: d, ok: s.rain >= R.estMm });
       }
@@ -1357,12 +1359,15 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
           `${d0} dBZ a ~2 km; chove (≥20 dBZ) desde o quadro das ${fmtT(D.desde)}${D.mais ? ' ou antes' : ''}; ~${f1(D.mm)} mm pelo radar.`);
       } else add('desde', -1, 'radar', `Chuva ${forcaNome(d0)} agora.`, `${d0} dBZ a ~2 km.`);
     }
-    // por onde passou (estações do INMET)
+    // por onde passou (estações do INMET e pluviômetros das cidades)
     if (A.passou && A.passou.ok) {
-      const L = A.passou.lista.filter(s => s.ok).slice(0, 2), h = L[0].t;
-      const um = s => `${s.nome} mediu ${f1(s.rain)} mm` + (Number.isFinite(s.gust) ? `, com rajada de ${f0(s.gust)} km/h` : '');
-      add('passou', -60, 'medido', `Por onde essa chuva passou, entre ${fmtT(h - 3600000)} e ${fmtT(h)}: ${L.map(um).join('; ')} (estação${L.length > 1 ? 'ões' : ''} do INMET).`,
-        A.passou.lista.map(s => `${s.nome}: ${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'}, rajada ${f0(s.gust)} km/h, a ${f1(s.dRastro)} km do rastro, hora até ${fmtT(s.t)}${s.ok ? '' : ' (menos de 1 mm: não entra)'}`).join('; ') + '.');
+      const L = A.passou.lista.filter(s => s.ok).slice(0, 2);
+      const pl = s => s.fonte === 'pluv', hora = s => `entre ${fmtT(s.t - 3600000)} e ${fmtT(s.t)}`;
+      const mesmaHora = L.every(s => s.t === L[0].t);
+      const um = s => (pl(s) ? `os pluviômetros de ${s.nome} mediram ${f1(s.rain)} mm` : `a estação do INMET de ${s.nome} mediu ${f1(s.rain)} mm`)
+        + (mesmaHora ? '' : ` ${hora(s)}`) + (Number.isFinite(s.gust) ? `, com rajada de ${f0(s.gust)} km/h` : '');
+      add('passou', -60, 'medido', `Por onde essa chuva passou${mesmaHora ? ', ' + hora(L[0]) : ''}: ${L.map(um).join('; ')}.`,
+        A.passou.lista.map(s => `${s.nome} (${pl(s) ? 'pluviômetros' : 'INMET'}): ${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'}${Number.isFinite(s.gust) ? `, rajada ${f0(s.gust)} km/h` : ''}, a ${f1(s.dRastro)} km do rastro, hora até ${fmtT(s.t)}${s.ok ? '' : ' (menos de 1 mm: não entra)'}`).join('; ') + '.');
     }
     // tipo pela forma do eco
     if (A.tipo && A.tipo.ok) {
@@ -1455,7 +1460,7 @@ const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.e
 const forcaNome = d => Nowcast.FORCAS[Nowcast.forca(d)] + (d >= 55 ? ' (pode ter granizo)' : '');
 const GRAU = { medido: 'medido', radar: 'visto no radar', previsao: 'previsão do radar' };
 const narra = () => { const N = S.radar; if (!N) return null;
-  return Narrativa.avalia({ N, raios: S.raios, topo: S.prod && S.prod.topo, estacoes: S.stations, agora: Date.now() }); };
+  return Narrativa.avalia({ N, raios: S.raios, topo: S.prod && S.prod.topo, estacoes: (S.stations || []).concat(S.pluvPts || []), agora: Date.now() }); };
 // Gráfico do Resumo: intensidade no ponto, 1 h medida pelo radar + 2 h previstas (mediana dos 36 cenários).
 const COR_FORCA = ['transparent', '#7cc8ff', '#2f8fff', '#ffb000', '#ff3b3b'];
 function renderGrafico(N) {
@@ -1572,15 +1577,26 @@ function topoGrade(sat) {
    vale a última linha. Nomes das estações da ANA vêm do pontos.json (`ana`). Vale para o ponto do robô a até 15 km daqui. */
 const NOME_PLUV = { '24075240': 'Simepar' };
 async function loadPluv() {
-  S.pluv = null; const K = 'Pluviômetros CEMADEN e ANA (pelo robô)';
+  S.pluv = null; S.pluvPts = null; const K = 'Pluviômetros CEMADEN e ANA (pelo robô)';
   const pts = (await getJ(DADOS + 'pontos.json?t=' + Math.floor(Date.now() / 3600000), 20000, 1)).pontos || [];
   const p = pts.map(x => ({ ...x, d: kmBetween(LOC.lat, LOC.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d)[0];
-  if (!p || p.d > 15) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
+  const aqui = p && p.d <= 15;
   const dia = ms => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '/'), v = Math.floor(Date.now() / 300000);
   const txts = await Promise.all([Date.now() - 864e5, Date.now()].map(ms => fetch(DADOS + 'obs/' + dia(ms) + '.csv?t=' + v).then(r => r.ok ? r.text() : '').catch(() => '')));
+  const linhas = txts.join('\n').split('\n');
+  /* Cidades com pluviômetro (Campo Mourão e as do CEMADEN; nas do INMET a estação já entra por S.stations): a última hora
+     de cada uma vai para a frase "por onde essa chuva passou" (narrativa.js). Fica de fora a cidade daqui (já tem a linha própria). */
+  const ultC = new Map(), cid = new Map(pts.filter(x => x.tipo !== 'inmet' && !(aqui && x.id === p.id)).map(x => [x.id, x]));
+  for (const l of linhas) {
+    const c = l.split(','); if (c[2] !== 'cemaden' || !cid.has(c[1])) continue;
+    const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
+    const u = ultC.get(c[1]); if (!u || t >= u.t) ultC.set(c[1], { t, mm, n: String(c[4] || '').split(' ').filter(Boolean).length });
+  }
+  S.pluvPts = [...ultC].map(([id, u]) => { const x = cid.get(id); return { nome: x.nome, la: x.lat, lo: x.lon, t: u.t, rain: u.mm, gust: NaN, fonte: 'pluv', n: u.n }; });
+  if (!aqui) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
   for (const a of p.ana || []) if (a && a.cod && !NOME_PLUV[a.cod]) NOME_PLUV[a.cod] = 'ANA ' + String(a.nome || '').replace(/\s+/g, ' ').trim();
   const porT = new Map();
-  for (const l of txts.join('\n').split('\n')) {
+  for (const l of linhas) {
     const c = l.split(','); if (c[2] !== 'cemaden' || c[1] !== p.id) continue;
     const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
     const est = String(c[4] || '').split(' ').filter(Boolean).map(x => { const m = x.match(/^([^:]+):([\d.]+)(\(x\))?$/); return m ? { cod: m[1], mm: +m[2], fora: !!m[3] } : null; }).filter(Boolean);
@@ -2458,14 +2474,14 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
         <li><b>Faixa organizada de chuva:</b> comprida como a linha, mas sem 45 dBZ (e sem ser área grande).</li>
         <li><b>Pancadas espalhadas:</b> chuva em menos de 25% do círculo e o bloco de 35 dBZ tem menos de 1500 km².</li>
         <li>Nada disso: a frase não aparece (por exemplo, área grande com núcleos fortes no meio).</li></ul></li>
-      <li><b>"Por onde essa chuva passou":</b> cada ponto da origem é levado para trás pelo movimento do radar, de 10 em 10 min, até 60 min (o rastro da última hora). Entram as estações do INMET a até ${RG.estKm} km desse rastro, com ${RG.estMm} mm ou mais na última hora fechada e dado de até ${RG.estVelho} min. A frase diz a chuva e a rajada que elas mediram (no máximo duas).</li>
+      <li><b>"Por onde essa chuva passou":</b> cada ponto da origem é levado para trás pelo movimento do radar, de 10 em 10 min, até 60 min (o rastro da última hora). Entram as estações do INMET e os pluviômetros das cidades do robô (CEMADEN e ANA, valor do meio da cidade) a até ${RG.estKm} km desse rastro, com ${RG.estMm} mm ou mais na última hora fechada e dado de até ${RG.estVelho} min (pluviômetros: ${RG.pluvVelho} min, porque chegam pelo robô com 1 a 2 h de atraso). A frase diz a chuva (e a rajada, nas do INMET) que eles mediram (no máximo dois).</li>
     </ol>
     ${O ? comoAgora('Agora', `<ul class="sm">
       <li>Origem: ${O.n} pontos de radar em ${O.nCen} cenários, centro a ${O.km} km para o ${O.dir}, máx. ${O.dbzMax} dBZ.</li>
       <li>Raios: ${!ra ? 'sem a lista do robô' : ra.velho ? `lista com ${ra.idade} min (velha)` : sim(ra.ok, `${ra.n} raio(s) na origem entre ${fmtT(ra.de)} e ${fmtT(ra.ate)}`)}.</li>
       <li>Topo da nuvem: ${A.cb && A.cb.topoMin != null ? `${f0(A.cb.topoMin)} °C sobre a chuva forte da origem` : A.cb && A.cb.topoIdade != null && A.cb.topoIdade <= RG.topoVelho ? `sem ponto de ${RG.topoDbz} dBZ na origem` : 'sem imagem recente do robô'}${A.cb ? ` → ${A.cb.porRaios ? 'cumulonimbus pelos raios' : sim(tem('cb'), A.cb.topoOk ? 'topo frio e chuva forte' : 'não fecha a regra')}` : ''}.</li>
       <li>Tipo: ${TT ? sim(TT.ok, esc(Narrativa.detalheTipo(TT))) : 'sem bloco medido'}</li>
-      <li>Estações: ${!A.passou ? 'sem dado do INMET' : A.passou.lista.length ? sim(A.passou.ok, A.passou.lista.map(x => `${esc(x.nome)} ${x.rain == null ? '(sem dado de chuva)' : f1(x.rain) + ' mm'}`).join(', ')) : `nenhuma a até ${RG.estKm} km do rastro`}.</li></ul>`)
+      <li>Estações: ${!A.passou ? 'sem dado do INMET nem dos pluviômetros' : A.passou.lista.length ? sim(A.passou.ok, A.passou.lista.map(x => `${esc(x.nome)} ${x.rain == null ? '(sem dado de chuva)' : f1(x.rain) + ' mm'}`).join(', ')) : `nenhuma a até ${RG.estKm} km do rastro`}.</li></ul>`)
       : comoAgora('Agora', '<p class="sm">Não chove aqui e não há chegada prevista: estas frases não se aplicam.</p>')}
     ${comoConf('media', `Raios são medição (boa), mas o GLM perde ~10–30% dos raios e a lista chega com o atraso do robô. A forma do eco é uma <b>descrição</b> do radar, não uma previsão: conferida a olho contra o radar real em 02/12/2026 (MS, SP, MG e RJ), e os limiares podem mudar. A estação mostra o que já aconteceu em outro lugar; a chuva pode mudar até chegar aqui. ${nowcastPl && nowcastPl.raios_casos_aviso ? `No placar, quando o site disse "tem raios", houve raio a até 15 km em ${pct(nowcastPl.raios_aviso_certo)} das vezes (${nowcastPl.raios_casos_aviso} casos); trovoada sem aviso: ${nowcastPl.raios_trovoada_sem_aviso} de ${nowcastPl.raios_casos_sem_aviso}.` : 'O placar confere "tem raios" (houve raio a até 15 km na hora seguinte?); ainda sem casos.'}`)}`]);
 

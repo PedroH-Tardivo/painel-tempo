@@ -7,7 +7,8 @@
      N        resultado de Nowcast.radar (origem, forma, cenários…)
      raios    { lista: [{ la, lo, t (ms) }], gerado (ms) }        raios do GLM (raios.json do robô)
      topo     Narrativa.topoGrade(…)                               temperatura do topo da nuvem (temp.png do robô)
-     estacoes [{ nome, la, lo, t (fim da hora, ms), rain (mm), gust (km/h) }]   INMET, última hora fechada
+     estacoes [{ nome, la, lo, t (fim da hora, ms), rain (mm), gust (km/h), fonte? }]   INMET, última hora fechada;
+             fonte: 'pluv' = pluviômetros de uma cidade do robô (CEMADEN + ANA, mediana), chega com 1–2 h de atraso
      agora    ms (padrão Date.now())
    Uso: const A = Narrativa.avalia({ N, raios, topo, estacoes }); const F = Narrativa.frases(A, { fmtT });
    F = [{ id, texto, grau, detalhe, t }] em ordem de tempo (t em min: passado < 0 < futuro). */
@@ -39,7 +40,8 @@
     topoVelho: 60,       // imagem do satélite com até 60 min
     estKm: 10,           // estação a até 10 km do rastro de 60 min da chuva…
     estMm: 1,            // …com ≥1 mm na última hora fechada…
-    estVelho: 90         // …e dado com até 90 min
+    estVelho: 90,        // …e dado com até 90 min
+    pluvVelho: 150       // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
   };
   const TIPOS = {
     linha: 'uma linha de temporais', faixa: 'uma faixa organizada de chuva',
@@ -101,12 +103,12 @@
     // 3) tipo pela forma do eco (nowcast.js, formaEco)
     if (N.forma) A.tipo = { ...N.forma, ok: !!N.forma.classe };
 
-    // 4) estações do INMET por onde a chuva passou: a ≤10 km do rastro (origem agora e 10…60 min antes)
+    // 4) estações do INMET e pluviômetros das cidades por onde a chuva passou: a ≤10 km do rastro (origem agora e 10…60 min antes)
     if (estacoes && estacoes.length) {
       const rastro = O.pts.map(p => ({ lat: p.lat, lon: p.lon })).concat(O.rastro || []);
       const lista = [];
       for (const s of estacoes) {
-        if (!Number.isFinite(s.la) || !Number.isFinite(s.t) || (agora - s.t) / 60000 > R.estVelho) continue;
+        if (!Number.isFinite(s.la) || !Number.isFinite(s.t) || (agora - s.t) / 60000 > (s.fonte === 'pluv' ? R.pluvVelho : R.estVelho)) continue;
         const d = perto(s.la, s.lo, rastro);
         if (d <= R.estKm) lista.push({ ...s, dRastro: d, ok: s.rain >= R.estMm });
       }
@@ -142,12 +144,15 @@
           `${d0} dBZ a ~2 km; chove (≥20 dBZ) desde o quadro das ${fmtT(D.desde)}${D.mais ? ' ou antes' : ''}; ~${f1(D.mm)} mm pelo radar.`);
       } else add('desde', -1, 'radar', `Chuva ${forcaNome(d0)} agora.`, `${d0} dBZ a ~2 km.`);
     }
-    // por onde passou (estações do INMET)
+    // por onde passou (estações do INMET e pluviômetros das cidades)
     if (A.passou && A.passou.ok) {
-      const L = A.passou.lista.filter(s => s.ok).slice(0, 2), h = L[0].t;
-      const um = s => `${s.nome} mediu ${f1(s.rain)} mm` + (Number.isFinite(s.gust) ? `, com rajada de ${f0(s.gust)} km/h` : '');
-      add('passou', -60, 'medido', `Por onde essa chuva passou, entre ${fmtT(h - 3600000)} e ${fmtT(h)}: ${L.map(um).join('; ')} (estação${L.length > 1 ? 'ões' : ''} do INMET).`,
-        A.passou.lista.map(s => `${s.nome}: ${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'}, rajada ${f0(s.gust)} km/h, a ${f1(s.dRastro)} km do rastro, hora até ${fmtT(s.t)}${s.ok ? '' : ' (menos de 1 mm: não entra)'}`).join('; ') + '.');
+      const L = A.passou.lista.filter(s => s.ok).slice(0, 2);
+      const pl = s => s.fonte === 'pluv', hora = s => `entre ${fmtT(s.t - 3600000)} e ${fmtT(s.t)}`;
+      const mesmaHora = L.every(s => s.t === L[0].t);
+      const um = s => (pl(s) ? `os pluviômetros de ${s.nome} mediram ${f1(s.rain)} mm` : `a estação do INMET de ${s.nome} mediu ${f1(s.rain)} mm`)
+        + (mesmaHora ? '' : ` ${hora(s)}`) + (Number.isFinite(s.gust) ? `, com rajada de ${f0(s.gust)} km/h` : '');
+      add('passou', -60, 'medido', `Por onde essa chuva passou${mesmaHora ? ', ' + hora(L[0]) : ''}: ${L.map(um).join('; ')}.`,
+        A.passou.lista.map(s => `${s.nome} (${pl(s) ? 'pluviômetros' : 'INMET'}): ${s.rain == null ? 'sem dado de chuva' : f1(s.rain) + ' mm'}${Number.isFinite(s.gust) ? `, rajada ${f0(s.gust)} km/h` : ''}, a ${f1(s.dRastro)} km do rastro, hora até ${fmtT(s.t)}${s.ok ? '' : ' (menos de 1 mm: não entra)'}`).join('; ') + '.');
     }
     // tipo pela forma do eco
     if (A.tipo && A.tipo.ok) {

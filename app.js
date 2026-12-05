@@ -38,7 +38,7 @@ const faixaChegada = N => N.etaEns && N.etaEns.p10 != null && N.etaEns.p90 - N.e
 const forcaNome = d => Nowcast.FORCAS[Nowcast.forca(d)] + (d >= 55 ? ' (pode ter granizo)' : '');
 const GRAU = { medido: 'medido', radar: 'visto no radar', previsao: 'previsão do radar' };
 const narra = () => { const N = S.radar; if (!N) return null;
-  return Narrativa.avalia({ N, raios: S.raios, topo: S.prod && S.prod.topo, estacoes: S.stations, agora: Date.now() }); };
+  return Narrativa.avalia({ N, raios: S.raios, topo: S.prod && S.prod.topo, estacoes: (S.stations || []).concat(S.pluvPts || []), agora: Date.now() }); };
 // Gráfico do Resumo: intensidade no ponto, 1 h medida pelo radar + 2 h previstas (mediana dos 36 cenários).
 const COR_FORCA = ['transparent', '#7cc8ff', '#2f8fff', '#ffb000', '#ff3b3b'];
 function renderGrafico(N) {
@@ -155,15 +155,26 @@ function topoGrade(sat) {
    vale a última linha. Nomes das estações da ANA vêm do pontos.json (`ana`). Vale para o ponto do robô a até 15 km daqui. */
 const NOME_PLUV = { '24075240': 'Simepar' };
 async function loadPluv() {
-  S.pluv = null; const K = 'Pluviômetros CEMADEN e ANA (pelo robô)';
+  S.pluv = null; S.pluvPts = null; const K = 'Pluviômetros CEMADEN e ANA (pelo robô)';
   const pts = (await getJ(DADOS + 'pontos.json?t=' + Math.floor(Date.now() / 3600000), 20000, 1)).pontos || [];
   const p = pts.map(x => ({ ...x, d: kmBetween(LOC.lat, LOC.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d)[0];
-  if (!p || p.d > 15) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
+  const aqui = p && p.d <= 15;
   const dia = ms => new Date(ms).toISOString().slice(0, 10).replace(/-/g, '/'), v = Math.floor(Date.now() / 300000);
   const txts = await Promise.all([Date.now() - 864e5, Date.now()].map(ms => fetch(DADOS + 'obs/' + dia(ms) + '.csv?t=' + v).then(r => r.ok ? r.text() : '').catch(() => '')));
+  const linhas = txts.join('\n').split('\n');
+  /* Cidades com pluviômetro (Campo Mourão e as do CEMADEN; nas do INMET a estação já entra por S.stations): a última hora
+     de cada uma vai para a frase "por onde essa chuva passou" (narrativa.js). Fica de fora a cidade daqui (já tem a linha própria). */
+  const ultC = new Map(), cid = new Map(pts.filter(x => x.tipo !== 'inmet' && !(aqui && x.id === p.id)).map(x => [x.id, x]));
+  for (const l of linhas) {
+    const c = l.split(','); if (c[2] !== 'cemaden' || !cid.has(c[1])) continue;
+    const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
+    const u = ultC.get(c[1]); if (!u || t >= u.t) ultC.set(c[1], { t, mm, n: String(c[4] || '').split(' ').filter(Boolean).length });
+  }
+  S.pluvPts = [...ultC].map(([id, u]) => { const x = cid.get(id); return { nome: x.nome, la: x.lat, lo: x.lon, t: u.t, rain: u.mm, gust: NaN, fonte: 'pluv', n: u.n }; });
+  if (!aqui) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
   for (const a of p.ana || []) if (a && a.cod && !NOME_PLUV[a.cod]) NOME_PLUV[a.cod] = 'ANA ' + String(a.nome || '').replace(/\s+/g, ' ').trim();
   const porT = new Map();
-  for (const l of txts.join('\n').split('\n')) {
+  for (const l of linhas) {
     const c = l.split(','); if (c[2] !== 'cemaden' || c[1] !== p.id) continue;
     const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
     const est = String(c[4] || '').split(' ').filter(Boolean).map(x => { const m = x.match(/^([^:]+):([\d.]+)(\(x\))?$/); return m ? { cod: m[1], mm: +m[2], fora: !!m[3] } : null; }).filter(Boolean);
