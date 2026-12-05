@@ -64,8 +64,9 @@ def ler_hora(rodada, h, idx):
     out = {}
     for nome, (a, b) in pos.items():
         g = get(url + '.grib2', timeout=60, headers={'Range': f'bytes={a}-{b}'})
-        if g.status_code not in (200, 206):
-            raise RuntimeError(f'+{h} h {nome}: HTTP {g.status_code}')
+        # 206 = o servidor respeitou o Range; 200 seria o arquivo inteiro e o 1º campo dele (outro campo, sem aviso)
+        if g.status_code != 206:
+            raise RuntimeError(f'+{h} h {nome}: HTTP {g.status_code} (esperado 206, pedaço do arquivo)')
         msg = eccodes.codes_new_from_message(g.content)
         try:
             if nome == 'acum':  # conferir que é acumulado desde o início (0-h)
@@ -84,7 +85,10 @@ def grade(rodada):
     url = url_hora(rodada, 1)
     pos = pedacos(get(url + '.inv', timeout=40).text)
     a, b = pos['t2m']
-    msg = eccodes.codes_new_from_message(get(url + '.grib2', timeout=60, headers={'Range': f'bytes={a}-{b}'}).content)
+    r = get(url + '.grib2', timeout=60, headers={'Range': f'bytes={a}-{b}'})
+    if r.status_code != 206:
+        raise RuntimeError(f'grade: HTTP {r.status_code} (esperado 206, pedaço do arquivo)')
+    msg = eccodes.codes_new_from_message(r.content)
     try:
         g = {k: eccodes.codes_get(msg, k) for k in ('Ni', 'Nj', 'latitudeOfFirstGridPointInDegrees', 'longitudeOfFirstGridPointInDegrees',
                                                     'iDirectionIncrementInDegrees', 'jDirectionIncrementInDegrees', 'jScansPositively',
