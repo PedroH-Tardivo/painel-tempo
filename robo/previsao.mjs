@@ -4,7 +4,11 @@
 // Uso: node robo/previsao.mjs <pasta da branch dados>
 // Lê:  pontos.json, placar.json (se existir)
 // Grava (CSV por dia UTC, só acrescenta):
-//   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm)
+//   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm);
+//                             painel_cal = calibração ligada nesse prazo; na linha prazo=1, as janelas do topo
+//                             (painel_j1/j3/j6/j12 = chance de chover na próxima 1/3/6/12 h, como o site mostra)
+//   previsoes_tempo/AAAA/MM/DD.csv  temperatura 2 m (°C) e rajada (km/h) de cada determinístico e do painel (mediana),
+//                             só nos pontos com estação do INMET (tipo 'inmet') e só nas emissões de 3 em 3 h
 //   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
 //   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min, fim e força pelos cenários)
 //                             e as frases do Resumo que o placar confere (narrativa.js): "tem raios" e o tipo de chuva
@@ -88,8 +92,14 @@ let wrf = null; try { wrf = JSON.parse(fs.readFileSync(path.join(DADOS, 'inpe', 
 const { DET, ENSF } = Combina;
 
 /* ---------- por ponto: quem recebe previsão dos modelos nesta rodada ---------- */
-const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar'];
+const JANELAS = [1, 3, 6, 12]; // horas das janelas do topo ("próximas 3h: 40%") — Combina.blend devolve p1/p3/p6/p12
+const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar',
+  'painel_cal', ...JANELAS.map(k => 'painel_j' + k)];
 const CAB = COLS.join(',');
+// Temperatura e rajada (A3): arquivo à parte, para não inchar o previsoes/*.csv. Painel = mediana dos determinísticos
+// na hora (a mesma conta do app.js para a temperatura das próximas horas; o site não mostra rajada por hora).
+const COLS_TEMPO = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.flatMap(d => [d[0] + '_t2m', d[0] + '_raj']), 'painel_t2m', 'painel_raj'];
+const mediana = a => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
 const horaEmissao = Math.floor(agora / 3600e3) * 3600e3;
 const arqPrev = arquivoDoDia('previsoes', agora);
 const jaEmitido = [...chavesExistentes(arqPrev, 1)].some(k => k.slice(0, 13) === iso(horaEmissao).slice(0, 13));
@@ -137,7 +147,9 @@ console.log(`raios: ${raios ? `${raios.lista.length} (gerado há ${Math.round((a
 
 /* ---------- por ponto ---------- */
 const t0 = Date.now();
-const linhasPrev = [], linhasRadar = new Map(), linhasNow = [];
+const linhasPrev = [], linhasRadar = new Map(), linhasNow = [], linhasTempo = [];
+const cal = Combina.calibra(placar); // o mesmo para todos os pontos; cal.ativa(prazo) vai para painel_cal
+const gravaTempo = horaUTC % 3 === 0; // temperatura e rajada de 3 em 3 h (os modelos não mudam de hora em hora)
 
 for (const pt of pontos) {
   let N = null;
@@ -147,7 +159,7 @@ for (const pt of pontos) {
   Combina.juntaInpe(D, wrf, pt.lat, pt.lon, agora);
   const E = M.ens ? Combina.parseEns(M.ens, agora) : null;
   const verif = Combina.verify(N, D);
-  const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), Combina.calibra(placar), Nowcast.rate);
+  const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), cal, Nowcast.rate);
 
   if (N) {
     for (const o of N.obs) if (o.dbz != null) {
@@ -164,6 +176,18 @@ for (const pt of pontos) {
       fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo].join(','));
   }
 
+  if (!jaEmitido && D && gravaTempo && pt.tipo === 'inmet') { // só onde há verdade (estação do INMET)
+    for (let h = 1; h <= prazoMax; h++) {
+      const jd = D.i0 + h; if (jd >= D.T.length) break;
+      const row = { emissao: iso(agora), alvo: iso(D.T[jd]), prazo: h, ponto: pt.id }, ts = [], rs = [];
+      for (const [m] of DET) {
+        const t = (D.h['temperature_2m_' + m] || [])[jd], r = (D.h['wind_gusts_10m_' + m] || [])[jd];
+        row[m + '_t2m'] = r1(t); row[m + '_raj'] = r1(r); ts.push(t); rs.push(r);
+      }
+      row.painel_t2m = r1(mediana(ts)); row.painel_raj = r1(mediana(rs));
+      linhasTempo.push(COLS_TEMPO.map(c => row[c] ?? '').join(','));
+    }
+  }
   if (jaEmitido || !E) continue;
   const T = E.T;
   for (let h = 1; h <= prazoMax; h++) {
@@ -172,12 +196,14 @@ for (const pt of pontos) {
     if (D) { const jd = D.T.indexOf(fim); for (const [m] of DET) row[m + '_mm'] = jd < 0 ? '' : r1((D.h['precipitation_' + m] || [])[jd]); }
     for (const f of E.fam) { const n = f.mem.length, v = f.mem.map(m => m[j]).sort((a, b) => a - b); row[`ens_${f.name}_p`] = r2(f.mem.filter(m => m[j] >= .2).length / n); row[`ens_${f.name}_mm`] = r1(v[Math.floor(n / 2)]); }
     const hb = B && B.hours.find(x => x.end === fim);
-    if (hb) Object.assign(row, { painel_p: r2(hb.p), painel_pb: r2(hb.pb), painel_mm: r1(hb.mm), painel_wradar: r2(hb.w) });
+    if (hb) Object.assign(row, { painel_p: r2(hb.p), painel_pb: r2(hb.pb), painel_mm: r1(hb.mm), painel_wradar: r2(hb.w), painel_cal: cal.ativa && cal.ativa(h) ? 1 : 0 });
+    if (h === 1 && B) for (const k of JANELAS) row['painel_j' + k] = r2(B['p' + k]); // uma vez por emissão × ponto
     linhasPrev.push(COLS.map(c => row[c] ?? '').join(','));
   }
 }
 
 acrescentar(arqPrev, CAB, linhasPrev);
+acrescentar(arquivoDoDia('previsoes_tempo', agora), COLS_TEMPO.join(','), linhasTempo);
 // radar: um arquivo por dia do quadro; sem repetir quadros já gravados
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
@@ -185,4 +211,4 @@ for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescent
 acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo', linhasNow);
 
 console.log(`tempo do nowcast em ${pontos.length} pontos: ${Math.round((Date.now() - t0) / 1000)} s`);
-console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
+console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · temperatura/rajada: ${linhasTempo.length} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
