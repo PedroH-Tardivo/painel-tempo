@@ -5,6 +5,100 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 04/12/2026 — Diagnóstico do viés da chegada (B0)
+
+**Resposta direta:** o "−39 min a 120–180 min" é **um evento só** (02/12, 12:50–14:40 UTC, 6 pontos) e **8 dos 9 casos são do método antigo** (antes dos 36 cenários, c3b109a). Dentro dele:
+- **~1/3 é chuva que nasceu à frente**: um caso só (Cidade Gaúcha, A869, 12:50, previsto 150 min e choveu em 20 min) vale −14 dos −39 min. No radar do ponto não havia nada a 15 km 10 min antes. A chuva teria que andar a 280 km/h para chegar naquele horário.
+- **~2/3 é velocidade**: nos outros 8 casos, a velocidade que a chegada "pediu" (vel × previsto ÷ real) foi de 35–46 km/h (média 40). O vetor daquelas emissões dizia 29–35 (média 32). A frente medida pela hora de chegada nos pontos andou a ~41–50 km/h, vindo de oeste.
+- **Mas o erro de velocidade é mais "vai e volta" do que viés fixo.** O vetor da mesma chuva pulou de 30 km/h (14:40) para 45 km/h (15:10) em 30 min. As emissões lentas erraram para cedo e as rápidas para tarde. Para chegadas ≥45 min, a correlação entre o erro relativo e a velocidade prevista é **+0,71**. Como uma emissão lenta empurra a previsão para prazos longos, a faixa 120–180 junta os erros "chegou antes" e a 60–120 os "chegou depois" (viés +7 min sem o caso A869). É um efeito de seleção, não uma lei do prazo.
+- **No geral (−14 min, 31 casos):** os 2 casos de eco novo da A869 (−130 e −105 min) explicam **56%** do viés. Sem eles, o viés é −6 min.
+- **As 12 "chuvas sem aviso" no radar são 6 começos de chuva** (03 e 04/12), todos com a chuva parada (vetor de 1–7 km/h) e `p_chega` ≈ 0. Em 3 deles a chuva nasceu do nada em ≤10–30 min a ≤15 km. Nos outros 3, um eco fraco (6–19 dBZ) já estava em cima do ponto havia 1–2 h e cruzou os 20 dBZ. **Nenhum foi chuva andando que o nowcast perdeu.** Tudo isso é crescimento (C2), e parte é o limiar de 20 dBZ.
+
+**Números (radar no ponto, ≥20 dBZ a ~2 km; reproduz o placar: 31 casos, viés −13,5, 120–180 = 9 casos com −39)**
+| Grupo | n | Viés (min) | Erro mediano (min) |
+|---|---|---|---|
+| Método antigo (emissões até 14:16 UTC de 02/12) | 21 | −14 | 15 |
+| ↳ antigo 120–180 | 8 | −39 | 40 |
+| Método atual (14:40 em diante) | 10 | −12,5 | 15 |
+| ↳ atual 60–180 | 4 | −31 | 40 |
+| Só a emissão de 14:40 (vetor 29–32 km/h em todos os pontos) | 3 | −38 | 40 |
+| Sem a A869 (eco novo), 120–180 | 8 | −28 | 40 |
+| Sem a A869, 60–120 | 8 | **+7** | 30 |
+
+Só 1 dos 10 casos do método atual cai em 120–180 (Maringá, 14:40: −45 min).
+
+**O que corrigiria o quê (02/12, 28 casos sem o eco novo; erro médio absoluto, que é diferente do erro mediano da tabela)**
+| Correção testada | Erro médio (min) | Viés | 120–180 | 60–120 |
+|---|---|---|---|---|
+| Nada (hoje) | 18,9 | −5,7 | −28 | +7 |
+| Fator único de velocidade ×1,2 (previsto ÷ 1,2) | 16,8 | +7,3 | −4 | +21 (piora: erro 27 → 32) |
+| Velocidade da emissão trocada pela média das emissões dos últimos 60 min no ponto (causal) | 15,4 | −5,7 | −23 | +5 |
+| Velocidade fixa de 38 km/h no evento (teto, não causal) | 12,5 | +1,8 | −5 | +10 |
+
+Com o eco novo dentro, nenhuma correção de velocidade ou de tempo resolve: −130 min não é fator.
+
+**Método**
+1. Chegadas conferidas reproduzidas como no `verifica.nowcast()`: (ponto, quadro) único, `chovendo=0`, `movimento=1`, ≥15 quadros em 3 h, chegada real = 1º quadro ≥20 dBZ (`dbz_2km`; `dbz` a ~4,5 km antes de 14:20 de 02/12).
+2. Trajetória por ponto: a hora prevista (quadro + eta) em cada emissão contra a real. Não vai adiantando aos poucos: oscila ±40 min de uma emissão para a seguinte. Por exemplo, Nova Tebas (real 15:40) recebeu 15:45, 14:50, 14:40, 16:05, 16:00, 15:40, 16:20 e 15:30. As oscilações acompanham a velocidade da emissão.
+3. Velocidade implícita = `vel_kmh` × previsto ÷ real (vale se só a velocidade errou). Entre 25 e 60 km/h é compatível com erro de velocidade. Acima de 100 km/h é impossível por deslocamento, ou seja, eco novo.
+4. Frente pela rede: plano tempo = a + b·x + c·y nas horas de chegada dos 6 pontos de 02/12 (as cidades do CEMADEN só entraram em 03/12). Resultados:
+   - 6 pontos: 41 km/h vindo de 257°, resíduos de até ±35 min (A869 −35 min, Laranjeiras −29 min: chegaram antes do que a frente explica);
+   - sem a A869: 49 km/h;
+   - Goioerê, Campo Mourão, Nova Tebas e Maringá: 50 km/h vindo de oeste, resíduos ≤12 min.
+
+   Em todos os casos, mais rápido que o vetor (29–47 km/h, média ~37).
+5. "Sem aviso": série do radar no ponto (`dbz`, `dbz_2km`, `mm_h_15km`) nas 2 h antes do começo.
+
+Scripts em `/private/tmp/claude-501/s/297031492193/scratchpad/b0/scripts/` (`passo1.py` … `passo6_suaviza.py`).
+
+**Limites (o que não dá para concluir)**
+- 30 dos 31 casos são **uma chuva só** (02/12, frente vinda de oeste, 6 pontos), e 21 são do método antigo. Desde 03/12, com as 33 cidades, não passou nenhum sistema organizado andando: só pancadas paradas. Por isso a análise da frente pela rede tem 6 pontos e um evento.
+- **Não dá para separar "o eco andou mais rápido" de "a borda cresce para a frente"** (propagação) só com o que o robô grava por ponto. Para a correção isso pouco importa: os dois aparecem como velocidade de fase maior que o vetor, e a correção é a mesma.
+- O vetor subiu ao longo da tarde (mediana de ~34 km/h às 13 h para 40–45 km/h às 15–18 h). Não dá para dizer se o sistema acelerou ou se o vetor estava lento no começo.
+- `tipo` só existe desde as 21 h de 02/12: há 1 caso (pancadas, −25 min). **Nada por tipo.**
+- O nowcast não grava a direção nem a distância da origem: não dá para separar erro de direção de erro de velocidade.
+- Quadros de 10 min: chegadas curtas (<30 min) têm ±10 min de ruído.
+
+**Recomendação para B1**
+1. **Velocidade, não tempo por prazo.** O fator de tempo por faixa aprenderia o efeito de seleção de um evento só: ×0,83 em 120–180 e ×1,16 em 60–120, sinais opostos. Um fator único ×1,2 acerta 120–180 mas piora 60–120. O que os dados apoiam:
+   - **(a) Estabilizar a velocidade entre emissões.** Média do campo de movimento das últimas ~60 min no lugar de só os 4 pares do quadro atual. No teste causal, o erro médio caiu 19 → 15 min (−20%) sem mexer no viés.
+   - **(b) Fator de velocidade nos cenários aprendido em sombra.** Gravar a chegada com ×1,0, ×1,1 e ×1,2 (`eta_k11`, `eta_k12`). Os dados sugerem 1,1–1,25 (velocidade implícita ~40 e frente 41–50 km/h contra vetor ~32–37), mas é um evento.
+   - O fator de tempo por prazo do plano pode ficar como calibração final, com o encolhimento n/(n+20) e só com ≥3 dias de chuva andando.
+2. **Crescimento (C2/C3) é o que falta para os erros grandes.** Explica 56% do viés geral (2 casos de −105 e −130 min) e as 12 chuvas sem aviso (6 começos, chuva parada). Nenhum fator de tempo ou de velocidade pega isso.
+3. **Gravar para o próximo diagnóstico**, no C1 ou no B1:
+   - a direção do vetor (`dir_graus`) e a distância até a chuva que vem (`dist_km`), para separar erro de direção, de velocidade e de "eco novo" sem depender do evento;
+   - no `verifica.py`, a velocidade implícita de cada chegada, marcando "eco novo" quando passar de 2× o vetor. Assim o placar mostra quanto do erro é crescimento e quanto é velocidade a cada chuva.
+
+---
+
+## 04/12/2026 — WRF do INPE com BSS −10: erro nosso ou do modelo? (A5)
+
+**Do modelo, não nosso.** A leitura foi conferida contra o próprio servidor do INPE (só o `.inv` e os pedaços do GRIB):
+- **Campo:** `APCP:surface:0-N hour acc` (chuva total, kg/m² = mm).
+- **Desacumulação:** a hora +30 de Campo Mourão dá 1,152 − 0,320 = 0,83 mm, e o `wrf.json` tem 0,8.
+- **Hora:** o rótulo é o fim da hora em UTC, igual ao resto.
+- **Ponto da grade:** o mesmo que o eccodes acha, a 2,8 km de Campo Mourão.
+- **Valores gravados:** a hora 03/12 08 UTC recalculada bate nos 6 pontos.
+- **Deslocamento de hora:** testado de −4 a +4 h, nenhum melhora.
+
+**De onde vem o −10:**
+- **Amostra comum:** nos mesmos 6.031 casos (67 com chuva), todos os determinísticos vão mal (ICON −1,7, ECMWF −3,4, GFS −4,9, JMA −8,4, CMA −9,4).
+- **Uma rodada só:** a de 02/12 previu chuva generalizada na manhã de 03/12, e não choveu. Só as horas 03/12 06–18 UTC somam 46% do erro.
+- **Por que durou tanto:** a rodada seguinte só chega ~07:30 UTC, e até lá o painel usa a anterior (vale até 36 h).
+- **Sem esse furo:** o BSS é −6,4, perto do JMA e do GFS.
+- **Chove fraco demais:** 389 dos 693 falsos alarmes têm <1 mm. Com "sim" = ≥1 mm, o BSS sobe para −4,3.
+
+**Feito:** o `inpe.py` passou a exigir a resposta 206 (pedaço do arquivo). Se o servidor ignorasse o Range, temperatura e rajada sairiam de outro campo sem aviso (c3f6fe6).
+
+**Ideias (não feitas):**
+- Medir o WRF pela antecedência real: só há rodada 00 UTC, então a banda "0–6 h" dele é na verdade 7–36 h.
+- Gravar uma chance de vizinhança do WRF (fração da grade a ≤15–20 km com ≥0,2 mm), sem download a mais.
+- Esperar 2–3 semanas de rodadas antes de concluir algo sobre ele.
+
+Ele não entra na chance (não tem ensemble), então hoje não piora o número principal do site.
+
+---
+
 ## 02/12/2026 (noite) — "Isso vale pro principal: se disser que chove em 120 min, tem que chover em 120 min. O peso tem que valer para todos os campos"
 
 **Sim, vale para tudo.** Mas no horário de chegada o "peso" é diferente: só o radar mede onde a chuva está, então não há fontes para pesar. O que se aprende é **a correção do próprio radar**, conferindo cada chegada contra o que aconteceu.
