@@ -3,6 +3,59 @@
 Plano de implementação combinado com o Pedro em 02/12/2026. Marcar `[x]` e apontar o commit quando fizer.
 Análises e justificativas de cada item: `IDEIAS.md`. Regra de ouro: **nada muda a previsão sem medir antes e depois** (placar).
 
+## Rodada de 04/12 — plano detalhado (pedido do Pedro: "plano elaborado do que é necessário, num chat que coordena agentes")
+
+### Onde estamos (placar de 04/12 22h33, 30 dias, 9.794 casos hora × ponto, 200 com chuva, 3 dias de chuva)
+| Campo | Número | Leitura |
+|---|---|---|
+| Chance hora a hora do **painel** | BSS −0,25 (0–6 h: +0,07; 6–12 h: −0,64; 12–24 h: −2,3) | **Pior que o Ensemble UKMO sozinho** (+0,09; 0–6 h +0,18). Viés de chuva forte: quando o painel dizia 10–20%, choveu em 1%; 40–50% → 4%; 50–60% → 8%. A calibração acabou de ligar (3 dias de chuva) e corrige boa parte; precisa ser conferida. |
+| Determinísticos | todos negativos; WRF do INPE −10 | Normal para 0/1 no Brier, mas o WRF está muito pior que os outros (conferir unidade/hora antes de concluir). Eles não entram na chance; entram nos mm e textos. |
+| Chegada da chuva (radar) | 31 casos; erro típico 15 min; **viés −14 min (chega antes)**; a 120–180 min: −39 min (9 casos); faixa 80% (10 casos) | Erro sistemático: a chuva longe chega antes do previsto (cresce à frente / velocidade subestimada). |
+| Chuva sem aviso | 12 no radar, **34 no chão** | O ponto mais fraco: chuva que nasce perto ou que o radar não via. |
+| Chegada no chão (pluviômetros) | **0 casos, 68 descartados** | A regra antiga descartava quase tudo; a correção (6bff4b4) está só no branch `claude/resumo-etapa2-d9456e`. |
+| Fim da chuva | 84% na faixa (19), erro 15 min | Bom; acompanhar. |
+| Força (classe) | 74% exata, 100% até 1 classe (31) | Bom. |
+| Tem raios | 0 avisos conferidos | Sem dado ainda. |
+| Janelas 1/3/6/12 h, temperatura, rajada | não conferidas | Os números grandes do topo não têm placar. |
+
+### Princípio de toda a rodada: **modo sombra**
+Toda mudança que mexe na previsão entra primeiro **só no robô**: ele grava a versão atual e a nova lado a lado, o `verifica.py` confere as duas, e o site só troca quando o placar mostra ganho com amostra mínima (definida em cada item). Assim nenhuma melhoria é palpite e dá para desligar sozinho o que piorar. Cada item abaixo diz a **régua de aceite**.
+
+### Frentes de trabalho (arquivos separados para rodar em paralelo)
+**Onda 1 — em paralelo**
+
+- [ ] **A. Verificação completa** (`robo/verifica.py`, `robo/previsao.mjs`; nada no site)
+  - A1. Trazer a correção 6bff4b4 (chegada no chão) para a main e confirmar num run real que `chao_casos` > 0 e `chao_descartados` cai. Aceite: com chuva, ≥70% das chegadas no chão conferidas.
+  - A2. Conferir as **janelas de 1/3/6/12 h** do topo (chance de chover no período): robô grava `painel_j1/j3/j6/j12`; placar com Brier/BSS e tabela de confiabilidade por janela.
+  - A3. Conferir **temperatura e rajada** contra o INMET (estações próximas): erro médio e viés por fonte e prazo (modelos, WRF).
+  - A4. Conferir o efeito da calibração recém-ligada: BSS do painel antes (`painel_pb`) × depois (`painel_p`) por prazo, publicado no placar. Se piorar em algum prazo, desligar a calibração nesse prazo.
+  - A5. Investigar o WRF (BSS −10): hora do acumulado (fim × começo da hora), unidades, desacumulação de `APCP`. Corrigir se for erro; se for o modelo, o peso fica em ~0.
+- [ ] **B0. Diagnóstico do viés da chegada** (só leitura: `dados` + scripts no scratchpad; nada no repositório)
+  - Para cada chegada conferida: prazo, forma do eco (`forma`), tipo, velocidade prevista × velocidade real (posição do eco nos quadros seguintes), se a chuva **nasceu** à frente (eco novo entre o ponto e a chuva) ou **acelerou**. Resultado no `IDEIAS.md`: quanto do −39 min é velocidade e quanto é crescimento. Isso decide B1 × C.
+- [ ] **C1. Sinais de "chuva nascendo" gravados** (`nowcast.js` só funções novas de leitura, `robo/previsao.mjs` colunas novas; o site não usa ainda)
+  - Por emissão e ponto, gravar no `nowcast/*.csv`: tendência das células a ≤60 km vindo para o ponto (crescendo/enfraquecendo, ΔdBZ, Δárea), topos esfriando do `satelite.json` a ≤30/50 km, raios a ≤30/50 km nos últimos 15 min e o salto de raios, eco fraco (10–20 dBZ) a ≤20 km.
+  - Sem mudar nenhum número do site. Aceite: colunas preenchidas em todos os pontos, sem quebrar arquivos `_N`.
+
+**Onda 2 — depois de A1, B0 e C1 (mexe em `nowcast.js` e `verifica.py`)**
+
+- [ ] **B1. Chegada que aprende** (passo 3 do `IDEIAS.md`): o `verifica.py` calcula por faixa de prazo (0–30, 30–60, 60–120, 120–180 min) o **fator de tempo** (mediana de real/previsto) e a **largura da faixa** que dá ~80%, encolhidos para ×1 por n/(n+20), e publica `chegada_ajuste` no `placar.json`. O robô grava a chegada corrigida em sombra (`eta_corr`, `eta_corr_p10/p90`).
+  - Aceite para ligar no site: ≥15 chegadas por faixa em ≥3 dias; erro mediano da corrigida menor e viés |≤5| min; faixa 70–90%. Usar chegada no chão quando houver ≥15 casos; até lá, o radar.
+  - Se B0 mostrar que o erro é velocidade, o ajuste é no fator de velocidade dos cenários (no lugar do ×1) em vez de no tempo.
+- [ ] **C2. Chance de "chuva sem aviso"** (Fase 2): com os sinais de C1, uma regra simples e depois uma regressão logística (sinais → choveu em 60 min no ponto, por pluviômetros e radar), gravada em sombra como `p_nasce`. Entra no site como "pode formar chuva perto nas próximas horas" e soma à chance da 1ª hora **só** se o placar mostrar BSS > 0 e redução de "chuva sem aviso" sem dobrar o alarme falso, com ≥20 casos de chuva sem aviso em ≥3 dias.
+- [ ] **C3. Tendência das células nos cenários**: célula crescendo/enfraquecendo muda a fração de cenários que chegam (crescimento ⇒ mais cenários chegam, mais cedo). Em sombra; aceite como B1.
+- [ ] **D. Combinação da chance hora a hora** (`combina.js`, `verifica.py`): com A4 e os pesos já ligados (UKMO maior), testar em sombra: (D1) peso do radar aprendido por prazo no lugar de e^(−t/120); (D2) só os 2–3 melhores ensembles por prazo; (D3) regressão logística por prazo (Fase 4 adiantada se a amostra deixar). Aceite: BSS do painel ≥ melhor fonte isolada em 0–6 h e 6–12 h, em ≥5 dias de chuva.
+
+**Onda 3 — site (um agente só, no fim, para não conflitar)**
+
+- [ ] **E. Site e textos** (`app.js`, `como.js`, `narrativa.js`, `index.html`, `tempo-agora.html`): ligar no site o que passou no aceite (B1, C2, C3, D); Placar mostra janelas, temperatura/rajada, sombra × atual; `como.js` atualizado; `python3 gerar-arquivo-unico.py`; conferir no navegador (Safari iOS: sem sintaxe nova).
+- [ ] **F. Idade dos produtos** (Fase 0): aviso no topo quando satélite/raios/placar passarem de 20 min.
+
+### Como a sessão coordenadora trabalha
+- Um agente por frente, cada um no seu worktree/branch; dois agentes nunca no mesmo arquivo na mesma onda.
+- A coordenadora junta os branches na ordem A → C1 → B1 → C2/C3 → D → E, roda os testes (robô local no scratchpad, conforme o `CLAUDE.md`) e o site em `python3 -m http.server`.
+- **Push para a main só com o OK do Pedro**, uma vez por onda, com o resumo do que muda no site (na onda 1 nada muda na tela).
+- Cada item feito: `[x]` + commit aqui; análises no `IDEIAS.md`; `CLAUDE.md` quando mudar formato de arquivo ou método.
+
 ## Fase 0 — Robô rodando sozinho (base de tudo)
 Sem medir o próprio erro, toda melhoria é palpite.
 - [x] Disparador no Mac (02/12): `robo/mac/instalar.sh` instala um serviço do launchd que, a cada 5 min, pede ao GitHub para rodar `robo-produtos.yml` (satélite e raios) e, a cada ~30 min, `robo-horario.yml` (previsões, observações, placar). Volta sozinho depois de reiniciar (ao entrar na conta) e impede o Mac de dormir **na tomada**. Registro: `~/Library/Logs/painel-tempo.log`. Remover: `bash robo/mac/instalar.sh --remover`.
