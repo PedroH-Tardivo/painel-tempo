@@ -87,6 +87,11 @@ const placarAqui = () => roboKm() <= ROBO.raio ? S.placar : null;
 // Caixa do satélite e dos raios do robô (robo/satelite.py: lat −34…−16, lon −62…−42; raios com 2° de folga).
 const naCaixaRobo = () => LOC.lat >= -36 && LOC.lat <= -14 && LOC.lon >= -64 && LOC.lon <= -40;
 const dirTo = (a, b, c, d) => { const R = Math.PI / 180, e = (d - b) * Math.cos((a + c) / 2 * R), n = c - a; return COMP[Math.round(((Math.atan2(e, n) / R) + 360) % 360 / 45) % 8]; };
+/* Satélite da NASA: às vezes o GIBS devolve um quadro todo preto (imagem que faltou), que a paleta lê como +56 °C. Aí o
+   quadro de 20 min antes parece "quente" e toda nuvem fria vira "crescendo rápido" (esfriou 100 °C ou mais). Um topo
+   de verdade não esfria mais de ~30 °C em 20 min: núcleos acima de 40 °C são descartados aqui (a correção de raiz
+   — tratar o quadro preto como sem dado — é no nowcast.js). */
+const satLimpo = s => { if (s && s.cooling) { const n = s.cooling.length; s.cooling = s.cooling.filter(c => c.dbt <= 40); s.descartados = n - s.cooling.length; } return s; };
 const cache = (k, ttlMs, fn) => async () => { try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttlMs) return c.v; } catch (e) {} const v = await fn(); try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} return v; };
 
 /* ---------------- definições de modelos ---------------- */
@@ -128,7 +133,7 @@ async function loadProdutos() {
     S.prod.topo = topoAntes && topoAntes.tempo === t ? topoAntes : await topoGrade(S.prod.sat).catch(() => null);
     S.prod.topoAqui = S.prod.topo ? S.prod.topo.em(LOC.lat, LOC.lon) : null;
   } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
-  if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, 'o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
+  if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', true, 'não se aplica: o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
   else if (ra.status === 'fulfilled') {
     const agoraS = Date.now() / 1000, lst = (ra.value.raios || []).filter(r => agoraS - r[2] <= 1800);
     const perto = lst.map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000, d: kmBetween(LOC.lat, LOC.lon, r[0], r[1]) })).filter(r => r.d <= 400);
@@ -354,7 +359,7 @@ function renderResumo() {
     const P = placarAqui(), pp = P && (P.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
     const onde = roboKm() <= 15 ? '' : `, em ${ROBO.nome} e arredores,`;
     $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
-      : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
+      : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva: por isso o número é alto). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
 }
 
@@ -565,7 +570,9 @@ function renderSat() {
   const head = `<p class="sm">Imagem das ${fmtT(s.time)} (${s.age} min). Topo sobre você: <b>${Number.isFinite(s.here) ? f0(s.here) + ' °C' : 'céu limpo/sem dado'}</b>. Topo mais frio até 25 km: ${f0(s.min25)} °C; até 100 km: ${f0(s.min100)} °C${s.deep ? ' (convecção profunda)' : ''}.</p>`;
   const ps = S.prod && S.prod.sat;
   let robo = '';
-  if (ps) {
+  const naCaixaSat = ps && LOC.lat >= ps.caixa[0] && LOC.lat <= ps.caixa[2] && LOC.lon >= ps.caixa[1] && LOC.lon <= ps.caixa[3];
+  if (ps && !naCaixaSat) robo = '<p class="sm mut">Satélite do robô (GOES-19 direto da NOAA): só cobre o Sul, SP, MS e arredores; o local escolhido fica fora.</p>';
+  else if (ps) {
     const cres = (ps.crescendo || []).map(c => ({ ...c, d: kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) })).filter(c => c.d <= 150).sort((a, b) => a.d - b.d);
     const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
     robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
@@ -604,8 +611,11 @@ function dryWindow() {
   const H = B.hours, dry = h => h && h.p < .25; let k = H.findIndex((h, i) => dry(h) && dry(H[i + 1]));
   if (k < 0) { S.dry = 'Sem janela seca de 2h confiável nas próximas 24h.'; return; }
   let e = k; while (e + 1 < H.length && dry(H[e + 1])) e++;
-  const raining = N && N.raining;
-  S.dry = k === 0 && !raining ? `Janela seca: agora até ~${fmtHH(H[e].end)}.` : `Próxima janela seca: ${fmtHH(H[k].start)} até ~${fmtHH(H[e].end)}.`;
+  const raining = N && N.raining, agora = k === 0 && !raining;
+  // "de amanhã" quando o horário cai no outro dia (sem isso, "agora até ~03h" às 03:50 parecia erro)
+  const diaDe = ms => new Date(ms).toLocaleDateString('pt-BR', { timeZone: S.tz }), am = ms => diaDe(ms) === diaDe(Date.now()) ? '' : ' de amanhã';
+  if (e === H.length - 1) { S.dry = agora ? 'Sem chuva relevante prevista nas próximas 24 horas (chance abaixo de 25% em todas as horas).' : `Próxima janela seca: a partir das ${fmtHH(H[k].start)}${am(H[k].start)}, até o fim das próximas 24 horas.`; return; }
+  S.dry = agora ? `Janela seca: agora até ~${fmtHH(H[e].end)}${am(H[e].end)}.` : `Próxima janela seca: ${fmtHH(H[k].start)}${am(H[k].start)} até ~${fmtHH(H[e].end)}${am(H[e].end)}.`;
 }
 function renderVerif() {
   const V = S.verif; if (!V) { $('verif').innerHTML = '<p class="mut">Sem radar suficiente para comparar agora.</p>'; return; }
@@ -653,7 +663,7 @@ function renderPlacar() {
   const nota = m => m && m.bss != null ? Math.round(m.bss * 100) : null;
   const fontes = (P.fontes || []).map(f => ({ f, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n >= 5).sort((a, b) => (b.m.bss ?? -9) - (a.m.bss ?? -9));
   const bar = v => v == null ? '' : `<span class="plbar"><i style="width:${Math.max(2, Math.min(100, (v + 100) / 2))}%;background:${v >= 20 ? 'var(--ok)' : v >= 0 ? 'var(--y)' : 'var(--r)'}"></i></span>`;
-  const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
+  const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' && !/^ensemble/i.test(f.nome) ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
   const fams = Object.keys(P.pesos_detalhe || {}).sort();
   const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
@@ -668,7 +678,7 @@ function renderPlacar() {
   nc = nc.replace(/<li>((?:[^<]|<\/?b>)+?):(?= )/g, '<li><b>$1</b>:');
   const liErro = e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`, lista = (P.erros || []).slice(0, 15);
   const erros = lista.length ? `<ul class="sm erros">${lista.slice(0, 3).map(liErro).join('')}</ul>` + (lista.length > 3 ? dobra('erros', `Ver mais ${lista.length - 3} erros`, `<ul class="sm erros">${lista.slice(3).map(liErro).join('')}</ul>`) : '') : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
-  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
+  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${placarAqui() && P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' + ((P.calibracao.bandas_off || []).length ? ` (menos no prazo de ${P.calibracao.bandas_off.map(esc).join(', ')} h, onde ela piorou a nota)` : '') : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="grid2" style="margin-top:14px">
@@ -870,7 +880,7 @@ async function loadAll() {
     S.wasRaining = S.radar ? S.radar.raining : undefined;
     const rvP = getJ('https://api.rainviewer.com/public/weather-maps.json').then(r => { S.rv = r; setStatus('Radar (RainViewer)', true, (r.radar.past || []).length + ' quadros', (r.radar.past.slice(-1)[0] || {}).time * 1000); return r; });
     const radarP = rvP.then(rv => Nowcast.radar(rv, LOC.lat, LOC.lon)).then(n => { S.radar = n; setStatus('Nowcast (radar)', true, n.mv ? `movimento ${n.dirTo} ${n.spd} km/h` : 'pouca chuva para medir movimento', n.time); }, e => { S.radar = null; setStatus('Nowcast (radar)', false, e.message); });
-    const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo`, s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
+    const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(satLimpo).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo` + (s.descartados ? ` (${s.descartados} descartado(s): a imagem de 20 min antes veio sem dado)` : ''), s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
     const tasks = [
       loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
@@ -914,7 +924,7 @@ async function vigia() {
       S.ultimoSat = Date.now(); novoMedio = true;
       await Promise.allSettled([loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadInmet().catch(e => setStatus('Avisos INMET', false, e.message))]);
       renderImgs();
-      await Nowcast.satellite(LOC.lat, LOC.lon).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo`, x.time); }).catch(() => {});
+      await Nowcast.satellite(LOC.lat, LOC.lon).then(satLimpo).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo` + (x.descartados ? ` (${x.descartados} descartado(s): a imagem de 20 min antes veio sem dado)` : ''), x.time); }).catch(() => {});
     }
     if (novoRadar) {
       S.wasRaining = S.radar ? S.radar.raining : undefined; S.rv = rv;
