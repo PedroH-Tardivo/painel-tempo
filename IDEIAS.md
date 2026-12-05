@@ -522,3 +522,8 @@ Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade
 ### Ideias que ficam
 - A ANA tem 5.527 estações telemétricas; perto dos pontos do robô só 43, das quais 15 mandam chuva. Dá para criar **pontos novos só de ANA** (cidades sem CEMADEN) para o placar ter mais horas de chuva; custa pedidos ao Open-Meteo (cada ponto conta). Vale quando o placar precisar de mais casos.
 - A resolução de 1 h da ANA não serve para a chegada no chão (o `pluvio/` continua só com o CEMADEN, de 10 em 10 min).
+
+## 05/12/2026 — Etapa 3 do Resumo ("frente fria chegando", "depois esfria"): testada e adiada
+- Teste: 60 dias (05/10–05/12) de ECMWF, GFS e ICON em Campo Mourão (`wind_direction_10m`, `pressure_msl`, `dew_point_2m`), procurando vento de norte virando para sul e ficando sul ≥6 h, com pressão subindo ≥2 hPa e ponto de orvalho caindo ≥3 °C nas 6–12 h seguintes.
+- Resultado: **nenhum caso** nos três modelos. Afrouxando (só a virada do vento), 7 casos no ECMWF, todos entre 15h e 17h (vento de tarde/convecção), com pressão subindo 0–1,8 hPa e orvalho caindo 0–2,8 °C — sinais do tamanho do ciclo diário (a maré de pressão sozinha faz ~1,5–2 hPa).
+- Conclusão: na primavera/verão, no norte do Paraná, as frentes chegam fracas e a regra só daria alarme falso. **Calibrar no inverno** (maio–agosto), com o INMET conferindo (direção do vento e temperatura em `obs_tempo/`; falta gravar a direção). Não vale pôr no site antes disso.
