@@ -998,19 +998,31 @@ async function loadAll() {
     const rvP = getJ('https://api.rainviewer.com/public/weather-maps.json').then(r => { S.rv = r; setStatus('Radar (RainViewer)', true, (r.radar.past || []).length + ' quadros', (r.radar.past.slice(-1)[0] || {}).time * 1000); return r; });
     const radarP = rvP.then(rv => Nowcast.radar(rv, LOC.lat, LOC.lon)).then(n => { S.radar = n; setStatus('Nowcast (radar)', true, n.mv ? `movimento ${n.dirTo} ${n.spd} km/h` : 'pouca chuva para medir movimento', n.time); }, e => { S.radar = null; setStatus('Nowcast (radar)', false, e.message); });
     const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(satLimpo).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo` + (s.descartados ? ` (${s.descartados} descartado(s): a imagem de 20 min antes veio sem dado)` : ''), s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
+    // A sondagem do GFS às vezes leva até 80 s (2 tentativas de 40 s): não segura o Resumo. Espera no máximo 8 s
+    // depois do resto; se chegar depois, refaz o risco de tempo severo e os blocos que o usam.
+    let levOk = false;
+    const levP = loadLevels('gfs').then(() => { levOk = true; setStatus('Perfil vertical GFS', true, '21 níveis'); }).catch(e => setStatus('Perfil vertical GFS', false, e.message));
     const tasks = [
       loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
-      loadLevels('gfs').then(() => setStatus('Perfil vertical GFS', true, '21 níveis')).catch(e => setStatus('Perfil vertical GFS', false, e.message)),
       loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadPlacar(), loadPluv().catch(e => { S.pluv = null; setStatus('Pluviômetros CEMADEN e ANA (pelo robô)', false, e.message); }), loadProdutos().catch(e => console.warn(e)),
       rvP.catch(e => setStatus('Radar (RainViewer)', false, e.message)), radarP, satP
     ];
     delete S.cacheLev.ecmwf;
     await Promise.all(tasks);
+    await Promise.race([levP, new Promise(r => setTimeout(r, 8000))]);
+    const levTarde = !levOk;
     await resolveGeo(); await loadInmet().catch(e => setStatus('Avisos INMET', false, e.message));
     for (const f of [verify, blend, dryWindow, severe]) try { f(); } catch (e) { console.error(e); }
     for (const f of [renderResumo, renderHero, renderPlacar, renderStrip, renderMap, renderCells, renderSat, renderHourly, renderVerif, renderEnsFam, renderModels, renderSevere, renderOfficial, renderExtras, renderStatus, renderComoApp]) try { f(); } catch (e) { console.error(f.name, e); }
-    renderSounding().catch(e => console.error(e));
+    if (levTarde && $('smodel').value === 'gfs') $('skewt').innerHTML = '<p class="mut" style="padding:12px">Carregando perfil…</p>'; // o pedido já está em andamento
+    else renderSounding().catch(e => console.error(e));
+    if (levTarde) levP.then(() => {
+      renderStatus(); if (!levOk) { renderSounding().catch(e => console.error(e)); return; }
+      try { severe(); } catch (e) { console.error(e); }
+      for (const f of [renderResumo, renderHero, renderSevere, renderComoApp]) try { f(); } catch (e) { console.error(f.name, e); }
+      renderSounding().catch(e => console.error(e));
+    });
     checkAlerts();
     S.ultimaCompleta = Date.now(); S.ultimaVigia = Date.now(); S.ultimoSat = Date.now(); mostraHora();
   } finally { busy = false; }
