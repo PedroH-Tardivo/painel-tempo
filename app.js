@@ -1043,7 +1043,9 @@ function initUI() {
   $('alClose').addEventListener('click', () => da.close());
   $('smodel').addEventListener('change', () => renderSounding());
   $('shour').addEventListener('input', () => renderSounding());
-  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { try { renderHourly(); renderSounding(); } catch (e) {} }, 200); });
+  // desenhos com a largura medida na hora (gráfico do Resumo, chance hora a hora, sondagem, calibração): refaz ao girar o celular
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    for (const f of [() => renderGrafico(S.radar), renderHourly, renderSounding, () => S.placar && drawCal($('calfig'), S.placar.calibracao)]) try { f(); } catch (e) {} }, 200); });
   saveAL();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
