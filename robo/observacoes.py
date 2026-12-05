@@ -23,6 +23,7 @@ import re
 import statistics
 import sys
 import time
+import traceback
 
 from comum import SESSAO, acrescentar_csv, agora_utc, arquivo_do_dia, get, get_json, iso_min, km, ler_csvs, num
 
@@ -338,7 +339,12 @@ def raios_pontos(base):
 def main(base):
     raios_pontos(base)
     pontos = json.loads((pathlib.Path(base) / 'pontos.json').read_text(encoding='utf-8'))['pontos']
-    linhas = inmet(pontos) + pluviometros(pontos, base) + redemet_stsc(pontos)
+    try:
+        pluv = pluviometros(pontos, base)
+    except Exception:  # um erro nos pluviômetros não pode derrubar o resto da rodada (previsões, placar)
+        traceback.print_exc()
+        pluv = []
+    linhas = inmet(pontos) + pluv + redemet_stsc(pontos)
     novas = 0
     por_dia = {}
     for l in linhas:
