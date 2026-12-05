@@ -225,6 +225,6 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 document.addEventListener('click', ev => {
   const a = ev.target.closest && ev.target.closest('a[href^="#como-"]'); if (!a) return;
   const d = document.getElementById(a.getAttribute('href').slice(1)); if (!d) return;
-  ev.preventDefault(); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  ev.preventDefault(); d.open = true; d.scrollIntoView({ behavior: window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   try { history.replaceState(null, '', a.getAttribute('href')); } catch (e) {}
 });

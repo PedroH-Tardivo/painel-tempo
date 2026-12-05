@@ -509,7 +509,9 @@ function renderStrip() {
 }
 
 /* ---------------- mapa ---------------- */
-const M = { layers: {}, items: [], i: 0, play: true, hold: 0 };
+// "menos movimento" ligado no aparelho: animações começam paradas
+const MENOS_MOV = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const M = { layers: {}, items: [], i: 0, play: !MENOS_MOV, hold: 0 };
 const LAYERS = [['radar', 'Radar', true], ['proj', 'Projeção', true], ['sat', 'Satélite', true], ['cells', 'Células', true], ['raios', 'Raios', true], ['arrows', 'Setas', true], ['st', 'Estações', true]];
 function initMap() {
   if (!window.L) { $('map').innerHTML = '<p class="err" style="padding:16px">Mapa indisponível (biblioteca não carregou).</p>'; return; }
@@ -526,6 +528,7 @@ function initMap() {
   $('satmode').addEventListener('change', e => { M.ui.satmode = e.target.value; try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildSat(); applyLayers(); satLegend(); });
   $('layers').addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; M.ui[k] = e.target.checked; if (k === 'sat') satLegend(); try { localStorage.setItem('mapLayers', JSON.stringify(M.ui)); } catch (er) {} buildTimeline(); applyLayers(); });
   $('legend').style.background = 'linear-gradient(90deg,' + [15, 20, 25, 30, 35, 40, 45, 50, 55, 60].map(d => '#' + Nowcast.UB[d]).join(',') + ')';
+  if (!M.play) $('tplay').textContent = 'Animar';
   $('tplay').addEventListener('click', () => { M.play = !M.play; $('tplay').textContent = M.play ? 'Pausar' : 'Animar'; });
   $('tslider').addEventListener('input', e => { M.play = false; $('tplay').textContent = 'Animar'; show(+e.target.value); });
   setInterval(() => { if (!M.play || !M.items.length) return;
@@ -766,7 +769,7 @@ function renderPlacar() {
     + (cids.length ? ` · mais ${cids.length} cidades com pluviômetro do CEMADEN até 200 km (${cComCaso.length} já com horas verificadas)` : '');
   // erro da chegada por prazo ("disse 120 min: errou quanto?")
   const porPrazo = l => (l || []).map(b => `${b.de}–${b.ate} min: ${f0(b.erro_mediano_min)} min de erro, em média chega ${b.vies_min >= 0 ? f0(b.vies_min) + ' min depois' : f0(-b.vies_min) + ' min antes'}${b.na_faixa != null ? `, ${pct(b.na_faixa)} na faixa` : ''} (${b.casos})`).join('; ');
-  const bt = (k, v, l) => `<button type="button" class="tab" data-pl="${k}" data-v="${v}" aria-selected="${PL[k] === v}">${l}</button>`;
+  const bt = (k, v, l) => `<button type="button" class="tab" data-pl="${k}" data-v="${v}" aria-pressed="${PL[k] === v}">${l}</button>`;
   const nota = m => m && m.bss != null ? Math.round(m.bss * 100) : null;
   const fontes = (P.fontes || []).map(f => ({ f, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n >= 5).sort((a, b) => (b.m.bss ?? -9) - (a.m.bss ?? -9));
   const bar = v => v == null ? '' : `<span class="plbar"><i style="width:${Math.max(2, Math.min(100, (v + 100) / 2))}%;background:${v >= 20 ? 'var(--ok)' : v >= 0 ? 'var(--y)' : 'var(--r)'}"></i></span>`;
@@ -974,12 +977,15 @@ function renderOfficial() {
 const WT = [['Radar', 'radar', 'radar', 7], ['Satélite', 'satellite', 'satellite', 6], ['Trovoadas (ECMWF)', 'thunder', 'ecmwf', 6], ['CAPE', 'cape', 'ecmwf', 6], ['Chuva prevista', 'rain', 'ecmwf', 6], ['Vento', 'wind', 'ecmwf', 6]];
 const wurl = ([, o, p, z]) => `https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=km%2Fh&zoom=${z}&overlay=${o}&product=${p}&level=surface&lat=${LOC.lat}&lon=${LOC.lon}&marker=true`;
 function initExtras() {
-  $('wtabs').innerHTML = WT.map((w, i) => `<button class="tab" role="tab" type="button" data-i="${i}" aria-selected="${i === 0}">${w[0]}</button>`).join('');
-  $('wtabs').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; for (const x of $('wtabs').children) x.setAttribute('aria-selected', x === b); $('wframe').src = wurl(WT[+b.dataset.i]); });
-  let si = 0, hold = 0; setInterval(() => { const im = $('simepar').children; if (!im.length) return; if (si === im.length - 1 && hold < 3) { hold++; return; } hold = 0; si = (si + 1) % im.length; for (let k = 0; k < im.length; k++) im[k].classList.toggle('on', k === si); }, 700);
+  $('wtabs').innerHTML = WT.map((w, i) => `<button class="tab" type="button" data-i="${i}" aria-pressed="${i === 0}">${w[0]}</button>`).join('');
+  $('wtabs').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; for (const x of $('wtabs').children) x.setAttribute('aria-pressed', x === b); $('wframe').src = wurl(WT[+b.dataset.i]); });
+  let si = 0, hold = 0, simPausa = MENOS_MOV; const sp = $('simepar'); sp.tabIndex = 0; sp.title = 'Toque para pausar ou animar';
+  const togSim = () => { simPausa = !simPausa; sp.setAttribute('aria-label', `Animação do mosaico de radar do Simepar (Paraná), ${simPausa ? 'pausada' : 'animando'}; toque para ${simPausa ? 'animar' : 'pausar'}`); };
+  sp.addEventListener('click', togSim); sp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togSim(); } }); simPausa = !simPausa; togSim();
+  setInterval(() => { const im = $('simepar').children; if (!im.length || simPausa) return; if (si === im.length - 1 && hold < 3) { hold++; return; } hold = 0; si = (si + 1) % im.length; for (let k = 0; k < im.length; k++) im[k].classList.toggle('on', k === si); }, 700);
 }
 function renderExtras() {
-  const sel = $('wtabs').querySelector('[aria-selected=true]'); $('wframe').src = wurl(WT[sel ? +sel.dataset.i : 0]);
+  const sel = $('wtabs').querySelector('[aria-pressed=true]'); $('wframe').src = wurl(WT[sel ? +sel.dataset.i : 0]);
   renderImgs();
   $('lnkBlitz').href = `https://map.blitzortung.org/#7/${LOC.lat.toFixed(2)}/${LOC.lon.toFixed(2)}`;
 }

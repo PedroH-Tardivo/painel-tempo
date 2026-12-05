@@ -43,7 +43,7 @@ summary:focus-visible{outline-offset:-2px;border-radius:inherit}
 ::placeholder{color:var(--mut);opacity:1}
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .pular{position:absolute;left:8px;top:-60px;z-index:2000;background:var(--rain);color:#04121c;font-weight:700;padding:10px 14px;border-radius:8px;text-decoration:none}.pular:focus{top:calc(8px + var(--safe-t))}#conteudo:focus{outline:none}
-button.on,.tab[aria-selected=true]{background:var(--rain);color:#04121c;border-color:var(--rain)}
+button.on,.tab[aria-selected=true],.tab[aria-pressed=true]{background:var(--rain);color:#04121c;border-color:var(--rain)}
 input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .resumo{background:linear-gradient(160deg,#173b57,#0d1c27 75%);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.4vw,26px)}
 .rtop{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
@@ -284,7 +284,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 
 <section class="band" id="mapas">
   <h2>Mais mapas</h2>
-  <div class="tabs" role="tablist" id="wtabs"></div>
+  <div class="tabs" id="wtabs" role="group" aria-label="Camada do Windy"></div>
   <iframe id="wframe" title="Mapa Windy" loading="lazy" referrerpolicy="no-referrer"></iframe>
   <div class="grid2" style="margin-top:16px">
     <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar" role="img" aria-label="Animação do mosaico de radar do Simepar (Paraná)"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
