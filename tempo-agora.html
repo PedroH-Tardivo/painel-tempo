@@ -19,7 +19,7 @@
    PICTURE: o mapa com radar, satélite, projeção e células em volta do seu ponto
    COLOUR and TYPE: noite de radar #0a1218, azul-chuva, cores oficiais de aviso; Barlow Condensed nos números
    LAYOUT: agora → mapa → células → previsão → severo → sondagem → oficial → fontes */
-:root{--bg:#0a1218;--panel:#101c25;--panel2:#0c171f;--line:#1f303d;--ink:#e7eef3;--mut:#8aa2b2;--rain:#38a8ff;--y:#ffd400;--o:#ff8a00;--r:#ff3b3b;--ok:#3ddc97;--safe-t:env(safe-area-inset-top,0px)}
+:root{--bg:#0a1218;--panel:#101c25;--panel2:#0c171f;--line:#1f303d;--ink:#e7eef3;--mut:#8aa2b2;--rain:#38a8ff;--y:#ffd400;--o:#ff8a00;--r:#ff3b3b;--ok:#3ddc97;--ctl:#55708a;--safe-t:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-top:var(--safe-t)}
@@ -34,9 +34,13 @@ nav.jump{position:sticky;top:0;z-index:1000;background:rgba(10,18,24,.94);backdr
 nav.jump div{display:flex;gap:4px;overflow-x:auto;max-width:1320px;margin:0 auto;padding:6px max(4vw,14px);scrollbar-width:none}
 nav.jump a{flex:none;color:var(--mut);text-decoration:none;font-weight:600;font-size:14px;padding:8px 10px;border-radius:8px}
 nav.jump a:hover,nav.jump a:focus-visible{color:var(--ink);background:var(--panel)}
-button,select,input[type=text],input[type=search]{font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px}
+button,select,input[type=text],input[type=search]{font:600 15px Barlow,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--ctl);border-radius:8px;min-height:44px;padding:0 14px}
 button{cursor:pointer}button:hover{border-color:var(--rain)}
-button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--rain);outline-offset:2px}
+:focus-visible{outline:2px solid var(--rain);outline-offset:2px}
+summary:focus-visible{outline-offset:-2px;border-radius:inherit}
+::placeholder{color:var(--mut);opacity:1}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.pular{position:absolute;left:8px;top:-60px;z-index:2000;background:var(--rain);color:#04121c;font-weight:700;padding:10px 14px;border-radius:8px;text-decoration:none}.pular:focus{top:calc(8px + var(--safe-t))}#conteudo:focus{outline:none}
 button.on,.tab[aria-selected=true]{background:var(--rain);color:#04121c;border-color:var(--rain)}
 input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .resumo{background:linear-gradient(160deg,#173b57,#0d1c27 75%);border:1px solid var(--line);border-radius:16px;padding:clamp(16px,2.4vw,26px)}
@@ -102,10 +106,11 @@ details.como{background:var(--panel);border:1px solid var(--line);border-radius:
 .fig{position:relative;height:260px;overflow:hidden}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 #map{height:min(72vh,620px);border-radius:12px;border:1px solid var(--line);background:#0b1218}
 .mapctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
-.mapctl label{display:flex;gap:6px;align-items:center;font-weight:600;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:40px;cursor:pointer}
+.mapctl label{display:flex;gap:6px;align-items:center;font-weight:600;font-size:14px;background:var(--panel);border:1px solid var(--ctl);border-radius:8px;padding:0 10px;min-height:44px;cursor:pointer}
 .mapctl input[type=checkbox]{width:18px;height:18px;accent-color:var(--rain)}
 .timeline{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .timeline input[type=range]{flex:1;min-width:180px;accent-color:var(--rain)}
+input[type=range]{min-height:32px;margin:0;cursor:pointer}
 #tlab{font:700 22px "Barlow Condensed",sans-serif;min-width:150px}
 #tlab.fut{color:var(--y)}
 .legend{display:flex;height:10px;border-radius:5px;overflow:hidden;max-width:420px;margin-top:8px}
@@ -113,7 +118,7 @@ details.como{background:var(--panel);border:1px solid var(--line);border-radius:
 .satbar{height:10px;border-radius:5px}
 .satticks{position:relative;height:16px;margin-top:2px}
 .satticks span{position:absolute;transform:translateX(-50%);color:var(--mut,#9fb0bc)}
-#satmode{background:#0f1c24;color:inherit;border:1px solid #2a3b46;border-radius:6px;padding:4px 6px;font:inherit}
+#satmode{background:#0f1c24;color:inherit;border:1px solid var(--ctl);border-radius:6px;padding:4px 6px;font:inherit}
 .strip{display:grid;gap:2px;height:40px}.strip i{border-radius:3px;background:#16242f}.strip i.now{outline:2px solid #fff;outline-offset:1px}
 .prow{display:grid;gap:2px;height:18px;margin-top:3px}.prow i{border-radius:2px}
 .saxis{display:grid;gap:2px;font-size:12px;color:var(--mut);margin-top:4px;overflow:hidden}.saxis span{white-space:nowrap;overflow:visible}
@@ -154,10 +159,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width:1320px;margin:0 auto}
 @media(max-width:980px){.hero,.grid2,.sound{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.top .acts{width:100%}.top .acts button{flex:1 1 auto;padding:0 10px;font-size:14px}.rtop{gap:10px 14px}.rtop .rtemp{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 10px;width:100%}.rlinks{font-size:13.5px}.rhours{grid-template-columns:repeat(12,64px)}table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="top">
   <div><h1 id="title">Tempo agora</h1><p id="upd" class="mut sm" style="margin:3px 0 0">Carregando…</p></div>
   <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
@@ -166,12 +172,14 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#acertos">Acertos e erros</a><a href="#como">Como calculamos</a><a href="#fontes">Fontes</a>
 </div></nav>
 
-<section class="band" id="resumo" aria-live="polite">
+<main id="conteudo" tabindex="-1">
+<section class="band" id="resumo" aria-labelledby="resumo-h">
+  <h2 class="sr-only" id="resumo-h">Resumo</h2>
   <div class="resumo">
     <p class="ridade" id="ridade" role="status" hidden></p>
     <div class="rtop">
       <div class="ricon" id="ricon" aria-hidden="true">⏳</div>
-      <div class="rmain"><div class="rbig" id="rbig">Carregando…</div><p class="rsub" id="rsub"></p></div>
+      <div class="rmain" aria-live="polite" aria-atomic="true"><div class="rbig" id="rbig">Carregando…</div><p class="rsub" id="rsub"></p></div>
       <div class="rtemp" id="rtemp"></div>
     </div>
     <ul class="rnarr" id="rnarr" hidden></ul>
@@ -185,7 +193,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   </div>
 </section>
 
-<section class="band hero" id="agora">
+<section class="band hero" id="agora" aria-labelledby="agora-h">
+  <h2 class="sr-only" id="agora-h">Agora em detalhe</h2>
   <div class="verdict">
     <p class="kick" id="vkick">Lendo radar, satélite e modelos…</p>
     <div class="big" id="vbig">—</div>
@@ -200,7 +209,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 
 <section class="band" id="radar">
   <h2>Radar, satélite e para onde a chuva vai</h2>
-  <div id="map"></div>
+  <div id="map" role="region" aria-label="Mapa de radar, satélite e projeção da chuva"></div>
   <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
   <div class="mapctl" id="layers"></div>
   <p class="rotulo">Cores do radar no mapa (força da chuva)</p><div class="legend" id="legend" aria-hidden="true"></div><div class="escala" aria-hidden="true"><span>fraca</span><span>moderada</span><span>forte</span><span>muito forte</span></div>
@@ -276,7 +285,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="tabs" role="tablist" id="wtabs"></div>
   <iframe id="wframe" title="Mapa Windy" loading="lazy" referrerpolicy="no-referrer"></iframe>
   <div class="grid2" style="margin-top:16px">
-    <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
+    <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar" role="img" aria-label="Animação do mosaico de radar do Simepar (Paraná)"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
     <div class="card"><h3 style="margin-top:0">GOES-19 infravermelho (Sul da América do Sul)</h3><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
   </div>
 </section>
@@ -303,15 +312,16 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="card"><h3>Comunidade</h3><ul><li><a href="https://prevots.org/" target="_blank" rel="noopener">PREVOTS</a></li><li><a href="https://metsul.com/" target="_blank" rel="noopener">MetSul</a></li><li><a href="https://linktr.ee/sigmameteorologia" target="_blank" rel="noopener">Sigma (grupos grátis)</a></li></ul></div>
   </div>
 </section>
+</main>
 
 <footer>Radar: RainViewer (radares nacionais). Satélite: NOAA GOES-19 via NASA GIBS e NOAA STAR. Modelos e ensembles: Open-Meteo (ECMWF IFS 9 km, AIFS, GFS, ICON, UKMO, GEM, ARPEGE, JMA, CMA, AIGFS) e o modelo brasileiro WRF 7 km do INPE/CPTEC (baixado pelo robô). Avisos, previsão e estações: INMET. Cálculos de sondagem validados contra o MetPy. Probabilidade não é certeza; para o seu ponto exato, o radar das últimas 1–2 horas é o que mais vale.</footer>
 
-<dialog id="dlgLoc"><h2 style="margin-top:0">Escolher local</h2>
-  <form id="locForm" style="display:flex;gap:8px"><input type="search" id="locQ" placeholder="Cidade (ex.: Maringá)" autocomplete="off" aria-label="Cidade"><button type="submit">Buscar</button></form>
+<dialog id="dlgLoc" aria-labelledby="dlgLoc-h"><h2 style="margin-top:0" id="dlgLoc-h">Escolher local</h2>
+  <form id="locForm" role="search" style="display:flex;gap:8px"><label for="locQ" class="sr-only">Cidade</label><input type="search" id="locQ" placeholder="Cidade (ex.: Maringá)" autocomplete="off"><button type="submit">Buscar</button></form>
   <div id="results"></div>
   <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button type="button" id="btnGps">Usar minha localização</button><button type="button" id="btnCM">Campo Mourão</button><button type="button" id="btnClose">Fechar</button></div>
 </dialog>
-<dialog id="dlgAlert"><h2 style="margin-top:0">Alertas</h2>
+<dialog id="dlgAlert" aria-labelledby="dlgAlert-h"><h2 style="margin-top:0" id="dlgAlert-h">Alertas</h2>
   <p class="sm mut">Funciona enquanto o painel estiver aberto (no iPhone, adicione à tela de início para receber notificação).</p>
   <label class="sm" style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="alOn" style="width:20px;height:20px"> Ativar alertas com som</label>
   <label class="sm" style="display:flex;gap:8px;align-items:center">Avisar quando a chuva estiver a <select id="alMin"><option>15</option><option selected>30</option><option>45</option><option>60</option></select> min</label>
