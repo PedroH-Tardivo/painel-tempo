@@ -40,7 +40,7 @@ python robo/satelite.py DIR_PRODUTOS
 - Só imagem (sem leitura de pixel): mosaico Simepar `lb01.simepar.br/riak/pgw-radar/product{1..8}.jpeg` (precisa `referrerpolicy="no-referrer"`), NOAA STAR, embeds do Windy.
 
 ## O robô (GitHub Actions)
-**O agendamento (cron) do GitHub nunca disparou neste repositório.** Quem dispara é o Mac do Pedro: `robo/mac/instalar.sh` (launchd, a cada 5 min, `gh workflow run`; registro em `~/Library/Logs/painel-tempo.log`). Depois vai para um computador dedicado. Plano de melhorias: `PLANO.md`.
+**O agendamento (cron) do GitHub quase não dispara neste repositório** (conferido em 05/12: 5 rodadas `schedule` do horário e 3 do de produtos em ~2 dias, contra 48 e 576 esperadas). Quem dispara é o Mac do Pedro: `robo/mac/instalar.sh` (launchd, a cada 5 min, `gh workflow run`; registro em `~/Library/Logs/painel-tempo.log`). Depois vai para um computador dedicado. Plano de melhorias: `PLANO.md`.
 
 Dois workflows, `permissions: contents: write`, `concurrency` para não sobrepor:
 - `robo-horario.yml` (cron `17,47 * * * *`, tudo idempotente): `pontos.py` → `inpe.py` (WRF; 1×/dia, pula se já tem) → `previsao.mjs` → `observacoes.py` → `verifica.py`, e commita na branch **`dados`** (histórico, cresce devagar).
