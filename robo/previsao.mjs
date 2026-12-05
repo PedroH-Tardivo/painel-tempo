@@ -113,7 +113,7 @@ const COMB = ['mix_ens_p', 'radar_p', 'd1_p', 'd2_p'];
 const SOMBRA_C3 = ['eta_cel', 'eta_cel_p10', 'eta_cel_p90', 'cel_p_chega', 'cel_toca', 'cel_taxa', 'cel_tend_n', 'eta_dec', 'eta_dec_p10', 'eta_dec_p90', 'dec_p_chega'];
 const JANELAS = [1, 3, 6, 12]; // horas das janelas do topo ("próximas 3h: 40%") — Combina.blend devolve p1/p3/p6/p12
 const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar',
-  'painel_cal', ...JANELAS.map(k => 'painel_j' + k), ...COMB];
+  'painel_cal', ...JANELAS.map(k => 'painel_j' + k), ...COMB, 'painel_h20'];
 const CAB = COLS.join(',');
 // Temperatura e rajada (A3): arquivo à parte, para não inchar o previsoes/*.csv. Painel = mediana dos determinísticos
 // na hora (a mesma conta do app.js para a temperatura das próximas horas; o site não mostra rajada por hora).
@@ -227,7 +227,7 @@ for (const pt of pontos) {
     if (hb) Object.assign(row, { painel_p: r2(hb.p), painel_pb: r2(hb.pb), painel_mm: r1(hb.mm), painel_wradar: r2(hb.w), painel_cal: cal.ativa && cal.ativa(h) ? 1 : 0 });
     const hv = V.find(x => x.end === fim);
     if (hv) Object.assign(row, { mix_ens_p: r2(hv.ens), radar_p: r2(hv.radar), d1_p: r2(hv.d1), d2_p: r2(hv.d2) });
-    if (h === 1 && B) for (const k of JANELAS) row['painel_j' + k] = r2(B['p' + k]); // uma vez por emissão × ponto
+    if (h === 1 && B) { for (const k of JANELAS) row['painel_j' + k] = r2(B['p' + k]); row.painel_h20 = r2(B.heavy); } // uma vez por emissão × ponto; h20 = chance de ≥20 mm em 12 h (o site mostra)
     linhasPrev.push(COLS.map(c => row[c] ?? '').join(','));
   }
 }

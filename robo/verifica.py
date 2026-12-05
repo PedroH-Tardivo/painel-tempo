@@ -412,6 +412,35 @@ def janelas(prev_rows, verd, agora):
     return res
 
 
+CHUVA_FORTE_MM = 20  # "chance de ≥20 mm em 12 h" (Combina.blend: heavy; gravada como painel_h20 na linha prazo=1)
+def chuva_forte(prev_rows, verd, agora, janela_d=30):
+    """Mesmas 12 horas cheias da janela de 12 h (casos_janelas); evento = soma da verdade ≥ CHUVA_FORTE_MM, só com
+    verdade em todas as 12 horas. Poucos eventos: a nota só diz algo com vários dias de chuva forte."""
+    cs, vistos = [], set()
+    for r in prev_rows:
+        if r.get('prazo') != '1' or not r.get('painel_h20'):
+            continue
+        chave = (r['ponto'], r['emissao'])
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        p = num(r['painel_h20'])
+        e = parse_iso(r['emissao']) - dt.timedelta(minutes=10)
+        ini = e if e.minute == 0 else e.replace(minute=0) + dt.timedelta(hours=1)
+        alvos = [ini + dt.timedelta(hours=h) for h in range(1, 13)]
+        vs = [verd.get((r['ponto'], a)) for a in alvos]
+        if p is None or any(v is None for v in vs) or (agora - alvos[-1]).days > janela_d:
+            continue
+        mm = sum(v[0] for v in vs)
+        cs.append({'p': p, 'o': 1 if mm >= CHUVA_FORTE_MM else 0, 'soma': mm, 'dia': alvos[-1].astimezone(TZ).date(), 'ponto': r['ponto']})
+    m = metricas(cs) if cs else None
+    return {'nota': f'chance de ≥{CHUVA_FORTE_MM} mm em 12 h (o site mostra), conferida na soma das 12 horas cheias a partir da 1ª hora '
+                    'que começa depois da emissão; n = emissões × pontos com verdade nas 12 horas',
+            'casos': len(cs), 'eventos': sum(c['o'] for c in cs), 'dias_evento': len({c['dia'] for c in cs if c['o']}),
+            'maior_mm': round(max((c['soma'] for c in cs), default=0), 1), '30d': m,
+            'confiabilidade': confiabilidade(cs) if cs else []}
+
+
 TEMPO_VARS = (('t2m', '_t2m', 't2m'), ('rajada', '_raj', 'rajada_kmh'))  # (nome no placar, sufixo da previsão, coluna da obs)
 
 
@@ -1489,6 +1518,10 @@ def main(base):
     except Exception:
         traceback.print_exc()
         placar['combinacao'] = {'nota': 'falhou nesta rodada', 'casos_sombra': 0, 'w_radar': {}, 'retro_d2': {}}
+    try:
+        placar['chuva_forte'] = chuva_forte(prev, verd, agora)
+    except Exception:
+        traceback.print_exc()
     try:  # Fase 3 (só conferência): falha aqui não derruba o placar
         placar['radar_mm'] = radar_mm(radar_rows, verd, agora)
     except Exception:
