@@ -11,7 +11,7 @@ const x2 = v => '×' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, max
 const comoAgora = (rotulo, html) => `<div class="agora"><span class="mut xs">${rotulo}</span>${html}</div>`;
 
 function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco fechado)
-  const { S, $, esc, f0, f1, pct, fmtT, fmtHH, DET, placarAqui } = C;
+  const { S, $, esc, f0, f1, pct, fmtT, fmtHH, DET, placarAqui } = C, nomePluv = C.nomePluv || (c => c);
   const el = $('comobox'); if (!el) return;
   const N = S.radar, B = S.blend, D = S.det, P = placarAqui(), aberto = new Set([...el.querySelectorAll('details[open]')].map(d => d.id));
   const nowcastPl = P && P.nowcast, kmpx = N ? N.g.kmpx : 2.2, raio4 = f1(2 * kmpx);
@@ -120,16 +120,16 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 
   /* 4. Temperatura e vento */
   const tAgora = D ? DET.map(([m, l]) => [l, (D.h['temperature_2m_' + m] || [])[D.i0], Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null))]).filter(x => Number.isFinite(x[1])) : [];
-  /* Pluviômetros do CEMADEN */
+  /* Pluviômetros do CEMADEN e da ANA */
   const PV = S.pluv, uPV = PV && PV.horas[PV.horas.length - 1];
-  itens.push(['pluv', 'Pluviômetros da cidade (CEMADEN)', `
-    <p><b>De onde vem:</b> a rede de pluviômetros do CEMADEN (Centro Nacional de Monitoramento e Alertas de Desastres), que inclui a estação do Simepar em Campo Mourão. Só o robô consegue ler (precisa de login, e a senha não pode ficar no site). Ele soma a chuva de cada hora fechada e grava; o site lê o que o robô gravou. Por isso chega com <b>1 a 1,5 h de atraso</b> e só existe perto dos pontos do robô (Campo Mourão, as cidades das estações do INMET até 150 km e ~30 cidades com pluviômetro do CEMADEN até 200 km).</p>
+  itens.push(['pluv', 'Pluviômetros da cidade (CEMADEN e ANA)', `
+    <p><b>De onde vem:</b> a rede de pluviômetros do CEMADEN (Centro Nacional de Monitoramento e Alertas de Desastres), que inclui a estação do Simepar em Campo Mourão, e as estações telemétricas da <b>ANA</b> (Agência Nacional de Águas) a até 15 km, quase todas de pequenas usinas (PCH) que mandam a chuva de hora em hora. Em Campo Mourão são as da PCH Mourão I, da PCH Salto Natal e da CGH Maria Cavaleira. O CEMADEN só o robô consegue ler (precisa de login, e a senha não pode ficar no site). Ele soma a chuva de cada hora fechada e grava; o site lê o que o robô gravou. Por isso chega com <b>1 a 1,5 h de atraso</b> e só existe perto dos pontos do robô (Campo Mourão, as cidades das estações do INMET até 150 km e ~30 cidades com pluviômetro do CEMADEN até 200 km). Quando um aparelho manda atrasado, o robô <b>regrava a hora</b> com ele (até 12 h depois).</p>
     <ol>
       <li><b>Valor usado</b> = o do meio (mediana) entre os aparelhos da cidade; com 2, a média. Assim um aparelho que marca demais ou de menos não puxa o número sozinho.</li>
       <li><b>(x)</b> = aparelho fora da conta: nos últimos 14 dias marcou 0 em pelo menos 2 horas em que os outros marcaram 2 mm ou mais (parece entupido ou travado).</li>
       <li>O Campo Mourão <b>não tem estação do INMET</b>; vento, temperatura e pressão vêm das estações vizinhas (a mais próxima é Nova Tebas, a ~60 km).</li>
     </ol>
-    ${uPV ? comoAgora('Agora', `<p class="sm">${esc(PV.ponto.nome)}: hora até ${fmtT(uPV.t)} com ${uPV.est.length} aparelho(s): ${uPV.est.map(e => `${esc(e.cod)} ${f1(e.mm)} mm${e.fora ? ' (x)' : ''}`).join(' · ')} → valor usado <b>${f1(uPV.mm)} mm</b>.</p>`) : comoAgora('Agora', '<p class="sm">Sem pluviômetros do robô para este local (ou o robô ainda não gravou as últimas horas).</p>')}
+    ${uPV ? comoAgora('Agora', `<p class="sm">${esc(PV.ponto.nome)}: hora até ${fmtT(uPV.t)} com ${uPV.est.length} aparelho(s): ${uPV.est.map(e => `${esc(nomePluv(e.cod))} ${f1(e.mm)} mm${e.fora ? ' (x)' : ''}`).join(' · ')} → valor usado <b>${f1(uPV.mm)} mm</b>.</p>`) : comoAgora('Agora', '<p class="sm">Sem pluviômetros do robô para este local (ou o robô ainda não gravou as últimas horas).</p>')}
     ${comoConf('boa', 'É medição de chuva no chão, a melhor "verdade" que o painel tem: o placar usa estes pluviômetros antes do INMET e do radar. O limite é o atraso: serve para conferir o que choveu, não para avisar o que vem.')}`]);
 
   itens.push(['temp', 'Temperatura, máxima/mínima e rajadas de vento', `

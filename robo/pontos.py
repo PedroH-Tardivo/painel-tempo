@@ -9,17 +9,28 @@ a mediana dos pluviômetros (observacoes.py). A lista vem do arquivo público do
 (resources.cemaden.gov.br/dados/311_24.json, só a rede do CEMADEN; sem senha). Entra a cidade que tem pelo menos
 um pluviômetro mandando dado; o ponto fica no pluviômetro mais perto do centro deles (num pluviômetro de verdade,
 para a chegada da chuva no ponto poder ser conferida no chão).
+
+Pluviômetros da ANA (telemetria, público e sem senha): em Campo Mourão e nas cidades do CEMADEN, cada ponto ganha a lista
+`ana` = estações telemétricas da ANA a ≤ANA_KM que mandaram chuva nos últimos 2 dias (as de PCHs/usinas do setor
+elétrico mandam de hora em hora, completas e em ~1 h). Três delas (64670011, 64671600, 64671850) já chegavam pelo
+CEMADEN em Campo Mourão, mas o CEMADEN as repassa aos lotes, horas depois: o robô gravava a hora sem elas (05/12/2026).
+Os pontos do INMET não recebem a lista (lá a estação do próprio ponto é a verdade).
 """
+import concurrent.futures as cf
+import datetime as dt
 import json
 import pathlib
+import re
 import sys
 
 from comum import CAMPO_MOURAO, agora_utc, get, get_json, km, salvar_json
 
 RAIO_KM = 150          # estações do INMET
 RAIO_CEMADEN_KM = 200  # cidades com pluviômetro do CEMADEN
-VERSAO = 2             # muda quando a regra da lista muda: força refazer no mesmo dia
+VERSAO = 3             # muda quando a regra da lista muda: força refazer no mesmo dia (3: pluviômetros da ANA)
 URL_CEMADEN = 'https://resources.cemaden.gov.br/dados/311_24.json'
+URL_ANA = 'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/'
+ANA_KM = {'cidade': 15, 'cemaden': 10}  # raio dos pluviômetros da ANA por tipo de ponto (o do CEMADEN fica em cima de um pluviômetro)
 
 
 def inmet():
@@ -68,6 +79,69 @@ def cemaden(ja_ibge):
     return pts
 
 
+def _xml_linhas(txt, tag):
+    """Linhas <tag>…</tag> de uma resposta XML (DataSet .NET) da ANA → lista de dicts {campo: texto}."""
+    out = []
+    for bloco in re.findall(rf'<{tag}\b[^>]*>(.*?)</{tag}>', txt, re.S):
+        out.append({k: v.strip() for k, v in re.findall(r'<([A-Za-z-]+)>([^<]*)</\1>', bloco)})
+    return out
+
+
+def ana_chuva(cod, dias=2):
+    """Medições de chuva de uma estação telemétrica da ANA: lista de (DataHora local de Brasília, mm). Pública."""
+    hoje = (agora_utc() - dt.timedelta(hours=3)).date()
+    ini = hoje - dt.timedelta(days=dias)
+    r = get(URL_ANA + 'DadosHidrometeorologicos', params={'codEstacao': cod, 'dataInicio': f'{ini:%d/%m/%Y}',
+            'dataFim': f'{hoje + dt.timedelta(days=1):%d/%m/%Y}'}, timeout=60)
+    r.raise_for_status()
+    return [(l['DataHora'], l['Chuva']) for l in _xml_linhas(r.text, 'DadosHidrometereologicos') if l.get('Chuva')]
+
+
+SIGLAS = {'Pch', 'Cgh', 'Uhe', 'Eta', 'Ete', 'Km', 'Mte', 'Capt', 'Sanepar', 'Iv', 'Ii', 'Iii', 'Est'}
+
+
+def _nome_ana(n):
+    """'PCH SALTO NATAL JUSANTE' → 'PCH Salto Natal Jusante' (siglas em maiúsculas)."""
+    out = []
+    for w in ' '.join(n.split()).title().split(' '):
+        base = w.rstrip('.')
+        out.append(w.upper() if base in SIGLAS and base not in ('Capt', 'Est', 'Mte', 'Km') else w)
+    return ' '.join(out)
+
+
+def ana(pts):
+    """Acrescenta `ana` (pluviômetros telemétricos da ANA mandando chuva) aos pontos de Campo Mourão e do CEMADEN."""
+    r = get(URL_ANA + 'ListaEstacoesTelemetricas', params={'statusEstacoes': 0, 'origem': ''}, timeout=120)
+    r.raise_for_status()
+    est = []
+    for l in _xml_linhas(r.text, 'Table'):
+        try:
+            est.append((l['CodEstacao'], l.get('NomeEstacao', ''), float(l['Latitude']), float(l['Longitude'])))
+        except (KeyError, ValueError):
+            continue
+    cand = {}
+    for p in pts:
+        lim = ANA_KM.get(p.get('tipo'))
+        if lim:
+            p['_ana'] = sorted({(round(km(p['lat'], p['lon'], la, lo), 1), c, n) for c, n, la, lo in est
+                                if km(p['lat'], p['lon'], la, lo) <= lim})
+            cand.update({c: n for _, c, n in p['_ana']})
+
+    def tem_chuva(c):
+        try:
+            return c, bool(ana_chuva(c))
+        except Exception:
+            return c, False
+    with cf.ThreadPoolExecutor(6) as ex:
+        ok = {c for c, b in ex.map(tem_chuva, cand) if b}
+    for p in pts:
+        if '_ana' in p:
+            lst = [{'cod': c, 'nome': _nome_ana(n), 'km': d} for d, c, n in p.pop('_ana') if c in ok]
+            if lst:
+                p['ana'] = lst
+    print(f'ANA: {len(est)} estações telemétricas, {len(cand)} perto dos pontos, {len(ok)} mandando chuva')
+
+
 def main(base):
     arq = pathlib.Path(base) / 'pontos.json'
     atual = json.loads(arq.read_text(encoding='utf-8')) if arq.exists() else {}
@@ -87,6 +161,15 @@ def main(base):
         print('lista do CEMADEN indisponível:', e)
         cem = [p for p in antigos if p.get('tipo') == 'cemaden']
     pts += sorted(cem, key=lambda p: p['km'])
+    try:
+        ana(pts)
+    except Exception as e:  # sem a lista nova, mantém a de antes
+        print('lista da ANA indisponível:', e)
+        velhos = {p['id']: p.get('ana') for p in antigos if p.get('ana')}
+        for p in pts:
+            p.pop('_ana', None)
+            if velhos.get(p['id']):
+                p['ana'] = velhos[p['id']]
     salvar_json(arq, {'atualizado': agora_utc().isoformat(timespec='minutes'), 'versao': VERSAO, 'raio_km': RAIO_KM,
                       'raio_cemaden_km': RAIO_CEMADEN_KM, 'pontos': pts})
     print(f"pontos: {len(pts)} ({len(ins)} do INMET, {len(cem)} cidades do CEMADEN)")

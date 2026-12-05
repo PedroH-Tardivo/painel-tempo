@@ -112,7 +112,7 @@ def verdades(obs_rows, radar, eco=None, descartes=None):
         if v is None:
             continue
         k = (r['ponto'], parse_iso(r['alvo']))
-        if k not in best or pri[r['fonte']] > best[k][2]:
+        if k not in best or pri[r['fonte']] >= best[k][2]:  # mesma fonte: a última linha vale (pluviômetro regravado)
             best[k] = (v, r['fonte'], pri[r['fonte']])
     out = {}
     for k, v in best.items():

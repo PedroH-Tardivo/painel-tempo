@@ -6,16 +6,20 @@ Grava obs/AAAA/MM/DD.csv (alvo = fim da hora em UTC; mm na hora):
            Da mesma resposta sai obs_tempo/AAAA/MM/DD.csv (alvo, ponto, t2m = TEM_INS °C no fim da hora, t2m_max/t2m_min
            da hora, rajada_kmh = VEN_RAJ máxima da hora em km/h — a API dá m/s —, vento_kmh = VEN_VEL): a verdade da
            temperatura e da rajada que o verifica.py confere contra os modelos (previsoes_tempo/).
-  - CEMADEN (pluviômetros): só com os segredos CEMADEN_EMAIL e CEMADEN_SENHA (cadastro grátis no PED).
-            Usa as medições de cada estação (dados_rede) das últimas ~7 h, então recupera horas perdidas. Em Campo Mourão, vira a verdade principal.
+  - Pluviômetros (fonte 'cemaden' no CSV, por compatibilidade): CEMADEN (só com os segredos CEMADEN_EMAIL e
+            CEMADEN_SENHA, cadastro grátis no PED) + ANA (telemetria pública). Usa as medições de cada estação das
+            últimas ~15 h, recupera horas perdidas e regrava a hora quando chega aparelho atrasado (a última linha vale).
+            Em Campo Mourão e nas cidades do CEMADEN, vira a verdade principal.
   - REDEMET STSC (trovoadas detectadas): só com o segredo REDEMET_API_KEY. Gravado como nº de ocorrências a até 30 km.
 A chuva estimada pelo radar não é gravada aqui: verifica.py soma os quadros de radar/AAAA/MM/DD.csv.
 """
+import concurrent.futures as cf
 import csv
 import datetime as dt
 import json
 import os
 import pathlib
+import re
 import statistics
 import sys
 import time
@@ -25,7 +29,7 @@ from comum import SESSAO, acrescentar_csv, agora_utc, arquivo_do_dia, get, get_j
 CAMPOS = ['alvo', 'ponto', 'fonte', 'mm', 'detalhe']
 CAMPOS_PLUVIO = ['datahora', 'ponto', 'estacao', 'mm', 'km']
 PLUVIO_KM = 5  # medições cruas guardadas só dos pluviômetros a ≤5 km do ponto (chegada da chuva conferida no chão)
-PLUVIO = []    # preenchido por cemaden(): {datahora, ponto, estacao, mm, km}
+PLUVIO = []    # preenchido por pluviometros(): {datahora, ponto, estacao, mm, km}
 CAMPOS_TEMPO = ['alvo', 'ponto', 't2m', 't2m_max', 't2m_min', 'rajada_kmh', 'vento_kmh']
 TEMPO = []     # preenchido por inmet(): temperatura e vento da última hora da estação
 
@@ -110,21 +114,61 @@ def pluviometros_suspeitos(horas):
     return {c for c, n in falha.items() if n >= 2 and n > ok.get(c, 0)}
 
 
-def cemaden(pontos, base):
-    """Pluviômetros do CEMADEN (inclui estações de parceiros, como a do Simepar em Campo Mourão).
-    Usa /pcds/dados_rede: cada medição com data/hora (UTC) e coordenada; a soma por hora é feita aqui,
+REVER_H = 12   # horas para trás em que uma hora já gravada pode ser regravada (aparelho atrasado chegou)
+URL_ANA = 'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos'
+
+
+def ana_medicoes(cods, inicio):
+    """Chuva das estações telemétricas da ANA (lista `ana` dos pontos, montada pelo pontos.py): {cod: [(t UTC, mm)]}.
+    Pública, sem senha. DataHora vem na hora de Brasília (UTC−3, conferido em 05/12/2026 contra o radar e a estação do
+    Simepar); cada valor é a chuva desde a medição anterior (as do setor elétrico mandam de hora em hora)."""
+    ini = (inicio - dt.timedelta(hours=3)).date()
+    fim = (agora_utc() - dt.timedelta(hours=3)).date() + dt.timedelta(days=1)
+
+    def uma(cod):
+        try:
+            r = get(URL_ANA, params={'codEstacao': cod, 'dataInicio': f'{ini:%d/%m/%Y}', 'dataFim': f'{fim:%d/%m/%Y}'}, timeout=60)
+            r.raise_for_status()
+        except Exception as e:
+            print('ANA', cod, 'falhou:', e)
+            return cod, []
+        ms = {}
+        for bloco in re.findall(r'<DadosHidrometereologicos\b[^>]*>(.*?)</DadosHidrometereologicos>', r.text, re.S):
+            d, c = re.search(r'<DataHora>([^<]*)</DataHora>', bloco), re.search(r'<Chuva>([^<]*)</Chuva>', bloco)
+            v = num(c.group(1)) if c else None
+            if not d or v is None or v < 0:
+                continue
+            try:
+                t = dt.datetime.strptime(d.group(1).strip()[:16], '%Y-%m-%d %H:%M') + dt.timedelta(hours=3)
+            except ValueError:
+                continue
+            ms[t.replace(tzinfo=dt.timezone.utc)] = v  # a ANA às vezes repete a linha
+        return cod, sorted(ms.items())
+    with cf.ThreadPoolExecutor(6) as ex:
+        return dict(ex.map(uma, sorted(set(cods))))
+
+
+def pluviometros(pontos, base):
+    """Pluviômetros por hora: CEMADEN (inclui estações de parceiros, como a do Simepar em Campo Mourão) + ANA.
+    CEMADEN usa /pcds/dados_rede: cada medição com data/hora (UTC) e coordenada; a soma por hora é feita aqui,
     na janela (fim − 1 h, fim]. NÃO usar /pcds-acum/acumulados-historicos: o acc1hr de lá não é a hora
     fechada (em 02/12/2026 somava duas horas da estação do Simepar).
-    Valor do ponto = MEDIANA das estações até 20 km (um pluviômetro com defeito não estraga a verdade),
-    tirando as estações "travadas em zero" (pluviometros_suspeitos, com as horas dos últimos 14 dias + as de agora).
-    Conta comum: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
-    no máximo um a cada 5,5 s. Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora.
-    Guarda também, em PLUVIO, cada medição crua (inclusive zeros) dos pluviômetros a ≤PLUVIO_KM do ponto:
+    ANA (telemetria pública, lista `ana` de cada ponto no pontos.json): estações de PCHs/usinas que mandam de hora em
+    hora. Quando o mesmo aparelho vem pelas duas, vale o da ANA (o CEMADEN repassa esses aos lotes, horas depois).
+    Valor do ponto = MEDIANA das estações (CEMADEN até 20 km, ANA até 10–15 km), tirando as "travadas em zero"
+    (pluviometros_suspeitos, com as horas dos últimos 14 dias + as de agora). Hora só com estações suspeitas não é gravada.
+    Uma estação só entra numa hora se já mandou dado com horário ≥ fim da hora e mandava antes dela.
+    **Regravação** (05/12/2026): uma hora já gravada é gravada de novo (linha nova, mesma chave alvo/ponto/fonte) quando,
+    até REVER_H horas depois, aparecem mais aparelhos ou valores diferentes; quem lê fica com a ÚLTIMA linha.
+    Antes disso a hora ficava para sempre só com quem tinha mandado a tempo (em Campo Mourão, só o Simepar).
+    Conta comum do CEMADEN: no máximo 12 pedidos por minuto (passou disso, o PED responde 401): um pedido por ponto,
+    no máximo um a cada 5,5 s; o ponto só é pedido de novo se tem hora nova ou aparelho do CEMADEN faltando.
+    Guarda também, em PLUVIO, cada medição crua (inclusive zeros) dos pluviômetros do CEMADEN a ≤PLUVIO_KM do ponto:
     o verifica.py acha nelas a hora em que a chuva começou no chão e confere a chegada do nowcast."""
     email, senha = os.environ.get('CEMADEN_EMAIL'), os.environ.get('CEMADEN_SENHA')
     if not email or not senha:
-        print('CEMADEN: sem credenciais (segredos CEMADEN_EMAIL/CEMADEN_SENHA) — pulando')
-        return []
+        print('CEMADEN: sem credenciais (segredos CEMADEN_EMAIL/CEMADEN_SENHA) — só a ANA')
+    token = None
 
     def novo_token():
         r = SESSAO.post('https://sgaa.cemaden.gov.br/SGAA/rest/controle-token/tokens', json={'email': email, 'password': senha}, timeout=40)
@@ -133,18 +177,21 @@ def cemaden(pontos, base):
         if not t:
             raise RuntimeError('resposta sem token')
         return t
-    try:
-        token = novo_token()
-    except Exception as e:
-        print('CEMADEN: não consegui o token:', e)
-        return []
+    if email and senha:
+        try:
+            token = novo_token()
+        except Exception as e:
+            print('CEMADEN: não consegui o token:', e)
     agora = agora_utc()
     hora = agora.replace(minute=0, second=0, microsecond=0)
+    fins_todos = [hora - dt.timedelta(hours=k) for k in range(0, REVER_H + 1)]
     antigas = [r for r in ler_csvs(base, 'obs', 14) if r.get('fonte') == 'cemaden']
-    ja = {(r['alvo'], r['ponto']) for r in antigas if r['alvo'] >= iso_min(agora - dt.timedelta(days=1))}
-    historico = {}
-    for r in antigas:
+    historico, gravado = {}, {}
+    for r in antigas:  # em ordem de gravação: a última linha de cada hora vale
         historico.setdefault(r['ponto'], {})[r['alvo']] = _detalhe(r.get('detalhe'))
+        gravado[(r['alvo'], r['ponto'])] = r.get('detalhe') or ''
+    ana_cods = {p['id']: [a['cod'] for a in p.get('ana') or []] for p in pontos}
+    ana_ms = ana_medicoes([c for cs in ana_cods.values() for c in cs], min(fins_todos) - dt.timedelta(hours=3)) if any(ana_cods.values()) else {}
     ultimo, mostrou, out = 0.0, False, []
 
     def pede(params):
@@ -163,62 +210,76 @@ def cemaden(pontos, base):
             r.raise_for_status()
             return r
 
+    def falta_cemaden(pid):
+        """Algum aparelho do CEMADEN (fora os que vêm pela ANA) que mandou nas últimas 24 h falta numa hora recente?"""
+        h = historico.get(pid, {})
+        ult = [iso_min(f) for f in fins_todos[1:]]
+        vistos = {c for a, d in h.items() if a >= iso_min(hora - dt.timedelta(hours=24)) for c in d} - set(ana_cods.get(pid, []))
+        return any(a in h and not vistos <= set(h[a]) for a in ult)
+
     for p in pontos:
-        fins = [hora - dt.timedelta(hours=h) for h in range(0, 7)]  # últimas 6 horas cheias + a que acabou de fechar
-        fins = [f for f in fins if (iso_min(f), p['id']) not in ja]
         uf = UF_IBGE.get(str(p.get('ibge', ''))[:2])
-        if not fins or not uf:
-            continue
-        inicio = min(fins) - dt.timedelta(hours=3)  # 2 h a mais: para saber se cada aparelho estava mandando dado antes da hora
-        try:
-            r = pede({'uf': uf, 'municipio': p['ibge'], 'sensor': 10, 'inicio': inicio.strftime('%Y%m%d%H%M'), 'fim': agora.strftime('%Y%m%d%H%M')})
-            regs = _registros(r)
-        except Exception as e:
-            print('CEMADEN', p['id'], 'falhou:', e)
-            continue
-        if not mostrou:  # registra no log o formato da resposta (dados públicos de estações)
-            print('CEMADEN: formato:', r.headers.get('content-type'), '| exemplo:', (regs[:1] or r.text[:300]))
-            mostrou = True
+        novas_h = [f for f in fins_todos[:7] if (iso_min(f), p['id']) not in gravado]
         por_est = {}
-        for s in regs:
-            v, la, lo = num(s.get('valor')), num(s.get('latitude')), num(s.get('longitude'))
+        if token and uf and (novas_h or falta_cemaden(p['id'])):
+            inicio = min(fins_todos) - dt.timedelta(hours=3)  # 3 h a mais: para saber se cada aparelho estava mandando dado antes da hora
             try:
-                t = dt.datetime.strptime(str(s.get('datahora')).replace('T', ' ')[:16], '%Y-%m-%d %H:%M').replace(tzinfo=dt.timezone.utc)
-            except ValueError:
-                continue
-            d = km(p['lat'], p['lon'], la, lo) if la is not None and lo is not None else None
-            if v is None or v < 0 or (d is not None and d > 20):
-                continue
-            cod = s.get('codestacao') or s.get('nome') or '?'
-            por_est.setdefault(cod, []).append((t, v))
-            if d is not None and d <= PLUVIO_KM:
-                PLUVIO.append({'datahora': iso_min(t), 'ponto': p['id'], 'estacao': cod, 'mm': v, 'km': round(d, 1)})
-        # todas as horas que dá para montar agora (as já gravadas também, para o controle de qualidade)
-        agora_h = {}
-        for k in range(0, 7):
-            fim = hora - dt.timedelta(hours=k)
+                r = pede({'uf': uf, 'municipio': p['ibge'], 'sensor': 10, 'inicio': inicio.strftime('%Y%m%d%H%M'), 'fim': agora.strftime('%Y%m%d%H%M')})
+                regs = _registros(r)
+            except Exception as e:
+                print('CEMADEN', p['id'], 'falhou:', e)
+                regs = []
+            if regs and not mostrou:  # registra no log o formato da resposta (dados públicos de estações)
+                print('CEMADEN: formato:', r.headers.get('content-type'), '| exemplo:', regs[:1])
+                mostrou = True
+            for s in regs:
+                v, la, lo = num(s.get('valor')), num(s.get('latitude')), num(s.get('longitude'))
+                try:
+                    t = dt.datetime.strptime(str(s.get('datahora')).replace('T', ' ')[:16], '%Y-%m-%d %H:%M').replace(tzinfo=dt.timezone.utc)
+                except ValueError:
+                    continue
+                d = km(p['lat'], p['lon'], la, lo) if la is not None and lo is not None else None
+                if v is None or v < 0 or (d is not None and d > 20):
+                    continue
+                cod = s.get('codestacao') or s.get('nome') or '?'
+                por_est.setdefault(cod, []).append((t, v))
+                if d is not None and d <= PLUVIO_KM:
+                    PLUVIO.append({'datahora': iso_min(t), 'ponto': p['id'], 'estacao': cod, 'mm': v, 'km': round(d, 1)})
+        for cod in ana_cods.get(p['id'], []):
+            if ana_ms.get(cod):
+                por_est[cod] = ana_ms[cod]  # a ANA manda completo; o CEMADEN, aos lotes
+        if not por_est and not historico.get(p['id']):
+            continue
+        agora_h, ana_set, velho = {}, set(ana_cods.get(p['id'], [])), historico.get(p['id'], {})
+        for fim in fins_todos:
             h = {cod: round(sum(v for t, v in ms if fim - dt.timedelta(hours=1) < t <= fim), 1)
                  for cod, ms in por_est.items()
                  if max(t for t, _ in ms) >= fim  # só estação que já mandou dado até o fim da hora…
                  and any(fim - dt.timedelta(minutes=150) <= t <= fim - dt.timedelta(hours=1) for t, _ in ms)}  # …e mandava antes dela
             # (há aparelhos que mandam 1 valor por dia, o acumulado: ex. 64802150 em Goioerê, ~22 mm às 01:45 UTC;
             #  somado numa hora viraria um temporal que não houve)
+            # o que já estava gravado nessa hora (aparelhos do CEMADEN não pedidos agora) continua valendo
+            h = {**{c: v for c, v in velho.get(iso_min(fim), {}).items() if c not in ana_set}, **h}
             if h:
                 agora_h[iso_min(fim)] = h
         hist = {**historico.get(p['id'], {}), **agora_h}
         fora = pluviometros_suspeitos(hist.values())
         if fora:
-            print('CEMADEN', p['id'], 'fora da mediana (travado em zero quando os vizinhos marcam chuva):', ', '.join(sorted(fora)))
-        for fim in fins:
-            h = agora_h.get(iso_min(fim), {})
-            vals = [(v, c) for c, v in h.items()]
-            bons = [v for v, c in vals if c not in fora] or [v for v, _ in vals]
-            det = ' '.join(f'{c}:{v:g}' + ('(x)' if c in fora else '') for v, c in vals)
+            print('PLUVIÔMETROS', p['id'], 'fora da mediana (travado em zero quando os vizinhos marcam chuva):', ', '.join(sorted(fora)))
+        for fim in fins_todos:
+            a = iso_min(fim)
+            h = agora_h.get(a, {})
+            bons = [v for c, v in h.items() if c not in fora]
+            if not bons:  # sem aparelho confiável nessa hora (ou só os travados em zero): não grava
+                continue
+            det = ' '.join(f'{c}:{v:g}' + ('(x)' if c in fora else '') for c, v in sorted(h.items()))[:160]
+            antes = gravado.get((a, p['id']))
+            if antes is not None:  # já gravada: só regrava com mais aparelhos ou valor mudado, e nunca com menos
+                if det == antes or len(h) < len(_detalhe(antes)):
+                    continue
             if p['tipo'] == 'cidade':
-                print('CEMADEN', p['id'], iso_min(fim), det or '(sem estação com dado completo)')
-            if vals:
-                out.append({'alvo': iso_min(fim), 'ponto': p['id'], 'fonte': 'cemaden',
-                            'mm': round(statistics.median(bons), 1), 'detalhe': det[:160]})
+                print('PLUVIÔMETROS', p['id'], a, det, '(regravada)' if antes is not None else '')
+            out.append({'alvo': a, 'ponto': p['id'], 'fonte': 'cemaden', 'mm': round(statistics.median(bons), 1), 'detalhe': det})
     return out
 
 
@@ -277,13 +338,15 @@ def raios_pontos(base):
 def main(base):
     raios_pontos(base)
     pontos = json.loads((pathlib.Path(base) / 'pontos.json').read_text(encoding='utf-8'))['pontos']
-    linhas = inmet(pontos) + cemaden(pontos, base) + redemet_stsc(pontos)
+    linhas = inmet(pontos) + pluviometros(pontos, base) + redemet_stsc(pontos)
     novas = 0
     por_dia = {}
     for l in linhas:
         por_dia.setdefault(arquivo_do_dia(base, 'obs', dt.datetime.strptime(l['alvo'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=dt.timezone.utc)), []).append(l)
     for arq, ls in por_dia.items():
-        novas += acrescentar_csv(arq, CAMPOS, ls, ('alvo', 'ponto', 'fonte'))
+        novas += acrescentar_csv(arq, CAMPOS, [l for l in ls if l['fonte'] != 'cemaden'], ('alvo', 'ponto', 'fonte'))
+        # pluviômetros: a mesma hora pode ser regravada (aparelho atrasado chegou); quem lê fica com a última linha
+        novas += acrescentar_csv(arq, CAMPOS, [l for l in ls if l['fonte'] == 'cemaden'], ('alvo', 'ponto', 'fonte', 'detalhe'))
     print(f'observações: {len(linhas)} lidas, {novas} novas')
     por_dia, novas = {}, 0
     for l in PLUVIO:
