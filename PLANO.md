@@ -51,8 +51,8 @@ Toda mudança que mexe na previsão entra primeiro **só no robô**: ele grava a
 
 **Onda 3 — site (um agente só, no fim, para não conflitar)**
 
-- [ ] **E. Site e textos** (`app.js`, `como.js`, `narrativa.js`, `index.html`, `tempo-agora.html`): ligar no site o que passou no aceite (B1, C2, C3, D); Placar mostra janelas, temperatura/rajada, sombra × atual; `como.js` atualizado; `python3 gerar-arquivo-unico.py`; conferir no navegador (Safari iOS: sem sintaxe nova).
-- [ ] **F. Idade dos produtos** (Fase 0): aviso no topo quando satélite/raios/placar passarem de 20 min.
+- [ ] **E. Site e textos** (`app.js`, `como.js`, `narrativa.js`, `index.html`, `tempo-agora.html`): ligar no site o que passou no aceite (B1, C2, C3, D); Placar mostra janelas, temperatura/rajada, sombra × atual; `como.js` atualizado; `python3 gerar-arquivo-unico.py`; conferir no navegador (Safari iOS: sem sintaxe nova). Parte já feita (532a4a3): Placar mostra janelas 1/3/6/12 h, temperatura/rajada por fonte e o efeito da calibração; `como.js` atualizado. Falta ligar B1/C2/C3/D quando passarem no aceite.
+- [x] **F. Idade dos produtos** (Fase 0): aviso no topo quando satélite/raios/placar passarem de 20 min. ✅ 0482cb5 (satélite e raios: >20 min do `gerado`; placar: >60 min, porque roda a cada ~30 min).
 
 ### Como a sessão coordenadora trabalha
 - Um agente por frente, cada um no seu worktree/branch; dois agentes nunca no mesmo arquivo na mesma onda.

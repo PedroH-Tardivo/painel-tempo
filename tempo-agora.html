@@ -53,12 +53,16 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .b-rain{background:#123a57;border-color:#1f5a85}.b-maybe{background:#1d3342}.b-ok{background:#123d2e;border-color:#1d6b4f}
 .b-yellow{background:#4a4210;border-color:#8a7a10}.b-orange{background:#5a3008;border-color:#a65a10}.b-red{background:#5c1414;border-color:#b02626}.b-blue{background:#16325a}
 .rh3{margin:18px 0 8px}
+.resumo .mut,.rnarr .grau,.resumo .rtemp span{color:#a3b9c7}
+.rlinks{line-height:2.1}.rlinks a{white-space:nowrap}
+.ridade{margin:0 0 14px;padding:8px 12px;border-radius:10px;background:rgba(255,138,0,.13);border:1px solid rgba(255,138,0,.5);color:#ffdcb0;font-size:14.5px;line-height:1.4}.ridade b{color:#ffb35c}.ridade a{color:#ffdcb0}
 .rhours{display:grid;grid-template-columns:repeat(12,minmax(58px,1fr));gap:6px;overflow-x:auto;padding-bottom:4px}
 .rh{display:flex;flex-direction:column;align-items:center;gap:2px;background:rgba(10,18,24,.55);border:1px solid var(--line);border-radius:10px;padding:8px 4px}
 .rh .rt{font-weight:600;color:var(--mut);font-size:14px}.rh .ri{font-size:26px;line-height:1.2}.rh .rtemp{font:700 20px "Barlow Condensed",sans-serif;display:block}
 .rh .rp{font-weight:700;font-size:14px;color:var(--mut)}.rh .rp.maybe{color:#9fd8ff}.rh .rp.wet{color:var(--rain)}.rh .rmm{font-size:12px;color:var(--rain);min-height:16px}
 .plbar{display:inline-block;width:60px;height:6px;background:#1a2a36;border-radius:3px;vertical-align:middle;margin-left:4px;overflow:hidden}.plbar i{display:block;height:100%}
-ul.erros li{margin:6px 0}
+ul.erros{padding-left:22px}ul.erros li{margin:6px 0}
+.selo{display:inline-block;font:700 11.5px/1.5 Barlow,sans-serif;color:#04121c;background:var(--ok);border-radius:999px;padding:0 7px;margin-left:4px;vertical-align:1px}
 .veredito{border:1px solid var(--line);border-left:4px solid currentColor;border-radius:8px;background:var(--panel2);padding:10px 12px;margin:8px 0 12px}.veredito p{margin:0;color:var(--ink);font-size:15px}.veredito p+p{margin-top:6px}
 th .exp{display:block;font-size:11.5px;font-weight:400;white-space:normal;line-height:1.3}
 tr.perto td{background:rgba(255,212,0,.14)}
@@ -92,7 +96,7 @@ td .exp{display:block;font-size:11.5px;color:var(--mut);font-weight:400;white-sp
 .g .num{font-size:34px;font-weight:700;line-height:1.05;overflow-wrap:anywhere}.g p{margin:2px 0 0;font-size:13.5px;color:var(--mut)}.g b{color:var(--ink)}
 .t0{color:var(--ok)}.t1{color:#9fd8ff}.t2{color:var(--y)}.t3{color:var(--o)}.t4{color:var(--r)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-details.como{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 10px;scroll-margin-top:70px}details.como summary{cursor:pointer;padding:13px 16px;font-weight:700}details.como[open] summary{border-bottom:1px solid var(--line)}.comobody{padding:4px 16px 14px}.comobody ol,.comobody ul{padding-left:20px}.comobody li{margin:4px 0}.agora{border-left:3px solid var(--rain);padding:2px 0 2px 12px;margin:12px 0}.conf{padding:9px 12px;border-radius:8px;margin:12px 0 4px}.conf-boa{background:#0f3326}.conf-media{background:#3a3208}.conf-baixa{background:#4a1a12}a.comolink{font-size:12.5px;font-weight:600;white-space:nowrap}h2 a.comolink{font-size:13px;margin-left:6px}
+details.como{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 10px;scroll-margin-top:70px}details.como summary{cursor:pointer;padding:13px 16px;font-weight:700}details.como[open] summary{border-bottom:1px solid var(--line)}.comobody{padding:4px 16px 14px}.comobody ol,.comobody ul{padding-left:20px}.comobody li{margin:4px 0}.agora{border-left:3px solid var(--rain);padding:2px 0 2px 12px;margin:12px 0}.conf{padding:9px 12px;border-radius:8px;margin:12px 0 4px}.conf-boa{background:#0f3326}.conf-media{background:#3a3208}.conf-baixa{background:#4a1a12}a.comolink{font-size:12.5px;font-weight:600;white-space:nowrap;display:inline-block;padding:5px 2px;margin:-5px -2px}h2 a.comolink{font-size:13px;margin-left:6px}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .fig{position:relative;height:260px;overflow:hidden}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
@@ -138,7 +142,7 @@ iframe{width:100%;height:min(65vh,520px);border:1px solid var(--line);border-rad
 .anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}.anim img.on{opacity:1}
 .sat{aspect-ratio:4/3;border-radius:10px;background:#000 no-repeat;background-size:380%;background-position:58% 25%;border:1px solid var(--line)}
 .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-.links ul{margin:6px 0 0;padding-left:18px}.links li{margin:4px 0}
+.links ul{margin:6px 0 0;padding-left:18px}.links li{margin:2px 0}.links li a{display:inline-block;padding:3px 0}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .err{color:var(--o);font-size:14px}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(520px,92vw)}
@@ -149,7 +153,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .leaflet-container{font-family:Barlow,sans-serif}
 footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width:1320px;margin:0 auto}
 @media(max-width:980px){.hero,.grid2,.sound{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.rtemp{align-items:flex-start}.rhours{grid-template-columns:repeat(12,64px)}table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
+@media(max-width:600px){.top .acts{width:100%}.top .acts button{flex:1 1 auto;padding:0 10px;font-size:14px}.rtop{gap:10px 14px}.rtop .rtemp{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 10px;width:100%}.rlinks{font-size:13.5px}.rhours{grid-template-columns:repeat(12,64px)}table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -164,6 +168,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 
 <section class="band" id="resumo" aria-live="polite">
   <div class="resumo">
+    <p class="ridade" id="ridade" role="status" hidden></p>
     <div class="rtop">
       <div class="ricon" id="ricon" aria-hidden="true">⏳</div>
       <div class="rmain"><div class="rbig" id="rbig">Carregando…</div><p class="rsub" id="rsub"></p></div>
@@ -176,7 +181,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="rhours" id="rhours"></div>
     <p class="mut sm" id="rconf" style="margin:10px 0 0"></p>
     <p class="mut sm" id="rpluv" style="margin:6px 0 0" hidden></p>
-    <p class="mut xs" style="margin:6px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-pluv">pluviômetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
+    <p class="mut xs rlinks" style="margin:8px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-pluv">pluviômetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
   </div>
 </section>
 
@@ -1488,6 +1493,7 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null
 const f1 = v => v == null || !Number.isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR');
 const f0 = v => v == null || !Number.isFinite(v) ? '—' : Math.round(v).toLocaleString('pt-BR');
 const pct = p => p == null || !Number.isFinite(p) ? '—' : Math.round(p * 100) + '%';
+const fx2 = w => '×' + w.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // pesos: ×1,36
 const tier = p => p == null ? ['—', 'mut'] : p < .15 ? ['improvável', 't0'] : p < .4 ? ['possível', 't1'] : p < .7 ? ['provável', 't2'] : ['muito provável', 't3'];
 const intens = d => d >= 55 ? 'muito forte, provável granizo' : d >= 45 ? 'forte' : d >= 35 ? 'moderada a forte' : d >= 28 ? 'moderada' : d >= 20 ? 'fraca' : 'garoa';
 const KT = 1.94384;
@@ -1568,6 +1574,11 @@ const placarAqui = () => roboKm() <= ROBO.raio ? S.placar : null;
 // Caixa do satélite e dos raios do robô (robo/satelite.py: lat −34…−16, lon −62…−42; raios com 2° de folga).
 const naCaixaRobo = () => LOC.lat >= -36 && LOC.lat <= -14 && LOC.lon >= -64 && LOC.lon <= -40;
 const dirTo = (a, b, c, d) => { const R = Math.PI / 180, e = (d - b) * Math.cos((a + c) / 2 * R), n = c - a; return COMP[Math.round(((Math.atan2(e, n) / R) + 360) % 360 / 45) % 8]; };
+/* Satélite da NASA: às vezes o GIBS devolve um quadro todo preto (imagem que faltou), que a paleta lê como +56 °C. Aí o
+   quadro de 20 min antes parece "quente" e toda nuvem fria vira "crescendo rápido" (esfriou 100 °C ou mais). Um topo
+   de verdade não esfria mais de ~30 °C em 20 min: núcleos acima de 40 °C são descartados aqui (a correção de raiz
+   — tratar o quadro preto como sem dado — é no nowcast.js). */
+const satLimpo = s => { if (s && s.cooling) { const n = s.cooling.length; s.cooling = s.cooling.filter(c => c.dbt <= 40); s.descartados = n - s.cooling.length; } return s; };
 const cache = (k, ttlMs, fn) => async () => { try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttlMs) return c.v; } catch (e) {} const v = await fn(); try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} return v; };
 
 /* ---------------- definições de modelos ---------------- */
@@ -1605,11 +1616,12 @@ async function loadProdutos() {
   S.prod = { sat: sat.status === 'fulfilled' && sat.value.tempo ? sat.value : null, v };
   if (S.prod.sat) {
     const t = Date.parse(S.prod.sat.tempo); S.prod.sat.t = t;
-    setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás`, t);
+    const ger = Date.parse(S.prod.sat.gerado);
+    setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás` + (Number.isFinite(ger) ? ` (robô rodou às ${fmtT(ger)})` : ''), t);
     S.prod.topo = topoAntes && topoAntes.tempo === t ? topoAntes : await topoGrade(S.prod.sat).catch(() => null);
     S.prod.topoAqui = S.prod.topo ? S.prod.topo.em(LOC.lat, LOC.lon) : null;
   } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
-  if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', false, 'o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
+  if (!naCaixaRobo()) { S.raios = null; setStatus('Raios (GOES-19 GLM)', true, 'não se aplica: o local escolhido fica fora da área do robô (Sul, SP, MS, sul de MG e GO)'); }
   else if (ra.status === 'fulfilled') {
     const agoraS = Date.now() / 1000, lst = (ra.value.raios || []).filter(r => agoraS - r[2] <= 1800);
     const perto = lst.map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000, d: kmBetween(LOC.lat, LOC.lon, r[0], r[1]) })).filter(r => r.d <= 400);
@@ -1726,6 +1738,7 @@ async function loadInmet() {
   } else { S.alerts = null; setStatus('Avisos INMET', false, String(av.reason)); }
   S.prev = pr.status === 'fulfilled' ? pr.value[LOC.geo] : null;
 }
+const dataAviso = t => String(t || '').replace(/^\d{4}-(\d\d)-(\d\d)[ T](\d\d:\d\d).*$/, '$2/$1 $3'); // "2026-12-06 00:01" → "06/12 00:01"
 const activeNow = a => { const n = Date.now(), i = Date.parse(String(a.ini).replace(' ', 'T') + ':00-03:00'), f = Date.parse(String(a.fim).replace(' ', 'T') + ':00-03:00'); return n >= i && n <= f; };
 
 /* ---------------- verificação e combinação ---------------- */
@@ -1848,8 +1861,32 @@ function renderResumo() {
     const P = placarAqui(), pp = P && (P.fontes || []).find(f => f.id === 'painel'), m30 = pp && pp['30d'] && pp['30d'].todas;
     const onde = roboKm() <= 15 ? '' : `, em ${ROBO.nome} e arredores,`;
     $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
-      : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} casos). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
+      : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva: por isso o número é alto). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
+}
+
+/* F. Idade dos produtos do robô. O robô é disparado pelo Mac do dono (robo/mac): se o Mac dorme, satélite, raios e
+   placar param de ser atualizados sem nenhum erro aparecer. Aviso no topo quando passam do normal:
+   - satélite e raios (robo-produtos, a cada 5 min): mais de 20 min desde que o robô gerou o arquivo (`gerado`; a imagem
+     do satélite em si já nasce com 15–30 min de atraso, por isso não serve de régua);
+   - placar (robo-horario, a cada ~30 min, roda alguns minutos): mais de 60 min, ou seja, perdeu uma rodada inteira.
+   Só conta o que vale para o local escolhido (satélite e raios dentro da área do robô; placar até 300 km). */
+const IDADE_MAX = { prod: 20, placar: 60 }; // minutos
+const fmtIdade = min => min < 90 ? `há ${min} min` : min < 48 * 60 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dias`;
+function renderIdade() {
+  const el = $('ridade'); if (!el) return;
+  const min = t => Math.round((Date.now() - t) / 60000), L = [];
+  const olha = (nome, t, max) => { if (!Number.isFinite(t)) L.push([nome, '']); else if (min(t) > max) L.push([nome, fmtIdade(min(t))]); };
+  if (naCaixaRobo() && S.prod) { // S.prod só existe depois da 1ª leitura (antes disso não há o que avisar)
+    const ps = S.prod.sat; olha('satélite', ps ? Date.parse(ps.gerado) || ps.t : NaN, IDADE_MAX.prod);
+    olha('raios', S.raios ? S.raios.gerado : NaN, IDADE_MAX.prod);
+  }
+  if (S.placar && roboKm() <= ROBO.raio) olha('placar de acertos', Date.parse(S.placar.gerado), IDADE_MAX.placar);
+  // junta os de mesma idade: "satélite e raios sem atualizar há 45 min; placar de acertos sem atualizar há 2 h"
+  const G = []; for (const [nome, id] of L) { const g = G.find(x => x[1] === id); if (g) g[0].push(nome); else G.push([[nome], id]); }
+  const frase = G.map(([ns, id]) => ns.join(' e ') + (id ? ` sem atualizar ${id}` : ns.length > 1 ? ' indisponíveis' : ' indisponível')).join('; ');
+  el.hidden = !L.length;
+  el.innerHTML = L.length ? `<b>Atenção:</b> ${esc(frase)}. O radar e a previsão continuam ao vivo. <a href="#fontes">Ver fontes</a>` : '';
 }
 
 /* Detalhe técnico das frases do Resumo (narrativa.js): o que cada regra viu, mesmo quando a frase não aparece. */
@@ -2059,7 +2096,9 @@ function renderSat() {
   const head = `<p class="sm">Imagem das ${fmtT(s.time)} (${s.age} min). Topo sobre você: <b>${Number.isFinite(s.here) ? f0(s.here) + ' °C' : 'céu limpo/sem dado'}</b>. Topo mais frio até 25 km: ${f0(s.min25)} °C; até 100 km: ${f0(s.min100)} °C${s.deep ? ' (convecção profunda)' : ''}.</p>`;
   const ps = S.prod && S.prod.sat;
   let robo = '';
-  if (ps) {
+  const naCaixaSat = ps && LOC.lat >= ps.caixa[0] && LOC.lat <= ps.caixa[2] && LOC.lon >= ps.caixa[1] && LOC.lon <= ps.caixa[3];
+  if (ps && !naCaixaSat) robo = '<p class="sm mut">Satélite do robô (GOES-19 direto da NOAA): só cobre o Sul, SP, MS e arredores; o local escolhido fica fora.</p>';
+  else if (ps) {
     const cres = (ps.crescendo || []).map(c => ({ ...c, d: kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) })).filter(c => c.d <= 150).sort((a, b) => a.d - b.d);
     const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
     robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
@@ -2098,19 +2137,22 @@ function dryWindow() {
   const H = B.hours, dry = h => h && h.p < .25; let k = H.findIndex((h, i) => dry(h) && dry(H[i + 1]));
   if (k < 0) { S.dry = 'Sem janela seca de 2h confiável nas próximas 24h.'; return; }
   let e = k; while (e + 1 < H.length && dry(H[e + 1])) e++;
-  const raining = N && N.raining;
-  S.dry = k === 0 && !raining ? `Janela seca: agora até ~${fmtHH(H[e].end)}.` : `Próxima janela seca: ${fmtHH(H[k].start)} até ~${fmtHH(H[e].end)}.`;
+  const raining = N && N.raining, agora = k === 0 && !raining;
+  // "de amanhã" quando o horário cai no outro dia (sem isso, "agora até ~03h" às 03:50 parecia erro)
+  const diaDe = ms => new Date(ms).toLocaleDateString('pt-BR', { timeZone: S.tz }), am = ms => diaDe(ms) === diaDe(Date.now()) ? '' : ' de amanhã';
+  if (e === H.length - 1) { S.dry = agora ? 'Sem chuva relevante prevista nas próximas 24 horas (chance abaixo de 25% em todas as horas).' : `Próxima janela seca: a partir das ${fmtHH(H[k].start)}${am(H[k].start)}, até o fim das próximas 24 horas.`; return; }
+  S.dry = agora ? `Janela seca: agora até ~${fmtHH(H[e].end)}${am(H[e].end)}.` : `Próxima janela seca: ${fmtHH(H[k].start)}${am(H[k].start)} até ~${fmtHH(H[e].end)}${am(H[e].end)}.`;
 }
 function renderVerif() {
   const V = S.verif; if (!V) { $('verif').innerHTML = '<p class="mut">Sem radar suficiente para comparar agora.</p>'; return; }
   $('verif').innerHTML = `<p class="sm" style="margin:0 0 6px">Últimos ${V.mins} min: o radar mediu <b>${f1(V.obs)} mm</b>.</p><table><thead><tr><th>Modelo</th><th>Previu</th><th>Resultado</th><th>Peso</th></tr></thead><tbody>` +
-    V.rows.sort((a, b) => b.skill - a.skill).map(r => `<tr><td>${r.label}</td><td>${f1(r.mod)} mm</td><td class="${r.verdict.startsWith('acertou') ? 't0' : 't3'}">${r.verdict}</td><td>${r.fam ? '×' + r.w.toFixed(2) : '—'}</td></tr>`).join('') + '</tbody></table><p class="mut xs">Comparação de poucas horas num ponto: serve para ajustar pesos com moderação (de ×0,5 a ×1,5), não para eleger um modelo.</p>';
+    V.rows.sort((a, b) => b.skill - a.skill).map(r => `<tr><td>${r.label}</td><td>${f1(r.mod)} mm</td><td class="${r.verdict.startsWith('acertou') ? 't0' : 't3'}">${r.verdict}</td><td>${r.fam ? fx2(r.w) : '—'}</td></tr>`).join('') + '</tbody></table><p class="mut xs">Comparação de poucas horas num ponto: serve para ajustar pesos com moderação (de ×0,5 a ×1,5), não para eleger um modelo.</p>';
 }
 function renderEnsFam() {
   const B = S.blend; if (!B) { $('ensfam').innerHTML = '<p class="err">Indisponível.</p>'; return; }
   const c = p => `<td class="${tier(p)[1]}">${pct(p)}</td>`;
   $('ensfam').innerHTML = '<table><thead><tr><th>Ensemble</th><th>0–3h</th><th>3–6h</th><th>6–12h</th><th>12–24h</th><th>24h (mediana)</th></tr></thead><tbody>' +
-    B.famTab.map(f => `<tr><td>${f.name} <span class="mut xs">${f.n} · ×${f.w.toFixed(2)}</span></td>${c(f.p03)}${c(f.p36)}${c(f.p612)}${c(f.p1224)}<td>${f1(f.med24)} mm</td></tr>`).join('') + '</tbody></table>';
+    B.famTab.map(f => `<tr><td>${f.name} <span class="mut xs">${f.n} · ${fx2(f.w)}</span></td>${c(f.p03)}${c(f.p36)}${c(f.p612)}${c(f.p1224)}<td>${f1(f.med24)} mm</td></tr>`).join('') + '</tbody></table>';
 }
 function renderModels() {
   const D = S.det; if (!D) { $('models').innerHTML = '<p class="err">Modelos indisponíveis.</p>'; return; }
@@ -2125,8 +2167,57 @@ function renderModels() {
 
 /* ---------------- placar do robô ---------------- */
 const PL = { jan: '30d', banda: 'todas' };
+const notaTxt = b => b == null ? '—' : (b > 0 ? '+' : '') + Math.round(b * 100);
+const JAN_MIN = { n: 100, dias: 3 }; // abaixo disso a conferência das janelas é "amostra pequena"
+const JAN_NOME = { 1: 'Próxima 1 h', 3: 'Próximas 3 h', 6: 'Próximas 6 h', 12: 'Próximas 12 h' };
+/* (i) Janelas do topo: a chance de chover na próxima 1/3/6/12 h (o número grande), conferida pelo robô. */
+function placarJanelas(P) {
+  const J = P.janelas || {}, ks = [1, 3, 6, 12], m = k => J[k] && J[k][PL.jan];
+  if (!ks.some(m)) return `<p class="sm">Ainda sem casos conferidos. O robô começou a gravar essas chances em 05/12/2026; cada uma só é conferida depois que o período inteiro passa e há medição de chuva em todas as horas.</p>`;
+  const veredito = x => x.bss == null ? '' : x.bss >= .1 ? 'melhor que um palpite pela frequência média de chuva' : x.bss >= 0 ? 'quase igual a um palpite pela frequência média de chuva' : 'por enquanto pior que um palpite pela frequência média de chuva';
+  const rumo = x => x.freq_prev < x.freq_obs - .05 ? 'subestimou a chuva' : x.freq_prev > x.freq_obs + .05 ? 'exagerou na chuva' : 'na medida, em média';
+  const peq = x => x.n < JAN_MIN.n || (x.dias_chuva ?? 0) < JAN_MIN.dias;
+  const li = ks.map(k => { const x = m(k); if (!x) return `<li><b>${JAN_NOME[k]}</b>: ainda sem casos conferidos.</li>`;
+    return `<li><b>${JAN_NOME[k]}</b>: o painel deu em média <b>${pct(x.freq_prev)}</b> de chance e choveu em <b>${pct(x.freq_obs)}</b> das vezes (${rumo(x)}); ${veredito(x)}.${peq(x) ? ` <span class="t2">Amostra pequena (${x.n.toLocaleString('pt-BR')} casos, ${x.dias_chuva ?? 0} dia(s) com chuva): ainda não dá para concluir.</span>` : ''}</li>`; }).join('');
+  const tab = `<div class="scroll"><table><thead><tr><th>Janela</th><th title="Brier skill score × 100">Nota</th><th>Chance média dita</th><th>Choveu</th><th>Acertou chove/não</th><th>Viu a chuva</th><th>Alarme falso</th><th>Casos</th><th>Dias com chuva</th></tr></thead><tbody>${ks.map(k => { const x = m(k);
+    return x ? `<tr><td>${k} h</td><td>${notaTxt(x.bss)}</td><td>${pct(x.freq_prev)}</td><td>${pct(x.freq_obs)}</td><td>${pct(x.acerto)}</td><td>${pct(x.pod)}</td><td>${pct(x.far)}</td><td>${x.n.toLocaleString('pt-BR')}</td><td>${x.dias_chuva ?? '—'}</td></tr>` : `<tr><td>${k} h</td><td colspan="8" class="mut">sem casos</td></tr>`; }).join('')}</tbody></table></div>`;
+  const conf = ks.filter(k => J[k] && (J[k].confiabilidade || []).length).map(k => J[k].confiabilidade.map((f, i) => `<tr><td>${i ? '' : k + ' h'}</td><td>${Math.round(f.de * 100)}–${Math.round(f.ate * 100)}%</td><td>${pct(f.prevista)}</td><td>${pct(f.observada)}</td><td>${f.n.toLocaleString('pt-BR')}</td></tr>`).join('')).join('');
+  return `<ul class="sm erros" style="max-width:85ch">${li}</ul>` + dobra('janelas', 'Tabela técnica das janelas', tab + (conf ? `<p class="mut xs" style="margin:10px 0 4px">Confiabilidade (30 dias): quando a chance dita caiu em cada faixa, em quantas vezes choveu.</p><div class="scroll"><table><thead><tr><th>Janela</th><th>Faixa dita</th><th>Média dita</th><th>Choveu</th><th>Casos</th></tr></thead><tbody>${conf}</tbody></table></div>` : '')
+    + `<p class="mut xs">Conferida nas horas cheias a partir da 1ª hora que começa depois da previsão (a hora em andamento não entra); evento = 0,2 mm ou mais em alguma hora do período; casos = previsões × pontos com medição em todas as horas do período.</p>`);
+}
+/* (ii) Temperatura e rajada: erro de cada fonte contra a estação do INMET do ponto. Devolve um cartão por variável. */
+const TEMPO_MIN_N = 48; // horas conferidas por fonte abaixo das quais o ranking é "amostra pequena"
+function placarTempo(P) {
+  const T = P.tempo || {}, quando = (PL.jan === '7d' ? 'Últimos 7 dias' : 'Últimos 30 dias') + (PL.banda !== 'todas' ? `, previsões feitas com ${esc(PL.banda)} h de antecedência` : '');
+  const VARS = [['t2m', 'Temperatura: quem erra menos', '°C', 1, ['prevê mais quente', 'prevê mais frio'], .3, 'temperatura no fim da hora'],
+    ['rajada', 'Rajada de vento: quem erra menos', 'km/h', 0, ['prevê mais vento', 'prevê menos vento'], 2, 'rajada = a maior da hora']];
+  return VARS.map(([k, tit, un, dec, [mais, menos], lim, regua]) => {
+    const fmt = v => (dec ? f1(v) : f0(v)) + ' ' + un, r = v => Math.round(v * (dec ? 10 : 1));
+    const fmtVies = v => r(v) === 0 ? fmt(0) : (v > 0 ? '+' : '') + fmt(v); // sem "-0 km/h"
+    const tend = v => Math.abs(v) < lim ? 'sem tendência clara' : v > 0 ? mais : menos;
+    const L = Object.entries(T[k] || {}).map(([id, f]) => ({ id, nome: f.nome, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n).sort((a, b) => a.m.mae - b.m.mae);
+    const cab = `<h3 style="margin-top:0">${tit} <a class="comolink" href="#como-temp">como?</a></h3><p class="mut xs" style="margin:0 0 8px">${quando}. Previsão de cada modelo × o que a estação do INMET do ponto mediu (${regua}). Erro médio = quanto errou, para mais ou para menos: quanto menor, melhor.</p>`;
+    if (!L.length) return cab + `<p class="sm">Ainda sem horas conferidas${PL.banda !== 'todas' ? ' neste prazo' : ''}. O robô começou a conferir em 05/12/2026.</p>`;
+    const best = L.filter(x => x.id !== 'painel')[0], pn = L.find(x => x.id === 'painel'), nMax = Math.max(...L.map(x => x.m.n));
+    const frase = [best ? `Quem menos errou foi <b>${esc(best.nome)}</b> (erro médio de ${fmt(best.m.mae)}).` : '',
+      pn ? `Este painel (mediana dos modelos, o número mostrado no site) errou em média <b>${fmt(pn.m.mae)}</b> e ${tend(pn.m.vies)}${best && pn.m.mae <= best.m.mae ? ', melhor que qualquer modelo sozinho' : ''}.` : '',
+      nMax < TEMPO_MIN_N ? `<span class="t2">Amostra pequena (${nMax} horas conferidas): ainda não dá para dizer quem é melhor.</span>` : ''].filter(Boolean).join(' ');
+    return cab + `<p class="sm">${frase}</p><div class="scroll"><table><thead><tr><th>Fonte</th><th>Erro médio</th><th title="previsto − medido, em média">Viés</th><th>Horas</th></tr></thead><tbody>${L.map(x => `<tr${x.id === 'painel' ? ' class="wet"' : ''}><td>${esc(x.id === 'painel' ? 'Este painel' : x.nome)}${best && x.id === best.id ? ' <span class="selo">menor erro</span>' : ''}</td><td>${fmt(x.m.mae)}</td><td title="${tend(x.m.vies)}">${fmtVies(x.m.vies)}</td><td>${x.m.n.toLocaleString('pt-BR')}</td></tr>`).join('')}</tbody></table></div>`
+      + `<p class="mut xs">Viés positivo: ${mais}; negativo: ${menos.replace('prevê ', '')}. Linha azul: este painel. A hora que estava em andamento quando a previsão saiu não entra.</p>`;
+  });
+}
+/* Efeito da calibração nas previsões reais (calibracao.efeito): nota sem × com a correção, por prazo. */
+function placarEfeito(C) {
+  const E = C && C.efeito; if (!E) return '';
+  const off = C.bandas_off || [];
+  const L = Combina.BANDAS.filter(b => E[b]).map(b => { const e = E[b];
+    return `<tr><td>${b} h</td><td>${notaTxt(e.bss_antes)}</td><td>${notaTxt(e.bss_depois)}</td><td>${e.n.toLocaleString('pt-BR')} <span class="mut xs">(${e.horas_chuva} h com chuva, ${e.dias_chuva} dia(s))</span></td><td>${off.includes(b) ? '<span class="t3">desligada: piorou</span>' : C.aplicar ? 'ligada' : 'desligada'}</td></tr>`; });
+  return L.length ? `<p class="mut xs" style="margin:12px 0 4px">A correção ajuda? Nota das previsões reais em que ela estava ligada, sem e com a correção. Com poucos dias de chuva o resultado ainda muda muito; ela só é desligada num prazo com ≥100 casos e ≥10 horas com chuva em ≥3 dias.</p><div class="scroll"><table><thead><tr><th>Prazo</th><th>Nota sem</th><th>Nota com</th><th>Casos</th><th>Situação</th></tr></thead><tbody>${L.join('')}</tbody></table></div>` : '';
+}
 const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais estavam abertos
-const dobra = (k, titulo, html) => `<details class="ajuda" ${ABERTO[k] ? 'open' : ''} ontoggle="ABERTO['${k}']=this.open"><summary>${titulo}</summary><div>${html}</div></details>`;
+// (o ontoggle inline antigo procurava ABERTO no escopo global, que não existe: dava ReferenceError e nunca lembrava)
+const dobra = (k, titulo, html) => `<details class="ajuda" data-dobra="${k}" ${ABERTO[k] ? 'open' : ''}><summary>${titulo}</summary><div>${html}</div></details>`;
+document.addEventListener('toggle', e => { const k = e.target && e.target.dataset && e.target.dataset.dobra; if (k) ABERTO[k] = e.target.open; }, true); // "toggle" não sobe: escuta na captura
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
@@ -2147,11 +2238,11 @@ function renderPlacar() {
   const nota = m => m && m.bss != null ? Math.round(m.bss * 100) : null;
   const fontes = (P.fontes || []).map(f => ({ f, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n >= 5).sort((a, b) => (b.m.bss ?? -9) - (a.m.bss ?? -9));
   const bar = v => v == null ? '' : `<span class="plbar"><i style="width:${Math.max(2, Math.min(100, (v + 100) / 2))}%;background:${v >= 20 ? 'var(--ok)' : v >= 0 ? 'var(--y)' : 'var(--r)'}"></i></span>`;
-  const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
+  const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' && !/^ensemble/i.test(f.nome) ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
   const fams = Object.keys(P.pesos_detalhe || {}).sort();
-  const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
+  const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? fx2(w) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
-  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
+  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h.toLocaleString('pt-BR')} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
     + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): quanto antes avisou e quanto errou (entre parênteses, nº de casos).<ul>${porPrazo(N.chegada_por_prazo).split('; ').map(x => `<li>${x}</li>`).join('')}</ul></li>` : '')
     + `<li>Chegada conferida <b>no chão</b> (pluviômetros do CEMADEN a até 5 km do ponto): ${N.chao_casos ? `erro típico de <b>${f0(N.chao_erro_mediano_min)} min</b>, em média ${N.chao_vies_min >= 0 ? f0(N.chao_vies_min) + ' min depois' : f0(-N.chao_vies_min) + ' min antes'} do previsto${N.chao_na_faixa != null ? `, ${pct(N.chao_na_faixa)} dentro da faixa` : ''} (${N.chao_casos} casos, ${N.chao_falso_alarme} sem chuva no pluviômetro)${N.chao_por_prazo && N.chao_por_prazo.length > 1 ? `. Por prazo: ${porPrazo(N.chao_por_prazo)}` : ''}` : `ainda sem casos${N.chao_pontos ? ` (${N.chao_pontos} pontos com pluviômetro perto)` : ''}`}${N.chao_casos_sem_horario ? `. Choveu no pluviômetro em até 2 h sem o site dar horário: ${N.chao_chuva_sem_aviso} de ${N.chao_casos_sem_horario}` : ''}. <a class="comolink" href="#como-chao">como?</a></li>`
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
@@ -2162,12 +2253,14 @@ function renderPlacar() {
   nc = nc.replace(/<li>((?:[^<]|<\/?b>)+?):(?= )/g, '<li><b>$1</b>:');
   const liErro = e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`, lista = (P.erros || []).slice(0, 15);
   const erros = lista.length ? `<ul class="sm erros">${lista.slice(0, 3).map(liErro).join('')}</ul>` + (lista.length > 3 ? dobra('erros', `Ver mais ${lista.length - 3} erros`, `<ul class="sm erros">${lista.slice(3).map(liErro).join('')}</ul>`) : '') : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
-  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
+  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${placarAqui() && P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' + ((P.calibracao.bandas_off || []).length ? ` (menos no prazo de ${P.calibracao.bandas_off.map(esc).join(', ')} h, onde ela piorou a nota)` : '') : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">A chance do topo acerta? <a class="comolink" href="#como-chance">como?</a></h3><p class="mut xs" style="margin:0 0 8px">Os números grandes do topo (chance de chover na próxima 1, 3, 6 e 12 horas) são guardados pelo robô e conferidos depois com a chuva medida (${PL.jan === '7d' ? 'últimos 7 dias' : 'últimos 30 dias'}).</p>${placarJanelas(P)}</div>
+    <div class="grid2" style="margin-top:14px">${placarTempo(P).map(h => `<div class="card">${h}</div>`).join('')}</div>
     <div class="grid2" style="margin-top:14px">
       <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
-      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div></div>
+      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div>${placarEfeito(P.calibracao)}</div>
     </div>
     ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
@@ -2263,12 +2356,12 @@ function drawSkewT(el, A) {
   s += `<path d="${path(ml.P.map((p, k) => [ml.T[k], p]))}" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-dasharray="6 4"/>`;
   for (const [p, lab] of [[ml.lclP, 'LCL'], [ml.lfcP, 'LFC'], [ml.elP, 'EL']]) if (p) s += `<text x="${l + 6}" y="${y(p) - 3}" fill="#e7eef3" font-size="11">${lab} ${Math.round(p)} hPa</text><line x1="${l}" x2="${l + 30}" y1="${y(p)}" y2="${y(p)}" stroke="#e7eef3"/>`;
   s += '</g>';
-  for (const p of [1000, 925, 850, 700, 500, 400, 300, 250, 200, 150, 100]) { if (p > pr.P[0] + 30) continue; const hk = Thermo.interpP(pr, pr.H, p); s += `<text x="${l - 4}" y="${y(p) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${p}</text>${Number.isFinite(hk) ? `<text x="${l + pw + 4}" y="${y(p) + 4}" fill="#5f7686" font-size="10">${(hk / 1000).toFixed(1)} km</text>` : ''}`; }
+  for (const p of [1000, 925, 850, 700, 500, 400, 300, 250, 200, 150, 100]) { if (p > pr.P[0] + 30) continue; const hk = Thermo.interpP(pr, pr.H, p); s += `<text x="${l - 4}" y="${y(p) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${p}</text>${Number.isFinite(hk) ? `<text x="${l + pw + 4}" y="${y(p) + 4}" fill="#8298a8" font-size="10">${(hk / 1000).toFixed(1)} km</text>` : ''}`; }
   for (let T = -30; T <= 40; T += 10) s += `<text x="${x(T, pB)}" y="${H - 6}" fill="#8aa2b2" font-size="11" text-anchor="middle">${T}°</text>`;
   // vento: setas no lado direito
   const raw = pr.raw.filter(q => q.p >= 150);
   for (const q of raw) { const sp = Math.hypot(q.u, q.v); if (!(sp >= 0)) continue; const X = l + pw + 60, Y = y(q.p), L2 = Math.min(18, 4 + sp * 1.1), a = Math.atan2(q.v, q.u);
-    s += `<line x1="${X}" y1="${Y}" x2="${X + L2 * Math.cos(a)}" y2="${Y - L2 * Math.sin(a)}" stroke="#9fdcff" stroke-width="1.6"/><circle cx="${X}" cy="${Y}" r="1.6" fill="#9fdcff"/><text x="${X + 2}" y="${Y + 11}" fill="#5f7686" font-size="9">${Math.round(sp * KT)}</text>`; }
+    s += `<line x1="${X}" y1="${Y}" x2="${X + L2 * Math.cos(a)}" y2="${Y - L2 * Math.sin(a)}" stroke="#9fdcff" stroke-width="1.6"/><circle cx="${X}" cy="${Y}" r="1.6" fill="#9fdcff"/><text x="${X + 2}" y="${Y + 11}" fill="#8298a8" font-size="9">${Math.round(sp * KT)}</text>`; }
   s += `<rect x="${l}" y="${t}" width="${pw}" height="${ph}" fill="none" stroke="#2a3d4b"/></svg>`;
   el.innerHTML = s;
 }
@@ -2278,7 +2371,7 @@ function drawHodo(el, A) {
   const mxs = Math.max(20, ...pts.map(p => Math.hypot(p[1], p[2])), ...(A.bunk ? [Math.hypot(...A.bunk.lm) * KT, Math.hypot(...A.bunk.rm) * KT] : []));
   const R = Math.min(W, H) / 2 - 18, ring = mxs > 60 ? 20 : 10, top = Math.ceil(mxs / ring) * ring, sc = R / top, P = (u, v) => [c[0] + u * sc, c[1] - v * sc];
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hodógrafo">`;
-  for (let k = ring; k <= top; k += ring) s += `<circle cx="${c[0]}" cy="${c[1]}" r="${k * sc}" fill="none" stroke="#1f303d"/><text x="${c[0] + k * sc + 2}" y="${c[1] - 2}" fill="#5f7686" font-size="10">${k} kt</text>`;
+  for (let k = ring; k <= top; k += ring) s += `<circle cx="${c[0]}" cy="${c[1]}" r="${k * sc}" fill="none" stroke="#1f303d"/><text x="${c[0] + k * sc + 2}" y="${c[1] - 2}" fill="#8298a8" font-size="10">${k} kt</text>`;
   s += `<line x1="${c[0] - R}" x2="${c[0] + R}" y1="${c[1]}" y2="${c[1]}" stroke="#1f303d"/><line y1="${c[1] - R}" y2="${c[1] + R}" x1="${c[0]}" x2="${c[0]}" stroke="#1f303d"/>`;
   const segCol = h => h < 1000 ? '#ff4d4d' : h < 3000 ? '#ff8a00' : h < 6000 ? '#3ddc97' : '#38a8ff';
   for (let k = 1; k < pts.length; k++) { const a = P(pts[k - 1][1], pts[k - 1][2]), b = P(pts[k][1], pts[k][2]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${segCol(pts[k - 1][0])}" stroke-width="2.6" stroke-linecap="round"/>`; }
@@ -2291,7 +2384,7 @@ function drawHodo(el, A) {
 function renderOfficial() {
   const A = S.alerts, C = ['', 'var(--y)', 'var(--o)', 'var(--r)'];
   $('alerts').innerHTML = !LOC.geo ? '<p class="mut">Avisos do INMET só para locais no Brasil.</p>' : A == null ? '<p class="err">Avisos indisponíveis agora.</p>' : !A.length ? '<p>Nenhum aviso ativo.</p>' :
-    A.map(a => `<div class="alert" style="border-color:${C[a.lvl]}"><b>${esc(a.ev)} · ${esc(a.sev)}</b> <span class="mut sm">${activeNow(a) ? 'em vigor' : 'futuro'} · ${esc(a.ini)} → ${esc(a.fim)}</span><div class="sm">${esc(a.risco)}</div></div>`).join('');
+    A.map(a => `<div class="alert" style="border-color:${C[a.lvl]}"><b>${esc(a.ev)} · ${esc(a.sev)}</b> <span class="mut sm">${activeNow(a) ? 'em vigor' : 'futuro'} · ${esc(dataAviso(a.ini))} → ${esc(dataAviso(a.fim))}</span><div class="sm">${esc(a.risco)}</div></div>`).join('');
   const r = S.prev;
   if (!r) $('inmetprev').innerHTML = '<p class="mut">Indisponível para este local.</p>';
   else { const rows = []; for (const [d, v] of Object.entries(r).slice(0, 3)) { const parts = v.manha ? [['Manhã', v.manha], ['Tarde', v.tarde], ['Noite', v.noite]] : [['Dia', v]]; for (const [p, x] of parts) if (x) rows.push(`<tr><td>${esc(d.slice(0, 5))} ${p}</td><td class="wrap">${esc(x.resumo)}</td><td>${esc(x.temp_min)}–${esc(x.temp_max)} °C</td></tr>`); }
@@ -2364,7 +2457,7 @@ async function loadAll() {
     S.wasRaining = S.radar ? S.radar.raining : undefined;
     const rvP = getJ('https://api.rainviewer.com/public/weather-maps.json').then(r => { S.rv = r; setStatus('Radar (RainViewer)', true, (r.radar.past || []).length + ' quadros', (r.radar.past.slice(-1)[0] || {}).time * 1000); return r; });
     const radarP = rvP.then(rv => Nowcast.radar(rv, LOC.lat, LOC.lon)).then(n => { S.radar = n; setStatus('Nowcast (radar)', true, n.mv ? `movimento ${n.dirTo} ${n.spd} km/h` : 'pouca chuva para medir movimento', n.time); }, e => { S.radar = null; setStatus('Nowcast (radar)', false, e.message); });
-    const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo`, s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
+    const satP = Nowcast.satellite(LOC.lat, LOC.lon).then(satLimpo).then(s => { S.sat = s; S.satTime = s.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${s.cooling.length} núcleo(s) crescendo` + (s.descartados ? ` (${s.descartados} descartado(s): a imagem de 20 min antes veio sem dado)` : ''), s.time); }, e => { S.sat = null; S.satErr = e.message; setStatus('Satélite GOES-19 IR (NASA GIBS)', false, e.message); });
     const tasks = [
       loadDet().catch(e => setStatus('Modelos determinísticos', false, e.message)),
       loadEns().catch(e => setStatus('Ensembles', false, e.message)),
@@ -2389,7 +2482,8 @@ async function loadAll() {
    - a cada 15 min: tudo (modelos, ensembles, sondagem, placar), que muda no máximo de hora em hora.
    Só redesenha quando chega dado novo. Também confere quando a aba/celular volta a ficar visível. */
 const lastFrame = rv => ((rv && rv.radar && rv.radar.past) || []).slice(-1)[0]?.time || 0;
-function mostraHora() {
+function mostraHora() { // também a cada vigia: o aviso de dado atrasado precisa aparecer mesmo sem nada novo chegando
+  try { renderIdade(); } catch (e) { console.error(e); }
   const bad = Object.values(S.status).filter(v => !v.ok).length;
   $('upd').textContent = `Atualizado às ${fmtT(S.ultimaCompleta || Date.now())} · radar conferido às ${fmtT(S.ultimaVigia || Date.now())} (ao vivo: radar e raios a cada 1 min)` + (bad ? ` · ${bad} fonte(s) com problema` : '');
 }
@@ -2408,7 +2502,7 @@ async function vigia() {
       S.ultimoSat = Date.now(); novoMedio = true;
       await Promise.allSettled([loadStations().catch(e => setStatus('Estações INMET', false, e.message)), loadInmet().catch(e => setStatus('Avisos INMET', false, e.message))]);
       renderImgs();
-      await Nowcast.satellite(LOC.lat, LOC.lon).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo`, x.time); }).catch(() => {});
+      await Nowcast.satellite(LOC.lat, LOC.lon).then(satLimpo).then(x => { novoSat = x.time !== S.satTime; S.sat = x; S.satTime = x.time; setStatus('Satélite GOES-19 IR (NASA GIBS)', true, `${x.cooling.length} núcleo(s) crescendo` + (x.descartados ? ` (${x.descartados} descartado(s): a imagem de 20 min antes veio sem dado)` : ''), x.time); }).catch(() => {});
     }
     if (novoRadar) {
       S.wasRaining = S.radar ? S.radar.raining : undefined; S.rv = rv;
@@ -2452,7 +2546,9 @@ function initUI() {
   $('alClose').addEventListener('click', () => da.close());
   $('smodel').addEventListener('change', () => renderSounding());
   $('shour').addEventListener('input', () => renderSounding());
-  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { try { renderHourly(); renderSounding(); } catch (e) {} }, 200); });
+  // desenhos com a largura medida na hora (gráfico do Resumo, chance hora a hora, sondagem, calibração): refaz ao girar o celular
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+    for (const f of [() => renderGrafico(S.radar), renderHourly, renderSounding, () => S.placar && drawCal($('calfig'), S.placar.calibracao)]) try { f(); } catch (e) {} }, 200); });
   saveAL();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
@@ -2558,6 +2654,8 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;
+  const JAN_MIN_COMO = { n: 100, dias: 3 }; // o mesmo limiar de "amostra pequena" do Placar (app.js, JAN_MIN)
+  const JP = P && P.janelas ? ['1', '3', '6', '12'].filter(k => P.janelas[k] && P.janelas[k]['30d']).map(k => [k, P.janelas[k]['30d']]) : [];
   itens.push(['chance', 'Chance de chuva (próxima 1 h, 3 h, 6 h, 12 h e hora a hora)', `
     <p><b>O que significa:</b> a chance de cair pelo menos 0,2 mm (o mínimo que um pluviômetro registra) naquela hora ou naquele período.</p>
     <ol>
@@ -2567,11 +2665,13 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>Mistura:</b> chance = peso do radar × chance do radar + (1 − peso do radar) × chance dos modelos. O peso do radar é e<sup>−t/120</sup>, com t = minutos entre o quadro de radar e o meio da hora: perto de 100% na hora em andamento, ~60% na seguinte, ~35% na outra (os valores de agora estão na tabela). A projeção do radar vai só até 3 h; depois disso, só os modelos.</li>
       <li><b>Calibração:</b> ${P && P.calibracao && P.calibracao.aplicar ? 'ligada: as chances são corrigidas pela tabela do placar (se o site dizia 30% e choveu em 20% dessas horas, passa a dizer 20%).' : 'ainda desligada (precisa de ≥300 horas verificadas e ≥30 horas com chuva em ≥3 dias diferentes: um dia só de chuva ensinaria a correção errada).'}</li>
       <li><b>Períodos (3 h, 6 h, 12 h):</b> do radar vale a maior chance do período. Dos modelos vale a fração de simulações que chovem em pelo menos uma hora do período. Se já está chovendo, a chance da próxima hora fica em no mínimo 97%.</li>
+      <li><b>Como o placar confere os números do topo (1, 3, 6 e 12 h):</b> a cada rodada o robô grava a chance que o site mostraria em cada ponto. Depois que o período passa, vê se caiu 0,2 mm ou mais em alguma das horas cheias seguintes (a hora em andamento quando a previsão saiu não entra, porque o radar já tinha visto parte dela; por isso a conferida fica 0 a 50 min atrasada em relação à mostrada). Só conta se houve medição em todas as horas do período. Mede a nota (Brier skill score: acima de 0, melhor que um palpite pela frequência média de chuva), a chance média dita × quantas vezes choveu, e a tabela de confiabilidade. Abaixo de ${JAN_MIN_COMO.n} casos ou ${JAN_MIN_COMO.dias} dias com chuva, o placar avisa que a amostra é pequena.</li>
     </ol>
     ${H.length ? comoAgora('Agora, hora a hora', comoTab(['Hora', 'Peso do radar', 'Chance pelo radar', 'Chance pelos modelos', 'Mistura', 'Mostrada'], H.map(h => [`${fmtHH(h.start)}–${fmtHH(h.end)}`, pct(h.w), h.pn == null ? '—' : pct(h.pn), pct(h.pe), pct(h.pb), `<b>${pct(h.p)}</b>`]))) : ''}
     ${B ? comoAgora('Agora, por centro de previsão', comoTab(['Centro', 'Simulações', 'Peso', '1–3 h', '4–6 h', '7–12 h', '13–24 h', 'Mediana 24 h'], B.famTab.map(f => [esc(f.name), f.n, x2(f.w), pct(f.p03), pct(f.p36), pct(f.p612), pct(f.p1224), f1(f.med24) + ' mm']))) : ''}
     ${S.verif && !(B && B.fontePeso === 'placar') ? comoAgora(`De onde veio o peso (últimos ${S.verif.mins} min, radar mediu ${f1(S.verif.obs)} mm)`, comoTab(['Modelo', 'Previu', 'Resultado', 'Peso'], S.verif.rows.map(r => [esc(r.label), f1(r.mod) + ' mm', esc(r.verdict), x2(r.w)]))) : ''}
-    ${comoConf(P && P.casos >= 2000 && P.casos_chuva >= 100 ? 'boa' : 'media', `Nas primeiras 1–2 h o radar costuma ser o melhor indicador; depois disso, os ensembles de vários centros são o que há de melhor. Mas ${P && P.casos ? `o placar só tem ${P.casos.toLocaleString('pt-BR')} horas verificadas` : 'o placar ainda não tem horas verificadas'}: até juntar algumas semanas com chuva, as porcentagens não foram conferidas contra a realidade.`)}`]);
+    ${JP.length ? comoAgora('Conferência no placar (30 dias)', comoTab(['Janela', 'Nota', 'Chance média dita', 'Choveu', 'Casos', 'Dias com chuva'], JP.map(([k, x]) => [k + ' h', x.bss == null ? '—' : (x.bss > 0 ? '+' : '') + Math.round(x.bss * 100), pct(x.freq_prev), pct(x.freq_obs), x.n.toLocaleString('pt-BR'), x.dias_chuva ?? '—']))) : ''}
+    ${comoConf(P && P.casos >= 2000 && P.casos_chuva >= 100 ? 'boa' : 'media', `Nas primeiras 1–2 h o radar costuma ser o melhor indicador; depois disso, os ensembles de vários centros são o que há de melhor. Mas ${P && P.casos ? `o placar só tem ${P.casos.toLocaleString('pt-BR')} horas verificadas` : 'o placar ainda não tem horas verificadas'}: até juntar algumas semanas com chuva, as porcentagens não foram conferidas contra a realidade.${JP.length ? ` Os números do topo (1, 3, 6 e 12 h) só começaram a ser conferidos em 05/12/2026: ${JP.some(([, x]) => x.n < JAN_MIN_COMO.n || (x.dias_chuva ?? 0) < JAN_MIN_COMO.dias) ? 'a amostra ainda é pequena demais para concluir.' : 'veja a tabela acima.'}` : ''}`)}`]);
 
   /* 3. Quantidade de chuva */
   itens.push(['mm', 'Quantidade de chuva (mm na hora, "última hora" e "≥20 mm em 12 h")', `
@@ -2585,6 +2685,10 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 
   /* 4. Temperatura e vento */
   const tAgora = D ? DET.map(([m, l]) => [l, (D.h['temperature_2m_' + m] || [])[D.i0], Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null))]).filter(x => Number.isFinite(x[1])) : [];
+  const TT2 = P && P.tempo ? P.tempo : null, tm = (v, id) => TT2 && TT2[v] && TT2[v][id] && TT2[v][id]['30d'] && TT2[v][id]['30d'].todas;
+  const TP = TT2 ? Object.keys(TT2.t2m || {}).map(id => [id, tm('t2m', id), tm('rajada', id)]).filter(x => x[1]).sort((a, b) => a[1].mae - b[1].mae)
+    .map(([id, t, r]) => [id === 'painel' ? '<b>Este painel</b> (mediana dos modelos, o que o site mostra)' : esc(TT2.t2m[id].nome), `${f1(t.mae)} °C (viés ${Math.round(t.vies * 10) === 0 ? '0' : (t.vies > 0 ? '+' : '') + f1(t.vies)})`, r ? `${f0(r.mae)} km/h (viés ${Math.round(r.vies) === 0 ? '0' : (r.vies > 0 ? '+' : '') + f0(r.vies)})` : '—', t.n]) : [];
+  const TPn = TP.length ? Math.max(...TP.map(x => x[3])) : 0;
   /* Pluviômetros do CEMADEN e da ANA */
   const PV = S.pluv, uPV = PV && PV.horas[PV.horas.length - 1];
   itens.push(['pluv', 'Pluviômetros da cidade (CEMADEN e ANA)', `
@@ -2603,9 +2707,11 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>Quais modelos:</b> 10 globais de centros de fora (via Open-Meteo) e o <b>WRF 7 km do INPE</b>, modelo brasileiro só da América do Sul. O WRF roda 1 vez por dia (00 UTC) e chega por volta das 3h da manhã; o robô baixa só a chuva, a temperatura e a rajada dos pontos dele, então ele só aparece a até 10 km desses pontos.${S.wrf ? ` Agora: rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}.` : ''}</li>
       <li><b>Máxima e mínima das próximas 24 h:</b> a maior e a menor dessas medianas hora a hora.</li>
       <li><b>Rajadas:</b> para cada modelo, a maior rajada das próximas 12 h; o aviso usa a mediana entre os modelos (45 km/h = "vento forte", 60 km/h = "ventania").</li>
+      <li><b>Como o placar confere (desde 05/12/2026):</b> de 3 em 3 horas o robô grava a temperatura e a rajada previstas por cada modelo (e a mediana, que é o que o site mostra) para as próximas 24 h, nos pontos que têm estação automática do INMET. Depois compara com a estação na mesma hora: temperatura no fim da hora; rajada = a maior da hora, dos dois lados. Mede o <b>erro médio</b> (quanto errou, para mais ou para menos) e a <b>tendência</b> (viés: se costuma prever mais quente/frio, mais/menos vento), por prazo (0–6, 6–12 e 12–24 h). A hora que estava em andamento quando a previsão saiu não entra.</li>
     </ul>
     ${tAgora.length ? comoAgora('Agora, modelo por modelo', comoTab(['Modelo', 'Temperatura agora', 'Maior rajada em 12 h'], tAgora.map(([l, t, g]) => [esc(l), f1(t) + ' °C', Number.isFinite(g) ? f0(g) + ' km/h' : '—']))) : ''}
-    ${comoConf('boa', 'Temperatura costuma errar 1–2 °C nas próximas 24 h. A rajada é a parte fraca: nenhum desses modelos "enxerga" uma tempestade isolada, então a rajada de um temporal real pode passar muito do previsto. Ainda não é conferida pelo placar (está nas pendências).')}`]);
+    ${TP.length ? comoAgora('Conferência no placar (30 dias, todos os prazos)', comoTab(['Fonte', 'Erro da temperatura', 'Erro da rajada', 'Horas'], TP)) : ''}
+    ${comoConf('boa', `Temperatura costuma errar 1–2 °C nas próximas 24 h. A rajada é a parte fraca: nenhum desses modelos "enxerga" uma tempestade isolada, então a rajada de um temporal real pode passar muito do previsto. ${TP.length ? `O placar já confere as duas${TPn < 48 ? `, mas com só ${TPn} horas medidas ainda não dá para dizer qual modelo é melhor` : ''}.` : 'O placar confere as duas desde 05/12/2026; ainda sem horas medidas.'}`)}`]);
 
   /* 5. Confiança */
   itens.push(['confianca', '"Confiança da previsão: alta / média / baixa"', `
@@ -2654,6 +2760,12 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 
   el.innerHTML = itens.map(([id, tit, html]) => `<details class="como" id="como-${id}"${aberto.has('como-' + id) ? ' open' : ''}><summary>${tit}</summary><div class="comobody">${html}</div></details>`).join('')
     + `<p class="mut xs">Placar de acertos e os pesos aprendidos: <a href="#placar">seção Placar</a>. Estado de cada fonte agora: <a href="#fontes">Fontes</a>.</p>`;
+  // Link aberto direto (ex.: página recarregada em …#como-chance): os itens só existem agora, então abre e rola uma vez.
+  if (!renderComo.hashFeito) {
+    renderComo.hashFeito = true;
+    const d = /^#como-[\w-]+$/.test(location.hash) && document.getElementById(location.hash.slice(1));
+    if (d && d.tagName === 'DETAILS') { d.open = true; d.scrollIntoView({ block: 'start' }); }
+  }
 }
 
 // Links "como?": abrem o item certo e rolam até ele.
