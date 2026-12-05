@@ -27,10 +27,10 @@ from comum import CAMPO_MOURAO, agora_utc, get, get_json, km, salvar_json
 
 RAIO_KM = 150          # estações do INMET
 RAIO_CEMADEN_KM = 200  # cidades com pluviômetro do CEMADEN
-VERSAO = 3             # muda quando a regra da lista muda: força refazer no mesmo dia (3: pluviômetros da ANA)
+VERSAO = 4             # muda quando a regra da lista muda: força refazer no mesmo dia (3: pluviômetros da ANA; 4: 17 km em Campo Mourão)
 URL_CEMADEN = 'https://resources.cemaden.gov.br/dados/311_24.json'
 URL_ANA = 'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/'
-ANA_KM = {'cidade': 15, 'cemaden': 10}  # raio dos pluviômetros da ANA por tipo de ponto (o do CEMADEN fica em cima de um pluviômetro)
+ANA_KM = {'cidade': 17, 'cemaden': 10}  # raio dos pluviômetros da ANA por tipo de ponto (o do CEMADEN fica em cima de um pluviômetro)
 
 
 def inmet():

@@ -501,3 +501,24 @@ Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade
 - Radares do Simepar: <https://www.parana.pr.gov.br/aen/Noticia/Simepar-completa-33-anos-com-expansao-nos-sistemas-de-monitoramento>
 - Radar da Colômbia no AWS (exemplo de país que publica dado cru): <https://registry.opendata.aws/ideam-radares/>
 - pySTEPS: <https://pysteps.github.io/>
+
+## 05/12/2026 — "Acho que não tem um pluviômetro em Campo Mourão, que era para ter"
+
+### O que estava errado (medido)
+- O site mostrava, quase toda hora, só **1 pluviômetro** em Campo Mourão (o do Simepar, `24075240`); os outros três ficavam "—" ou só com o travado em zero `(x)`. Em 04/12 22h e 23h UTC a hora foi gravada **só com o aparelho suspeito** (0 mm), que entrou como verdade.
+- Causa: o robô gravava cada hora uma vez, logo que ela fechava, e nunca mais. Os aparelhos `64670011`, `64671600`, `64671850` são do **setor elétrico** (PCH Mourão I, PCH Salto Natal, CGH Maria Cavaleira), com telemetria da **ANA**; o CEMADEN os repassa aos lotes, horas depois. Quem chegava atrasado ficava de fora para sempre.
+
+### O que foi feito ✅ (4aff93e, c18f0af)
+- **ANA como fonte nova** (telemetria pública, sem senha: `telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos`). Os três aparelhos vêm completos, de hora em hora, com ~1 h de atraso. DataHora na hora de Brasília (conferido: 0,4 mm às "02:00" e "03:00" batem com o eco de 42 dBZ do radar às 04:50 UTC e com o Simepar).
+- `pontos.py` lista, 1×/dia, as estações da ANA que mandam chuva a ≤15 km de Campo Mourão e ≤10 km das cidades do CEMADEN: **15 estações em 11 pontos**.
+- `observacoes.py` regrava a hora (até 12 h depois) quando aparecem mais aparelhos ou valor diferente; hora só com aparelho suspeito não é gravada. Teste em 05/12: Campo Mourão passou de 1 para 3–4 aparelhos em todas as horas das últimas 12.
+- Site: tabela com os nomes das estações; frase "por onde essa chuva passou" passa a usar também as cidades com pluviômetro (a1de160).
+
+### O "pluviômetro que era para ter"
+- A lista da ANA tem a estação **02452007 "CAMPO MOURÃO"** do IAT-PR a 1,6 km do centro, mas a telemetria não devolve nada: é um **pluviômetro convencional lido à mão às 07h e 17h** (cadastro errado como telemétrica). Os dados saem no SIH-web do IAT (`sih-web.aguasparana.pr.gov.br`, só HTTP, POST de formulário) com **~5 semanas de atraso**; na ANA (HidroSerieHistorica) até dez/2025. Não serve para conferir hora a hora. O Hidroinfo do IAT (ArcGIS) só tem total semanal e nenhuma estação em Campo Mourão. Simepar: 403 para robôs, sem dado aberto. HidroWebService REST da ANA exige cadastro com CPF (e-mail para hidro@ana.gov.br) e não traz nada novo. UTFPR, IDR-Paraná, Climatempo, Copel, Weather Underground: sem dado horário aberto (pesquisa de 05/12).
+- Mais um aparelho de PCH pela ANA: **64672100 CGH Ouro Branco** (16,4 km); o raio de Campo Mourão foi para 17 km para pegá-lo.
+- O 64671850 (CGH Maria Cavaleira) segue fora da mediana por "travado em zero" (2+ horas com 0 quando os outros marcaram ≥2 mm em 14 dias). Se a ANA mostrar que ele marca chuva, o controle libera sozinho.
+
+### Ideias que ficam
+- A ANA tem 5.527 estações telemétricas; perto dos pontos do robô só 43, das quais 15 mandam chuva. Dá para criar **pontos novos só de ANA** (cidades sem CEMADEN) para o placar ter mais horas de chuva; custa pedidos ao Open-Meteo (cada ponto conta). Vale quando o placar precisar de mais casos.
+- A resolução de 1 h da ANA não serve para a chegada no chão (o `pluvio/` continua só com o CEMADEN, de 10 em 10 min).
