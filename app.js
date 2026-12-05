@@ -853,12 +853,12 @@ function drawSkewT(el, A) {
   s += `<path d="${path(ml.P.map((p, k) => [ml.T[k], p]))}" stroke="#ffffff" stroke-width="1.6" fill="none" stroke-dasharray="6 4"/>`;
   for (const [p, lab] of [[ml.lclP, 'LCL'], [ml.lfcP, 'LFC'], [ml.elP, 'EL']]) if (p) s += `<text x="${l + 6}" y="${y(p) - 3}" fill="#e7eef3" font-size="11">${lab} ${Math.round(p)} hPa</text><line x1="${l}" x2="${l + 30}" y1="${y(p)}" y2="${y(p)}" stroke="#e7eef3"/>`;
   s += '</g>';
-  for (const p of [1000, 925, 850, 700, 500, 400, 300, 250, 200, 150, 100]) { if (p > pr.P[0] + 30) continue; const hk = Thermo.interpP(pr, pr.H, p); s += `<text x="${l - 4}" y="${y(p) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${p}</text>${Number.isFinite(hk) ? `<text x="${l + pw + 4}" y="${y(p) + 4}" fill="#5f7686" font-size="10">${(hk / 1000).toFixed(1)} km</text>` : ''}`; }
+  for (const p of [1000, 925, 850, 700, 500, 400, 300, 250, 200, 150, 100]) { if (p > pr.P[0] + 30) continue; const hk = Thermo.interpP(pr, pr.H, p); s += `<text x="${l - 4}" y="${y(p) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${p}</text>${Number.isFinite(hk) ? `<text x="${l + pw + 4}" y="${y(p) + 4}" fill="#8298a8" font-size="10">${(hk / 1000).toFixed(1)} km</text>` : ''}`; }
   for (let T = -30; T <= 40; T += 10) s += `<text x="${x(T, pB)}" y="${H - 6}" fill="#8aa2b2" font-size="11" text-anchor="middle">${T}°</text>`;
   // vento: setas no lado direito
   const raw = pr.raw.filter(q => q.p >= 150);
   for (const q of raw) { const sp = Math.hypot(q.u, q.v); if (!(sp >= 0)) continue; const X = l + pw + 60, Y = y(q.p), L2 = Math.min(18, 4 + sp * 1.1), a = Math.atan2(q.v, q.u);
-    s += `<line x1="${X}" y1="${Y}" x2="${X + L2 * Math.cos(a)}" y2="${Y - L2 * Math.sin(a)}" stroke="#9fdcff" stroke-width="1.6"/><circle cx="${X}" cy="${Y}" r="1.6" fill="#9fdcff"/><text x="${X + 2}" y="${Y + 11}" fill="#5f7686" font-size="9">${Math.round(sp * KT)}</text>`; }
+    s += `<line x1="${X}" y1="${Y}" x2="${X + L2 * Math.cos(a)}" y2="${Y - L2 * Math.sin(a)}" stroke="#9fdcff" stroke-width="1.6"/><circle cx="${X}" cy="${Y}" r="1.6" fill="#9fdcff"/><text x="${X + 2}" y="${Y + 11}" fill="#8298a8" font-size="9">${Math.round(sp * KT)}</text>`; }
   s += `<rect x="${l}" y="${t}" width="${pw}" height="${ph}" fill="none" stroke="#2a3d4b"/></svg>`;
   el.innerHTML = s;
 }
@@ -868,7 +868,7 @@ function drawHodo(el, A) {
   const mxs = Math.max(20, ...pts.map(p => Math.hypot(p[1], p[2])), ...(A.bunk ? [Math.hypot(...A.bunk.lm) * KT, Math.hypot(...A.bunk.rm) * KT] : []));
   const R = Math.min(W, H) / 2 - 18, ring = mxs > 60 ? 20 : 10, top = Math.ceil(mxs / ring) * ring, sc = R / top, P = (u, v) => [c[0] + u * sc, c[1] - v * sc];
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hodógrafo">`;
-  for (let k = ring; k <= top; k += ring) s += `<circle cx="${c[0]}" cy="${c[1]}" r="${k * sc}" fill="none" stroke="#1f303d"/><text x="${c[0] + k * sc + 2}" y="${c[1] - 2}" fill="#5f7686" font-size="10">${k} kt</text>`;
+  for (let k = ring; k <= top; k += ring) s += `<circle cx="${c[0]}" cy="${c[1]}" r="${k * sc}" fill="none" stroke="#1f303d"/><text x="${c[0] + k * sc + 2}" y="${c[1] - 2}" fill="#8298a8" font-size="10">${k} kt</text>`;
   s += `<line x1="${c[0] - R}" x2="${c[0] + R}" y1="${c[1]}" y2="${c[1]}" stroke="#1f303d"/><line y1="${c[1] - R}" y2="${c[1] + R}" x1="${c[0]}" x2="${c[0]}" stroke="#1f303d"/>`;
   const segCol = h => h < 1000 ? '#ff4d4d' : h < 3000 ? '#ff8a00' : h < 6000 ? '#3ddc97' : '#38a8ff';
   for (let k = 1; k < pts.length; k++) { const a = P(pts[k - 1][1], pts[k - 1][2]), b = P(pts[k][1], pts[k][2]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${segCol(pts[k - 1][0])}" stroke-width="2.6" stroke-linecap="round"/>`; }
