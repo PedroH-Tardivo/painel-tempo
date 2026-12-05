@@ -169,7 +169,7 @@ def cemaden(pontos, base):
         uf = UF_IBGE.get(str(p.get('ibge', ''))[:2])
         if not fins or not uf:
             continue
-        inicio = min(fins) - dt.timedelta(hours=1)
+        inicio = min(fins) - dt.timedelta(hours=3)  # 2 h a mais: para saber se cada aparelho estava mandando dado antes da hora
         try:
             r = pede({'uf': uf, 'municipio': p['ibge'], 'sensor': 10, 'inicio': inicio.strftime('%Y%m%d%H%M'), 'fim': agora.strftime('%Y%m%d%H%M')})
             regs = _registros(r)
@@ -198,7 +198,11 @@ def cemaden(pontos, base):
         for k in range(0, 7):
             fim = hora - dt.timedelta(hours=k)
             h = {cod: round(sum(v for t, v in ms if fim - dt.timedelta(hours=1) < t <= fim), 1)
-                 for cod, ms in por_est.items() if max(t for t, _ in ms) >= fim}  # só estação que já mandou dado até o fim da hora
+                 for cod, ms in por_est.items()
+                 if max(t for t, _ in ms) >= fim  # só estação que já mandou dado até o fim da hora…
+                 and any(fim - dt.timedelta(minutes=150) <= t <= fim - dt.timedelta(hours=1) for t, _ in ms)}  # …e mandava antes dela
+            # (há aparelhos que mandam 1 valor por dia, o acumulado: ex. 64802150 em Goioerê, ~22 mm às 01:45 UTC;
+            #  somado numa hora viraria um temporal que não houve)
             if h:
                 agora_h[iso_min(fim)] = h
         hist = {**historico.get(p['id'], {}), **agora_h}

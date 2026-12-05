@@ -783,22 +783,25 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = qx + a, Y = qy + b; if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!seen[kk] && F0[kk] >= 40) { seen[kk] = 1; st.push(kk); } } }
       if (n < 3) continue;
       const ux = sx / n, uy = sy / n, v = mv ? mv.vAt(ux, uy) : [0, 0];
-      let trend = null;
+      let trend = null, dDbz = null, dAreaKm2 = null;
       if (Fold && mv) {
         const [ox, oy] = [ux - v[0] * dtOld, uy - v[1] * dtOld];
         const oldMax = dmax(Fold, ox, oy, 6); let oldN = 0; disk(Fold, ox, oy, 9, z => { if (z >= 40) oldN++; });
         let newN = 0; disk(F0, ux, uy, 9, z => { if (z >= 40) newN++; });
         const dM = mx - oldMax, rA = oldN ? newN / oldN : 9;
         trend = dM >= 3 || rA >= 1.35 ? 'crescendo' : dM <= -3 || rA <= 0.7 ? 'enfraquecendo' : 'estável';
+        // os mesmos números da tendência, para o robô gravar (Nowcast.sinais); o site não mostra
+        dDbz = dM; dAreaKm2 = Math.round((newN - oldN) * g.kmpx * g.kmpx);
       }
       const rx = (ux - g.cx), ry = (uy - g.cy), dist = Math.hypot(rx, ry) * g.kmpx;
       const vv = v[0] * v[0] + v[1] * v[1]; let eta = null, closest = dist, away = false;
       if (vv > 1e-4) { const ts = -(rx * v[0] + ry * v[1]) / vv; if (ts > 0) { closest = Math.hypot(rx + v[0] * ts, ry + v[1] * ts) * g.kmpx; if (closest <= 15 && ts <= 180) eta = Math.round(ts); } else away = true; }
       const [lat, lon] = g.toLL(ux, uy);
       out.push({ lat, lon, x: ux, y: uy, track: g.toLL(ux + v[0] * 60, uy + v[1] * 60), km: Math.round(dist), dir: compass(rx, -ry), dbz: mx, areaKm2: Math.round(n * g.kmpx * g.kmpx), trend,
-        spd: Math.round(Math.sqrt(vv) * g.kmpx * 60), to: vv > 1e-4 ? compass(v[0], -v[1]) : null, eta, closest: Math.round(closest), away });
+        spd: Math.round(Math.sqrt(vv) * g.kmpx * 60), to: vv > 1e-4 ? compass(v[0], -v[1]) : null, eta, closest: Math.round(closest), away, dDbz, dAreaKm2 });
     }
-    return out.sort((a, b) => (a.eta ?? 1e9) - (b.eta ?? 1e9) || a.km - b.km).slice(0, 10);
+    // lista inteira (o site mostra as 10 primeiras; Nowcast.sinais conta todas)
+    return out.sort((a, b) => (a.eta ?? 1e9) - (b.eta ?? 1e9) || a.km - b.km);
   }
 
   function futureImages(F0, mv, g, leads) {
@@ -855,7 +858,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     }
     let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
     let max50 = -1; disk(F0, X, Y, 50 / g.kmpx, v => { if (v > max50) max50 = v; });
-    const cl = cells(F0, p20 && p20.F, p20 && p20.dt, mv, g);
+    const clAll = cells(F0, p20 && p20.F, p20 && p20.dt, mv, g), cl = clAll.slice(0, 10);
     const fut = opts.images === false ? [] : futureImages(F0, mv, g, [10, 20, 30, 40, 50, 60, 75, 90]);
     let arrows = [];
     if (mv) for (let j = 0; j < mv.nb; j++) for (let i = 0; i < mv.nb; i++) {
@@ -867,8 +870,109 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
       series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, origem, forma, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
-      accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0)
+      accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0),
+      // só para Nowcast.sinais (robô): todas as células e o quadro de ~30 min atrás (25–35 min), já baixados
+      aux: { cells: clAll, ant30: pick(30), vel: gv || null }
     };
+  }
+
+  /* ------------------- SINAIS DE CHUVA NASCENDO (só leitura) -------------------
+     Para o robô gravar no nowcast/*.csv o que pode avisar de chuva que o radar ainda não mostra vindo (Fase 2 do
+     PLANO, frente C1). Não muda nada do que o site mostra; não baixa nada (usa os quadros de Nowcast.radar).
+     Entradas (opcionais): raios = { gerado (ms), de (ms, início do 1º arquivo do GLM), lista: [{ la, lo, t (ms) }] }
+     (raios.json do robô); sat = satelite.json do robô (cru); topo = Narrativa.topoGrade(…) (temp.png); agora (ms).
+     Devolve { coluna: número ou null } com as colunas de SINAIS (null = sem dado ou não se aplica).
+       Movimento (para separar erro de direção, de velocidade e "eco novo"): dir_graus = de onde a chuva vem (graus,
+         0 = norte, 90 = leste), pelo campo de movimento médio no ponto (o mesmo de vel_kmh e da frase de direção; os
+         cenários giram ±15° e mudam ×0,85…1,15 em volta dele); vazio sem movimento. dist_km = distância do ponto ao
+         centro da origem (N.origem: pixels ≥20 dBZ onde está agora a chuva que os cenários trazem na chegada…+30 min;
+         já chovendo, 0…60 min); vazio se nenhum cenário traz chuva.
+       Células (≥40 dBZ, as mesmas da tabela do site): "vindo" = a ≤60 km agora e a trajetória (movimento médio) passa a
+         ≤15 km do ponto em até 3 h (cell.eta). Principal = a de maior dBZ (empate: a mais perto).
+         cel_n vindo · cel_cresc quantas delas crescendo · cel_tend da principal (1 crescendo, 0 estável, −1 enfraquecendo)
+         · cel_dbz · cel_ddbz (dBZ máx. agora − máx. a 6 px da posição de ~20 min atrás) · cel_darea (km² ≥40 dBZ num
+         disco de 9 px, ~20 km, agora − antes) · cel_km (distância agora) · cel_aprox_km / cel_aprox_min (maior aproximação).
+       Satélite (satelite.json): distância até a borda = distância ao centro − √(área/π) (≥0). cresc30/cresc50 =
+         núcleos "crescendo" (topo ≤ −30 °C que esfriou ≥6 °C em 20 min) a ≤30/50 km; cresc_topo (°C, o mais frio) e
+         cresc_esfriou (°C em 20 min, o maior) dos a ≤50 km; frio30/frio50 = áreas de topo ≤ −65 °C. Usa a lista
+         `crescendo_pontos` (todos os núcleos a ≤100 km dos pontos do robô) quando existe: cresc_lim = 0. Senão, a
+         `crescendo` (só os 200 mais frios da caixa): cresc_lim = topo (°C) do mais quente que ficou na lista cheia
+         (núcleos mais quentes que isso podem faltar), ou 0 se a lista não encheu. sat_idade = min desde a imagem.
+         topo_min30/topo_min50 = topo mais frio (°C) a ≤30/50 km lido do temp.png (não tem limite de lista). Tudo do satélite fica vazio com o ponto fora da caixa do satelite.json (lat −34…−16, lon −62…−42).
+       Raios (GLM; janela contada a partir do "gerado" do raios.json): raios30/raios50 = nos últimos 15 min a ≤30/50 km;
+         raios_r10 = últimos 10 min a ≤50 km; raios_a10 = de 10 a 20 min antes, a ≤50 km; raios_salto = r10 − a10 (raios
+         em 10 min a mais que nos 10 min anteriores: >0 = atividade elétrica subindo). a10 e salto só com a janela de
+         20 min inteira no arquivo (raios.json começa ≤20 min antes e não foi cortado no limite de 8000).
+         raios_idade = min desde o "gerado".
+       Eco fraco (quadro mais recente, disco de 20 km): eco_fraco20 = fração de pixels com 10–19 dBZ, eco_chuva20 = ≥20 dBZ;
+         eco_dfraco / eco_dchuva = a mesma fração agora − no quadro de ~30 min atrás (25–35 min), sem deslocar
+         (eco aparecendo ou sumindo em volta do ponto). */
+  const SINAIS = ['dir_graus', 'dist_km', 'cel_n', 'cel_cresc', 'cel_tend', 'cel_dbz', 'cel_ddbz', 'cel_darea', 'cel_km', 'cel_aprox_km', 'cel_aprox_min',
+    'sat_idade', 'cresc30', 'cresc50', 'cresc_topo', 'cresc_esfriou', 'cresc_lim', 'frio30', 'frio50', 'topo_min30', 'topo_min50',
+    'raios_idade', 'raios30', 'raios50', 'raios_r10', 'raios_a10', 'raios_salto',
+    'eco_fraco20', 'eco_chuva20', 'eco_dfraco', 'eco_dchuva'];
+  const kmLL = (a, b, c, d) => 6371 * Math.hypot((d - b) * RAD * Math.cos((a + c) / 2 * RAD), (c - a) * RAD);
+  const arred = (v, k) => v == null || !Number.isFinite(v) ? null : Math.round(v * k) / k;
+  function sinais(N, o) {
+    o = o || {}; const agora = o.agora || Date.now(), S = {};
+    SINAIS.forEach(k => { S[k] = null; });
+    if (!N || !N.g) return S;
+    const g = N.g, ll = g.toLL(g.cx, g.cy), lat = ll[0], lon = ll[1];
+    // movimento: de onde vem (vetor em px/min; x para leste, y para o sul) e distância até a chuva que vem
+    const v = N.aux && N.aux.vel;
+    if (N.mv && v && Math.hypot(v[0], v[1]) > 1e-4) S.dir_graus = Math.round((Math.atan2(-v[0], v[1]) / RAD + 360) % 360);
+    if (N.origem) S.dist_km = N.origem.km;
+    // células vindo
+    if (N.mv && N.aux) {
+      const vem = N.aux.cells.filter(c => c.eta != null && c.km <= 60);
+      S.cel_n = vem.length; S.cel_cresc = vem.filter(c => c.trend === 'crescendo').length;
+      const c = vem.slice().sort((a, b) => b.dbz - a.dbz || a.km - b.km)[0];
+      if (c) {
+        S.cel_tend = c.trend === 'crescendo' ? 1 : c.trend === 'enfraquecendo' ? -1 : c.trend ? 0 : null;
+        S.cel_dbz = c.dbz; S.cel_ddbz = c.dDbz; S.cel_darea = c.dAreaKm2; S.cel_km = c.km; S.cel_aprox_km = c.closest; S.cel_aprox_min = c.eta;
+      }
+    }
+    // satélite
+    const sat = o.sat, cx = sat && sat.caixa;
+    if (sat && sat.tempo && cx && lat >= cx[0] && lat <= cx[2] && lon >= cx[1] && lon <= cx[3]) {
+      S.sat_idade = Math.round((agora - Date.parse(sat.tempo)) / 60000);
+      const borda = it => Math.max(0, kmLL(lat, lon, it.lat, it.lon) - Math.sqrt((it.area_km2 || 0) / Math.PI));
+      if (sat.tempo_antigo && sat.tempo_antigo !== sat.tempo && Array.isArray(sat.crescendo)) {
+        const todos = Array.isArray(sat.crescendo_pontos), L = todos ? sat.crescendo_pontos : sat.crescendo;
+        const cr = L.map(it => ({ d: borda(it), it }));
+        S.cresc30 = cr.filter(x => x.d <= 30).length; const c50 = cr.filter(x => x.d <= 50); S.cresc50 = c50.length;
+        if (c50.length) { S.cresc_topo = Math.min.apply(null, c50.map(x => x.it.topo)); S.cresc_esfriou = Math.max.apply(null, c50.map(x => x.it.esfriou)); }
+        S.cresc_lim = todos || L.length < 200 ? 0 : Math.max.apply(null, L.map(it => it.topo));
+      }
+      if (Array.isArray(sat.topos_frios)) { const fr = sat.topos_frios.map(borda); S.frio30 = fr.filter(d => d <= 30).length; S.frio50 = fr.filter(d => d <= 50).length; }
+      const tp = o.topo; // temp.png (mesma caixa): só com o ponto dentro dela, senão o disco sai da imagem
+      if (tp && Number.isFinite(tp.tempo)) { S.topo_min30 = arred(tp.min(lat, lon, 30), 10); S.topo_min50 = arred(tp.min(lat, lon, 50), 10); }
+    }
+    // raios
+    const R = o.raios;
+    if (R && Number.isFinite(R.gerado) && Array.isArray(R.lista)) {
+      const ref = R.gerado, M = 60000, gl = 50 / 111, go = gl / Math.max(0.2, Math.cos(lat * RAD));
+      let n30 = 0, n50 = 0, r10 = 0, a10 = 0;
+      for (const r of R.lista) {
+        const idade = ref - r.t; // "gerado" vem truncado no minuto: raios até 1 min depois dele contam como agora
+        if (idade < -M || idade > 20 * M || Math.abs(r.la - lat) > gl || Math.abs(r.lo - lon) > go) continue;
+        const d = kmLL(lat, lon, r.la, r.lo); if (d > 50) continue;
+        if (idade <= 15 * M) { n50++; if (d <= 30) n30++; }
+        if (idade <= 10 * M) r10++; else a10++;
+      }
+      const L = R.lista, ini = Number.isFinite(R.de) ? R.de : (L.length ? L[0].t : ref);
+      const inteira = ini <= ref - 20 * M + M && (L.length < 8000 || L[0].t <= ref - 20 * M);
+      S.raios_idade = Math.round((agora - ref) / M); S.raios30 = n30; S.raios50 = n50; S.raios_r10 = r10;
+      if (inteira) { S.raios_a10 = a10; S.raios_salto = r10 - a10; }
+    }
+    // eco fraco perto (e há ~30 min, sem deslocar)
+    const r20 = 20 / g.kmpx, fx = (F, x, y) => { const f10 = frac(F, x, y, r20, 10), f20 = frac(F, x, y, r20, 20); return [f10 - f20, f20]; };
+    if (N.F0) {
+      const a = fx(N.F0, g.cx, g.cy); S.eco_fraco20 = arred(a[0], 1000); S.eco_chuva20 = arred(a[1], 1000);
+      const ant = N.aux && N.aux.ant30;
+      if (ant && ant.F) { const b = fx(ant.F, g.cx, g.cy); S.eco_dfraco = arred(a[0] - b[0], 1000); S.eco_dchuva = arred(a[1] - b[1], 1000); }
+    }
+    return S;
   }
 
   /* ---------------------------- SATÉLITE ---------------------------- */
@@ -929,7 +1033,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
   }
 
-  const API = { radar, satellite, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
+  const API = { radar, satellite, sinais, SINAIS, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
   G.Nowcast = API;
 })(globalThis);
 
@@ -1935,7 +2039,7 @@ function renderPlacar() {
     + `<li>Força da chuva (fraca, moderada, forte, muito forte) no momento mais forte: ${N.forca_casos ? `acertou a classe em <b>${pct(N.forca_acerto)}</b> e errou por no máximo uma classe em ${pct(N.forca_ate1classe)} (${N.forca_casos} casos)` : 'ainda sem casos'}.</li>`
     + `<li>"Esta chuva tem raios": ${N.raios_casos_aviso ? `houve raio a até 15 km em <b>${pct(N.raios_aviso_certo)}</b> das vezes (${N.raios_casos_aviso} avisos)` : 'ainda sem casos'}${N.raios_casos_sem_aviso ? `. Trovoada sem aviso (chovia ou a chuva vinha, o site não falou de raios e houve raio a até 15 km): ${N.raios_trovoada_sem_aviso} de ${N.raios_casos_sem_aviso} casos` : ''}${N.raios_trovoadas ? `; ${pct(N.raios_trovoadas_avisadas)} das ${N.raios_trovoadas} trovoadas foram avisadas` : ''}. <a class="comolink" href="#como-tipo">como?</a></li></ul>`;
   const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
-  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
+  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="grid2" style="margin-top:14px">
@@ -2298,7 +2402,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <p>Cada vez que o robô roda (a cada ~30 min), ele grava o que o site diria em Campo Mourão, nas estações do INMET até 150 km e em ~30 cidades com pluviômetro do CEMADEN até 200 km. Depois que as 3 horas seguintes passam, confere de dois jeitos:</p>
     <ol>
       <li><b>No radar:</b> o primeiro quadro com 20 dBZ ou mais a ~2 km do ponto (a mesma régua do "chovendo"). Mede o erro do horário, o viés (chegou antes ou depois), quantas vezes caiu dentro da faixa e os alarmes falsos.</li>
-      <li><b>No chão:</b> os pluviômetros do CEMADEN a até 5 km do ponto (nas cidades, o ponto fica em cima de um pluviômetro). O começo da chuva é a primeira medição com chuva depois da previsão; só conta quando o pluviômetro estava seco na meia hora antes, mandou dado antes e depois da janela, e dá para saber quando começou. Os pluviômetros do CEMADEN mandam 1 dado por hora quando está seco, mas quando começa a chover mandam no bloco de 10 min em que a chuva caiu: nesses, o começo tem precisão de ~10 min. Os que só mandam de hora em hora não entram (a não ser que a medição anterior seja de até 20 min antes).</li>
+      <li><b>No chão:</b> os pluviômetros do CEMADEN a até 5 km do ponto (nas cidades, o ponto fica em cima de um pluviômetro). O começo da chuva é a primeira medição com chuva depois da previsão; só conta quando o pluviômetro estava seco na meia hora antes, mandou dado antes e depois da janela, e dá para saber quando começou. Os pluviômetros do CEMADEN mandam 1 dado por hora quando está seco, mas quando começa a chover mandam no bloco de 10 min em que a chuva caiu: nesses, o começo tem precisão de ~10 min. Os que só mandam de hora em hora não entram (a não ser que a medição anterior seja de até 20 min antes). E a chuva no pluviômetro só vale se o radar viu eco perto dele na mesma meia hora: há aparelhos que marcam 0,2 mm com o céu limpo (defeito), e eles não podem contar como chuva.</li>
       <li><b>Por prazo:</b> os erros são separados pela chegada prevista (0–30, 30–60, 60–120 e 120–180 min), para saber quanto vale um "chuva em 120 minutos".</li>
     </ol>
     ${comoAgora('Agora', `<ul class="sm"><li>Radar: ${NP.casos_chegada ? `${NP.casos_chegada} chegadas conferidas` : 'ainda sem casos'}.</li><li>Chão: ${NP.chao_casos ? `${NP.chao_casos} chegadas conferidas` : 'ainda sem casos'}${NP.chao_pontos ? `, ${NP.chao_pontos} pontos com pluviômetro perto` : ''}${NP.chao_aparelhos ? `; ${NP.chao_aparelhos} pluviômetros, ${NP.chao_aparelhos_finos || 0} já vistos mandando dado de 10 em 10 min na chuva` : ''}${NP.chao_descartados ? `; ${NP.chao_descartados} casos descartados porque não dava para saber quando a chuva começou` : ''}.</li></ul>`)}

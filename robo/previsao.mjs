@@ -11,7 +11,8 @@
 //                             só nos pontos com estação do INMET (tipo 'inmet') e só nas emissões de 3 em 3 h
 //   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
 //   nowcast/AAAA/MM/DD.csv    o que o nowcast disse em cada rodada (chovendo, chegada, fim, chance em 60 min, fim e força pelos cenários)
-//                             e as frases do Resumo que o placar confere (narrativa.js): "tem raios" e o tipo de chuva
+//                             e as frases do Resumo que o placar confere (narrativa.js): "tem raios" e o tipo de chuva;
+//                             no fim, os sinais de chuva nascendo (Nowcast.sinais: células vindo, topos esfriando, raios, eco fraco)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -135,7 +136,8 @@ const om = omP.status === 'fulfilled' ? omP.value : new Map();
 const rv = rvP.status === 'fulfilled' ? rvP.value : null;
 if (!rv) console.error('RainViewer indisponível:', rvP.reason?.message);
 // raios do GLM e topo da nuvem (produtos do robô de satélite), para as frases "tem raios" e "nuvem de tempestade"
-const raios = raiosP.status === 'fulfilled' && raiosP.value.gerado ? { gerado: Date.parse(raiosP.value.gerado), lista: (raiosP.value.raios || []).map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000 })) } : null;
+const raios = raiosP.status === 'fulfilled' && raiosP.value.gerado ? { gerado: Date.parse(raiosP.value.gerado), de: raiosP.value.de ? Date.parse(raiosP.value.de) : null, lista: (raiosP.value.raios || []).map(r => ({ la: r[0], lo: r[1], t: r[2] * 1000 })) } : null;
+const sat = satP.status === 'fulfilled' ? satP.value : null; // satelite.json cru, para Nowcast.sinais
 let topo = null;
 if (satP.status === 'fulfilled' && satP.value.tempo) {
   try {
@@ -172,8 +174,9 @@ for (const pt of pontos) {
     // (1 fraca … 4 muito forte) do pico previsto (já chovendo: próxima 1 h; chegando: 30 min depois da chegada)
     const fe = N.fimEns, fin = v => v == null || !Number.isFinite(v) ? '' : v, pc = N.cen && N.cen.pico;
     const reg = Narrativa.registro(Narrativa.avalia({ N, raios, topo, agora })); // frases conferidas no placar
+    const sn = Nowcast.sinais(N, { raios, sat, topo, agora }); // sinais de chuva nascendo (colunas no fim; a C2 usa)
     linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
-      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo].join(','));
+      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? '')].join(','));
   }
 
   if (!jaEmitido && D && gravaTempo && pt.tipo === 'inmet') { // só onde há verdade (estação do INMET)
@@ -208,7 +211,7 @@ acrescentar(arquivoDoDia('previsoes_tempo', agora), COLS_TEMPO.join(','), linhas
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo', linhasNow);
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo,' + Nowcast.SINAIS.join(','), linhasNow);
 
 console.log(`tempo do nowcast em ${pontos.length} pontos: ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · temperatura/rajada: ${linhasTempo.length} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);

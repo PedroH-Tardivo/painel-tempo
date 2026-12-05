@@ -74,8 +74,35 @@ def chuva_radar(radar_rows):
     return out
 
 
-def verdades(obs_rows, radar):
-    """(ponto, fim) -> (mm, fonte) usando a melhor fonte disponível."""
+SEM_ECO_DBZ = 15   # pluviômetro com chuva e o radar sem nenhum eco ≥15 dBZ a ~4 km…
+SEM_ECO_MM = 2.0   # …e menos de 2 mm na hora: provável defeito (báscula solta, orvalho, inseto), não chuva
+def eco_radar(radar_rows):
+    """ponto → {quadro: dBZ máximo a ~4 km} (coluna `dbz`)."""
+    s = collections.defaultdict(dict)
+    for r in radar_rows:
+        d = num(r.get('dbz'))
+        if d is not None:
+            s[r['ponto']][parse_iso(r['quadro'])] = d
+    return s
+
+
+def sem_eco(eco, ponto, de, ate):
+    """True se o radar viu o ponto (≥3 quadros) em (de, ate] e nunca passou de SEM_ECO_DBZ ali."""
+    q = [d for t, d in eco.get(ponto, {}).items() if de < t <= ate]
+    return len(q) >= 3 and max(q) < SEM_ECO_DBZ
+
+
+def com_eco(eco, ponto, de, ate):
+    """True se o radar teve eco ≥SEM_ECO_DBZ a ~4 km do ponto em (de, ate]."""
+    return any(d >= SEM_ECO_DBZ for t, d in eco.get(ponto, {}).items() if de < t <= ate)
+
+
+def verdades(obs_rows, radar, eco=None, descartes=None):
+    """(ponto, fim) -> (mm, fonte) usando a melhor fonte disponível.
+    Controle de qualidade (visto em 03–05/12/2026): pluviômetros que "chovem" 0,2–0,8 mm com o céu limpo no radar
+    (Ibiporã, Mundo Novo). Hora com <SEM_ECO_MM e sem eco ≥SEM_ECO_DBZ a ~4 km entre 70 min antes do fim e 10 min
+    depois fica FORA da verificação (não é chuva nem seca: não se sabe). Sem isso, 15 horas falsas em 3 dias ligaram a
+    calibração. `descartes` (lista) recebe (ponto, fim, mm) das horas tiradas."""
     pri = {'cemaden': 3, 'inmet': 2}
     best = {}
     for r in obs_rows:
@@ -87,10 +114,17 @@ def verdades(obs_rows, radar):
         k = (r['ponto'], parse_iso(r['alvo']))
         if k not in best or pri[r['fonte']] > best[k][2]:
             best[k] = (v, r['fonte'], pri[r['fonte']])
-    out = {k: (v[0], v[1]) for k, v in best.items()}
+    out = {}
+    for k, v in best.items():
+        if eco is not None and 0 < v[0] < SEM_ECO_MM and sem_eco(eco, k[0], k[1] - dt.timedelta(minutes=70), k[1] + dt.timedelta(minutes=10)):
+            if descartes is not None:
+                descartes.append((k[0], k[1], v[0]))
+            out[k] = None  # fica fora (e não cai no radar abaixo)
+            continue
+        out[k] = (v[0], v[1])
     for k, v in radar.items():
         out.setdefault(k, (v, 'radar'))
-    return out
+    return {k: v for k, v in out.items() if v is not None}
 
 
 # ---------------------------------------------------------------- pares previsão × verdade
@@ -482,7 +516,7 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
     med = lambda a: a[len(a) // 2] if a else None
     fim, forca = fim_e_forca(now_rows, serie)
     ra = frase_raios(now_rows, raios_rows, agora or agora_utc())
-    chao = chegada_chao(now_rows, pluvio_rows)
+    chao = chegada_chao(now_rows, pluvio_rows, eco_radar(radar_rows))
     return {'casos_1h': total, 'acerto_1h': round(acertos / total, 3) if total else None, 'brier_1h': round(brier / total, 3) if total else None,
             'casos_chegada': len(erros_eta), 'chegada_erro_mediano_min': round(med([abs(e) for e in sorted(erros_eta, key=abs)]), 0) if erros_eta else None,
             'chegada_vies_min': round(sum(erros_eta) / len(erros_eta), 0) if erros_eta else None, 'chegada_falso_alarme': falsos,
@@ -509,7 +543,7 @@ def por_faixa_de_prazo(itens):
 
 CHAO_KM = 5         # pluviômetros a ≤5 km do ponto
 CHAO_GAP = 20       # a 1ª medição com chuva só vale se a anterior foi ≤20 min antes (sabe-se quando começou)
-def chegada_chao(now_rows, pluvio_rows):
+def chegada_chao(now_rows, pluvio_rows, eco=None):
     """Confere a chegada do nowcast no CHÃO, com as medições cruas dos pluviômetros do CEMADEN a ≤5 km do ponto
     (pluvio/AAAA/MM/DD.csv, gravado pelo observacoes.py). Começo real = horário da 1ª medição > 0 depois da previsão.
     Só conta a previsão em que:
@@ -521,6 +555,8 @@ def chegada_chao(now_rows, pluvio_rows):
     ex. :10); quando a báscula vira, mandam no bloco de 10 min em que virou (ex. 20:40). Então nesses aparelhos o
     começo é conhecido com ~10 min de precisão mesmo com a medição seca anterior 50 min antes. Já os que só mandam de
     hora em hora (estações de outras redes) não dizem quando começou: a chuva desses só conta se a anterior era recente.
+    E a chuva no pluviômetro só conta se o radar confirmou eco ≥15 dBZ a ~4 km na meia hora (há aparelhos que
+    "chovem" com o céu limpo: Ibiporã e Mundo Novo em 03–05/12/2026). O horário continua sendo o do pluviômetro.
     Atenção: o pluviômetro marca a partir de 0,2 mm (uma "báscula"); chuva fraca leva alguns minutos para chegar
     nisso, então espera-se um viés positivo de alguns minutos contra o radar. E o pluviômetro é um ponto: chuva que
     passou a 2 km (o radar conta) pode não cair nele — por isso o "alarme falso" daqui é mais alto que o do radar."""
@@ -529,7 +565,10 @@ def chegada_chao(now_rows, pluvio_rows):
         v, d = num(r.get('mm')), num(r.get('km'))
         if v is None or (d is not None and d > CHAO_KM):
             continue
-        med[r['ponto']].add((parse_iso(r['datahora']), v, r.get('estacao') or '?'))
+        t = parse_iso(r['datahora'])
+        if v > 0 and eco is not None and not com_eco(eco, r['ponto'], t - dt.timedelta(minutes=30), t + dt.timedelta(minutes=10)):
+            v = 0.0  # báscula sem eco ≥15 dBZ no radar (ou radar sem quadro): não dá para dizer que a chuva começou
+        med[r['ponto']].add((t, v, r.get('estacao') or '?'))
     med = {k: sorted(v) for k, v in med.items()}
     por_ap = collections.defaultdict(list)  # aparelho → [(t, mm)]
     for ms in med.values():
@@ -801,7 +840,10 @@ def main(base):
     prev_tempo = ler_csvs(base, 'previsoes_tempo', JANELA + 1)
     obs_tempo = ler_csvs(base, 'obs_tempo', JANELA + 1)
 
-    verd = verdades(obs, chuva_radar(radar_rows))
+    eco, sem_eco_h = eco_radar(radar_rows), []
+    verd = verdades(obs, chuva_radar(radar_rows), eco, sem_eco_h)
+    if sem_eco_h:
+        print(f'horas tiradas (chuva no pluviômetro sem eco no radar): {len(sem_eco_h)} —', ', '.join(f'{p} {t:%d %H}h {mm:g} mm' for p, t, mm in sem_eco_h[-12:]))
     cs = [c for c in pares(prev, verd, det_nomes, agora) if c['idade_d'] <= JANELA]
     print(f'previsões lidas: {len(prev)} · horas com verdade: {len(verd)} · casos verificados: {len(cs)}')
 
@@ -825,6 +867,7 @@ def main(base):
     verdade_por_ponto = collections.Counter((c['ponto'], c['verdade']) for c in painel)
     placar = {
         'versao': 1, 'gerado': agora.isoformat(timespec='minutes'),
+        'horas_sem_eco': len(sem_eco_h),  # horas de pluviômetro tiradas por chuva sem eco no radar (controle de qualidade)
         'casos': len(painel), 'casos_chuva': sum(c['o'] for c in painel),
         'janela_dias': JANELA, 'meia_vida_dias': MEIA_VIDA, 'limiar_mm': LIMIAR,
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
