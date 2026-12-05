@@ -572,3 +572,17 @@ Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade
 - Regra v0 (`Nowcast.pNasce`): 7% / 25% / 33% / 60% (ver CLAUDE.md, Métodos). Confiabilidade na amostra: 4% / 22% / 35% / 52%. Logística: z = −2,32 + 2,95·fraco20 + 0,90·chuva20 + 0,28·min(cresc30, 3). Deixando uma emissão ou um ponto de fora: BSS +0,14 a +0,24. Combinada com o j1: BSS +0,47 contra o j1 (39 casos).
 - Avisos (p ≥ 0,5): chuva sem aviso cai pela metade (27 → 13 no pluviômetro); a FAR quase não muda (0,43 → 0,45), mas o número de alarmes falsos dobra (9 → 21). **Critério do aceite: a FAR**, não a contagem.
 - Ressalvas: é mais "chuva espalhada perto que a advecção não pegou" do que chuva nascendo; os coeficientes são de chuva fraca estratiforme — numa tarde convectiva podem mudar. Esperar ≥3 dias com chuva sem aviso e validar deixando um dia de fora antes de ligar no site.
+
+## 05/12/2026 — D: combinação da chance hora a hora (D1 e D2 em sombra)
+- Gravado em sombra pelo robô (`Combina.variantes`, site sem mudança): a chance do radar e a média dos ensembles antes da mistura (`radar_p`, `mix_ens_p`), D1 (peso do radar aprendido por prazo, `combinacao.w_radar`) e D2 (só as 3 melhores famílias da banda). Tudo antes da calibração: a tabela foi ajustada no `painel_pb` e precisa ser refeita para a combinação nova.
+- Retro D2 nos CSVs de 02–05/12 (30 dias de janela, 4 dias com chuva; ranking e pesos do placar atual, **dentro da amostra**):
+
+| Banda | 2 melhores | 3 melhores | `painel_pb` | `painel_p` (site) | melhor família |
+|---|---|---|---|---|---|
+| 0–6 h (4.247 casos, 98 h com chuva) | **0,42** (AIFS+UKMO) | 0,39 (+GEM) | 0,32 | 0,21 | AIFS 0,26 |
+| 6–12 h (4.181, 94 h) | **0,40** (AIFS+UKMO) | 0,37 (+ECMWF) | 0,14 | 0,14 | AIFS 0,30 |
+| 12–24 h (2.374, 74 h) | 0,38 (AIFS+ECMWF) | **0,41** (+UKMO) | 0,23 | 0,26 | AIFS 0,30 |
+
+- Leitura: tirar ICON e GFS (BSS −0,9 a −1,9 e −0,3 a −0,6) pesa mais do que qualquer ajuste de peso — os pesos atuais só vão até ×0,5, e com 6 famílias as duas ruins ainda puxam a média. Mas o ranking saiu dos mesmos dias em que é medido e são só 4 dias de chuva (um evento grande domina): por isso só sombra. Em 0–6 h a calibração está piorando o painel (0,32 → 0,21); o `calibracao.efeito` deve desligá-la quando juntar ≥10 horas com chuva em ≥3 dias calibrados.
+- D1: o peso do radar (e^(−t/120): ~0,85 / 0,5 / 0,3 / 0,2 nos prazos 1–4) não tem como ser medido nos CSVs antigos (falta a chance do radar separada). Começa a aprender com o `radar_p` gravado; o prazo 1 quase sempre é a hora em andamento (fora do placar), então o que conta é 2–4 h.
+

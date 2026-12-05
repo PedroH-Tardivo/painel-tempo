@@ -6,7 +6,8 @@
 // Grava (CSV por dia UTC, só acrescenta):
 //   previsoes/AAAA/MM/DD.csv  emissão × alvo × ponto, uma coluna por fonte (mm e/ou probabilidade de ≥0,2 mm);
 //                             painel_cal = calibração ligada nesse prazo; na linha prazo=1, as janelas do topo
-//                             (painel_j1/j3/j6/j12 = chance de chover na próxima 1/3/6/12 h, como o site mostra)
+//                             (painel_j1/j3/j6/j12 = chance de chover na próxima 1/3/6/12 h, como o site mostra);
+//                             no fim, a frente D em sombra (mix_ens_p, radar_p, d1_p, d2_p; Combina.variantes)
 //   previsoes_tempo/AAAA/MM/DD.csv  temperatura 2 m (°C) e rajada (km/h) de cada determinístico e do painel (mediana),
 //                             só nos pontos com estação do INMET (tipo 'inmet') e só nas emissões de 3 em 3 h
 //   radar/AAAA/MM/DD.csv      chuva estimada pelo radar em cada quadro sobre cada ponto (raios de ~4 e 15 km)
@@ -100,9 +101,13 @@ const { DET, ENSF } = Combina;
 const SOMBRA = ['eta_estab', 'eta_estab_p10', 'eta_estab_p90', 'estab_p_chega', 'estab_vel_kmh', 'estab_dir_graus', 'estab_campos', 'eta_k11', 'eta_k12'];
 // C2 (sombra): chance de chuva sem aviso em 60 min (Nowcast.pNasce / pNasceLog), vazio quando o nowcast já avisa
 const NASCE = ['p_nasce', 'p_nasce_lg'];
+// Frente D (sombra; Combina.variantes): mix_ens_p = média das famílias de ensemble antes de entrar o radar, radar_p = chance
+// do radar na hora antes da mistura (vazia sem radar), d1_p = peso do radar aprendido por prazo, d2_p = só as melhores
+// famílias por banda; todas ANTES da calibração (comparar com painel_pb). O site não usa.
+const COMB = ['mix_ens_p', 'radar_p', 'd1_p', 'd2_p'];
 const JANELAS = [1, 3, 6, 12]; // horas das janelas do topo ("próximas 3h: 40%") — Combina.blend devolve p1/p3/p6/p12
 const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar',
-  'painel_cal', ...JANELAS.map(k => 'painel_j' + k)];
+  'painel_cal', ...JANELAS.map(k => 'painel_j' + k), ...COMB];
 const CAB = COLS.join(',');
 // Temperatura e rajada (A3): arquivo à parte, para não inchar o previsoes/*.csv. Painel = mediana dos determinísticos
 // na hora (a mesma conta do app.js para a temperatura das próximas horas; o site não mostra rajada por hora).
@@ -168,7 +173,9 @@ for (const pt of pontos) {
   Combina.juntaInpe(D, wrf, pt.lat, pt.lon, agora);
   const E = M.ens ? Combina.parseEns(M.ens, agora) : null;
   const verif = Combina.verify(N, D);
-  const B = Combina.blend(E, N, Combina.pesoFamilia(placar, verif), cal, Nowcast.rate);
+  const peso = Combina.pesoFamilia(placar, verif);
+  const B = Combina.blend(E, N, peso, cal, Nowcast.rate);
+  const V = Combina.variantes(B, E, peso, placar); // frente D em sombra (não muda B)
 
   if (N) {
     for (const o of N.obs) if (o.dbz != null) {
@@ -210,6 +217,8 @@ for (const pt of pontos) {
     for (const f of E.fam) { const n = f.mem.length, v = f.mem.map(m => m[j]).sort((a, b) => a - b); row[`ens_${f.name}_p`] = r2(f.mem.filter(m => m[j] >= .2).length / n); row[`ens_${f.name}_mm`] = r1(v[Math.floor(n / 2)]); }
     const hb = B && B.hours.find(x => x.end === fim);
     if (hb) Object.assign(row, { painel_p: r2(hb.p), painel_pb: r2(hb.pb), painel_mm: r1(hb.mm), painel_wradar: r2(hb.w), painel_cal: cal.ativa && cal.ativa(h) ? 1 : 0 });
+    const hv = V.find(x => x.end === fim);
+    if (hv) Object.assign(row, { mix_ens_p: r2(hv.ens), radar_p: r2(hv.radar), d1_p: r2(hv.d1), d2_p: r2(hv.d2) });
     if (h === 1 && B) for (const k of JANELAS) row['painel_j' + k] = r2(B['p' + k]); // uma vez por emissão × ponto
     linhasPrev.push(COLS.map(c => row[c] ?? '').join(','));
   }

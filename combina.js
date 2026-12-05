@@ -132,5 +132,47 @@
     return { hours, p1: win(1), p3: win(3), p6: win(6), p12: win(12), heavy, famTab };
   }
 
-  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, doOpenMeteo, extraOM, mergeExtra, juntaInpe, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend };
+  /* ---------- Frente D do PLANO (MODO SOMBRA: o robô grava e o placar confere; o site ainda não usa) ----------
+     Variantes da chance hora a hora, calculadas em cima do resultado do blend (que NÃO muda):
+     - radar: a chance do radar na hora, antes da mistura (pn do blend; null sem radar);
+     - ens: a média ponderada das famílias de ensemble (pe do blend), antes da mistura;
+     - d1: peso do radar aprendido por prazo (placar.combinacao.w_radar[prazo], publicado pelo verifica.py) no lugar de
+       exp(−prazo/120 min); prazo sem peso aprendido usa o peso de sempre; placar sem combinacao.w_radar = null;
+     - d2: só as D2_K melhores famílias na banda de prazo (BSS de 30 dias do placar.fontes, com ≥D2_MIN_N casos),
+       média com os mesmos pesos por família e o mesmo peso do radar; menos de 2 famílias qualificadas = null.
+     Tudo ANTES da calibração (comparar com painel_pb): a tabela de calibração foi ajustada no painel_pb e não vale
+     para outra combinação; se uma variante ganhar, a calibração é refeita em cima dela. */
+  const D2_K = 3, D2_MIN_N = 100;
+  function wRadarAprendido(placar) {
+    const w = placar && placar.combinacao && placar.combinacao.w_radar;
+    return w && typeof w === 'object' && Object.keys(w).length ? w : null; // {} = nenhum prazo com amostra ainda
+  }
+  function melhoresFamilias(placar, b, k) {
+    const F = placar && Array.isArray(placar.fontes) ? placar.fontes : null; if (!F) return null;
+    const m = f => f['30d'] && f['30d'][b];
+    const fs = F.filter(f => f.tipo === 'ens' && m(f) && Number.isFinite(m(f).bss) && m(f).n >= D2_MIN_N)
+      .sort((x, y) => m(y).bss - m(x).bss).slice(0, k || D2_K).map(f => String(f.id).replace(/^ens_/, ''));
+    return fs.length >= 2 ? fs : null;
+  }
+  function variantes(B, E, peso, placar) {
+    if (!B || !E) return [];
+    peso = peso || (() => 1);
+    const wr = wRadarAprendido(placar), top = {};
+    for (const b of BANDAS) top[b] = melhoresFamilias(placar, b);
+    return B.hours.map(x => {
+      const j = E.i0 + x.h, r = Number.isFinite(x.pn) ? x.pn : null;
+      let d1 = null;
+      if (wr) { const a = +wr[x.h], w = Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : x.w; d1 = r == null ? x.pe : w * r + (1 - w) * x.pe; }
+      let d2 = null; const fs = top[banda(x.h)];
+      if (fs) {
+        let sw = 0, sp = 0;
+        for (const f of E.fam) if (fs.indexOf(f.name) >= 0) { const w = peso(f.name, x.h); sp += w * f.mem.filter(m => m[j] >= .2).length / f.mem.length; sw += w; }
+        if (sw > 0) d2 = x.w * (r ?? 0) + (1 - x.w) * sp / sw;
+      }
+      return { h: x.h, end: x.end, radar: r, ens: x.pe, w: x.w, d1, d2, d2Fams: fs };
+    });
+  }
+
+  G.Combina = { DET, ENSF, BANDAS, banda, detUrl, ensUrl, doOpenMeteo, extraOM, mergeExtra, juntaInpe, parseDet, parseEns, verify, pesoFamilia, fontePeso, calibra, blend,
+    D2_K, D2_MIN_N, wRadarAprendido, melhoresFamilias, variantes };
 })(globalThis);
