@@ -1081,12 +1081,22 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   }
   async function satField(t, g) {
     const d = await mosaic((x, y) => satUrl(t, x, y), g); if (!d) return null;
-    const F = new Float32Array(W * W); for (let p = 0, q = 0; p < F.length; p++, q += 4) F[p] = d[q + 3] < 20 ? NaN : px2bt(d[q], d[q + 1], d[q + 2]);
-    return F;
+    // Preto puro (0,0,0) não está na paleta (o mais perto é +55 °C): é quadro/tile sem dado que o GIBS manda
+    // às vezes (06:00 UTC de 05/12 veio todo preto). Vira NaN; com mais da metade assim, o quadro não vale.
+    const F = new Float32Array(W * W); let preto = 0;
+    for (let p = 0, q = 0; p < F.length; p++, q += 4) {
+      if (d[q + 3] < 20) { F[p] = NaN; continue; }
+      if (d[q] === 0 && d[q + 1] === 0 && d[q + 2] === 0) { F[p] = NaN; preto++; continue; }
+      F[p] = px2bt(d[q], d[q + 1], d[q + 2]);
+    }
+    return preto > F.length / 2 ? null : F;
   }
   async function satellite(lat, lon) {
-    await loadCmap(); const g = geom(lat, lon); const t0 = await latestSatTime(g); if (!t0) throw new Error('satélite indisponível');
-    const [A, B] = await Promise.all([satField(t0, g), satField(t0 - 20 * 60000, g)]); if (!A) throw new Error('satélite indisponível');
+    await loadCmap(); const g = geom(lat, lon); let t0 = await latestSatTime(g); if (!t0) throw new Error('satélite indisponível');
+    let [A, B] = await Promise.all([satField(t0, g), satField(t0 - 20 * 60000, g)]);
+    // quadro mais novo sem dado (preto): recua 10 min, uma vez
+    if (!A) { t0 -= 10 * 60000; [A, B] = await Promise.all([satField(t0, g), satField(t0 - 20 * 60000, g)]); }
+    if (!A) throw new Error('satélite indisponível');
     const X = g.cx, Y = g.cy, ga = (F, x, y) => { x = Math.round(x); y = Math.round(y); return x < 0 || y < 0 || x >= W || y >= W ? NaN : F[y * W + x]; };
     const minIn = (F, x, y, r) => { let m = Infinity; const R = Math.ceil(r); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= r * r) { const v = ga(F, x + i, y + j); if (v < m) m = v; } return m; };
     const here = ga(A, X, Y), min25 = minIn(A, X, Y, 25 / g.kmpx), min100 = minIn(A, X, Y, 100 / g.kmpx);
