@@ -2429,7 +2429,7 @@ function renderPlacar() {
     </div>
     ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
-  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarRadarMm(P.radar_mm)}${placarSombra(N)}<h3>Quando o painel errou feio</h3>${erros}`;
+  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarRadarMm(P.radar_mm)}${placarSombra(N, P.combinacao)}<h3>Quando o painel errou feio</h3>${erros}`;
   drawCal($('calfig'), P.calibracao);
 }
 // Milímetros do radar × pluviômetros (Fase 3, só conferência): o site ainda usa a média a ~4 km ("~X mm até agora").
@@ -2439,11 +2439,22 @@ function placarRadarMm(R) {
   const lin = Object.keys(nome).filter(k => M[k] && M[k].n).map(k => { const m = M[k]; return `<tr${k === 'media' ? ' class="wet"' : ''}><td>${nome[k]}</td><td>${f1(m.mae)} mm</td><td>${m.vies >= 0 ? '+' : '−'}${f1(Math.abs(m.vies))} mm</td><td>${m.horas_fortes ? `${m.fortes_vistas} de ${m.horas_fortes}` : '—'}</td></tr>`; }).join('');
   return `<h3>Milímetros: o radar acerta quanto choveu?</h3><p class="mut sm">Chuva estimada pelo radar em cada hora comparada com os pluviômetros e estações no mesmo ponto (${M.media.n.toLocaleString('pt-BR')} horas com chuva, ${M.media.dias} dia(s); as mesmas horas para as três contas). O site ainda usa a primeira; as outras estão em teste. <a class="comolink" href="#como-mm">como?</a></p><div class="scroll"><table><thead><tr><th>Conta</th><th title="Erro médio por hora">Erro médio</th><th title="Em média o radar dá a mais (+) ou a menos (−)">Desvio médio</th><th title="Horas com 5 mm ou mais no pluviômetro em que o radar também deu 5 mm ou mais">Chuva forte vista</th></tr></thead><tbody>${lin}</tbody></table></div>`;
 }
+// Frente D (sombra): outras formas de juntar radar e ensembles na chance hora a hora, nas mesmas horas (BSS × 100).
+function placarComb(C) {
+  const Sb = C && C.sombra; if (!Sb || !Sb.painel_pb || !Object.keys(Sb.painel_pb).length) return '';
+  const NOME = { painel_pb: 'Atual, antes da calibração', painel: 'Atual (o que o site mostra)', d2: 'Só as 3 melhores famílias', d1: 'Peso do radar aprendido', ens: 'Só os ensembles', radar: 'Só o radar' };
+  const nt = m => m && m.bss != null ? (m.bss > 0 ? '+' : '') + Math.round(m.bss * 100) : '—';
+  const bs = Combina.BANDAS.filter(b => Sb.painel_pb[b]);
+  const lin = Object.keys(NOME).filter(k => Sb[k] && bs.some(b => Sb[k][b])).map(k => `<tr${k === 'painel' ? ' class="wet"' : ''}><td>${NOME[k]}</td>${bs.map(b => { const m = Sb[k][b]; return `<td>${m ? nt(m) + (m.painel_pb ? ` <span class="mut xs">(atual ${nt(m.painel_pb)})</span>` : '') : '—'}</td>`; }).join('')}</tr>`).join('');
+  const mf = Sb.melhor_familia || {}, best = bs.some(b => mf[b]) ? `<tr><td>Melhor família sozinha</td>${bs.map(b => `<td>${mf[b] ? `${nt(mf[b])} <span class="mut xs">${esc(String(mf[b].fonte).replace(/^ens_/, ''))}</span>` : '—'}</td>`).join('')}</tr>` : '';
+  const n = Sb.painel_pb[bs[0]];
+  return `<p class="mut xs" style="margin:14px 0 6px">Chance de chuva hora a hora juntando radar e simulações de outros jeitos (nota = quanto acerta melhor que chutar a frequência média, ×100; entre parênteses, a atual nas mesmas horas). ${n ? `${n.n.toLocaleString('pt-BR')} horas no prazo de ${bs[0].replace('-', '–')} h, ${n.dias_chuva || 0} dia(s) com chuva.` : ''}</p><div class="scroll"><table><thead><tr><th>Como junta</th>${bs.map(b => `<th>${b.replace('-', '–')} h</th>`).join('')}</tr></thead><tbody>${lin}${best}</tbody></table></div>`;
+}
 // Métodos em teste (modo sombra): o robô grava junto com o atual e o placar compara nas mesmas rodadas.
 // O site só passa a usar um método depois do aceite do PLANO.md. Chaves novas aparecem sozinhas (nome genérico).
 const SOMBRA_NOMES = { atual: 'Atual (o que o site mostra)', estab: 'Velocidade estabilizada (últimos 60 min)', k11: 'Velocidade ×1,1', k12: 'Velocidade ×1,2', cel: 'Células crescendo/enfraquecendo', dec: 'Eco fraco se desfazendo' };
-function placarSombra(N) {
-  const Sb = N && N.sombra, Nc = N && N.nasce; if (!Sb && !Nc) return '';
+function placarSombra(N, C) {
+  const Sb = N && N.sombra, Nc = N && N.nasce, hc = placarComb(C); if (!Sb && !Nc && !hc) return '';
   const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR'), pc = v => v == null ? '—' : Math.round(v * 100) + '%';
   const vies = v => v == null ? '—' : v >= 0 ? `${f0(v)} min depois` : `${f0(-v)} min antes`;
   let h = '';
@@ -2466,6 +2477,7 @@ function placarSombra(N) {
     h += `<p class="mut xs" style="margin:14px 0 6px">Chuva que nasce perto sem o radar avisar: quando o radar não mostra chuva vindo, qual a chance de chover em 60 min (eco fraco perto, eco crescendo, nuvem esfriando no satélite).</p>`
       + tab('Choveu no radar (≥20 dBZ a ~2 km)', Nc.radar) + tab('Choveu na hora seguinte (pluviômetro ou estação)', Nc.hora);
   }
+  h += hc;
   return dobra('sombra', 'Métodos em teste (o site ainda não usa)', `<p class="mut sm" style="margin-top:0">O robô grava estas previsões junto com as do site e o placar compara. Um método só passa a valer no site quando acerta mais, em vários dias de chuva, sem aumentar o alarme falso. <a class="comolink" href="#como-sombra">como?</a></p>` + h);
 }
 function drawCal(el, C) {
