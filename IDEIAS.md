@@ -577,3 +577,16 @@ Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade
 - **Raios zerados no placar não são defeito:** em 02–05/12 todos os raios do GLM perto do Brasil estavam em MG/GO; nenhum a ≤30 km dos 40 pontos. O `raios_pontos.csv` grava zero certo.
 - **Satélite "quente" (+55 °C) às 06:00 UTC:** o GIBS mandou um quadro todo preto; preto puro não está na paleta e virava o tom mais perto (+55 °C). Agora o `nowcast.js` trata (0,0,0) como sem dado e, com mais da metade do quadro assim, recua 10 min. O descarte de núcleos com Δ > 40 °C (`satLimpo` no `app.js`) fica como segunda proteção.
 - **Cron do GitHub:** continua quase sem disparar; quem roda o robô é o disparador do Mac. Sem o Mac ligado na tomada, o placar para.
+
+## 05/12/2026 — Fase 3: milímetros do radar × pluviômetros (primeira olhada)
+Pares ponto × hora em 02–05/12 (dados do robô: `radar/*.csv` × `obs/*.csv`, última linha de cada hora; "molhado" = ≥0,2 mm nos dois). Soma dos pluviômetros ÷ soma do radar (G/R) e erro médio absoluto (MAE, horas com chuva em pelo menos um):
+
+| Conta do radar | casos | G/R | 02/12 (temporais) | 03/12 | 05/12 (chuva fraca contínua) | MAE |
+|---|---|---|---|---|---|---|
+| média a ~4 km, Z = 200R^1,6 (a de hoje, `mm_h_4km`) | 81 | 1,99 | 2,67 | 0,43 | 0,84 | 1,39 mm |
+| máximo a ~4 km, Z = 200R^1,6 | 89 | 1,08 | 1,37 | 0,12 | 0,57 | 1,19 mm |
+| máximo a ~4 km, Z = 300R^1,4 (WSR-88D) | 87 | 1,05 | 1,24 | 0,12 | 0,67 | 1,28 mm |
+
+- A média num disco de ~4 km **dilui os núcleos dos temporais** (02/12: o radar deu 37% do que caiu). O máximo no disco quase acerta o total, mas exagera a chuva fraca (05/12: 0,57).
+- O fator muda muito de um dia para outro (0,4 a 2,7): **um fator fixo não serve**. O que a literatura usa (ajuste radar × pluviômetro "mean field bias") é um fator recente, de poucas horas, só com chuva em vários pluviômetros — aqui seria: nas últimas 3–6 h, soma dos pluviômetros ÷ soma do radar nos pontos onde os dois mediram, encolhido para 1 com poucos pares.
+- Só 3 dias com chuva (um deles quase nada). **Próximo passo** (depois do D e do C3): o robô gravar em sombra, no `radar/*.csv`, o mm/h pelo máximo e o fator recente; o placar compara MAE das três contas. Só trocar a estimativa do site ("~0,5 mm até agora") com ≥10 dias de chuva. Script da análise: refazer com `radar` × `obs` como acima (não versionado).
