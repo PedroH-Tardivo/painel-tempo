@@ -572,3 +572,8 @@ Vantagens: nowcast mais forte (com crescimento/decaimento e incerteza de verdade
 - Regra v0 (`Nowcast.pNasce`): 7% / 25% / 33% / 60% (ver CLAUDE.md, Métodos). Confiabilidade na amostra: 4% / 22% / 35% / 52%. Logística: z = −2,32 + 2,95·fraco20 + 0,90·chuva20 + 0,28·min(cresc30, 3). Deixando uma emissão ou um ponto de fora: BSS +0,14 a +0,24. Combinada com o j1: BSS +0,47 contra o j1 (39 casos).
 - Avisos (p ≥ 0,5): chuva sem aviso cai pela metade (27 → 13 no pluviômetro); a FAR quase não muda (0,43 → 0,45), mas o número de alarmes falsos dobra (9 → 21). **Critério do aceite: a FAR**, não a contagem.
 - Ressalvas: é mais "chuva espalhada perto que a advecção não pegou" do que chuva nascendo; os coeficientes são de chuva fraca estratiforme — numa tarde convectiva podem mudar. Esperar ≥3 dias com chuva sem aviso e validar deixando um dia de fora antes de ligar no site.
+
+## 05/12/2026 — Conferências da noite (coordenador)
+- **Raios zerados no placar não são defeito:** em 02–05/12 todos os raios do GLM perto do Brasil estavam em MG/GO; nenhum a ≤30 km dos 40 pontos. O `raios_pontos.csv` grava zero certo.
+- **Satélite "quente" (+55 °C) às 06:00 UTC:** o GIBS mandou um quadro todo preto; preto puro não está na paleta e virava o tom mais perto (+55 °C). Agora o `nowcast.js` trata (0,0,0) como sem dado e, com mais da metade do quadro assim, recua 10 min. O descarte de núcleos com Δ > 40 °C (`satLimpo` no `app.js`) fica como segunda proteção.
+- **Cron do GitHub:** continua quase sem disparar; quem roda o robô é o disparador do Mac. Sem o Mac ligado na tomada, o placar para.

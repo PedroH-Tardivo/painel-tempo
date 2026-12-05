@@ -64,7 +64,7 @@ Toda mudança que mexe na previsão entra primeiro **só no robô**: ele grava a
 Sem medir o próprio erro, toda melhoria é palpite.
 - [x] Disparador no Mac (02/12): `robo/mac/instalar.sh` instala um serviço do launchd que, a cada 5 min, pede ao GitHub para rodar `robo-produtos.yml` (satélite e raios) e, a cada ~30 min, `robo-horario.yml` (previsões, observações, placar). Volta sozinho depois de reiniciar (ao entrar na conta) e impede o Mac de dormir **na tomada**. Registro: `~/Library/Logs/painel-tempo.log`. Remover: `bash robo/mac/instalar.sh --remover`.
 - [ ] Computador dedicado (Pedro, depois): mesmo esquema (só precisa do `gh` logado). Em Linux: `cron` ou `systemd` chamando `robo/mac/disparar.sh`. Remover o do Mac quando o outro estiver ligado.
-- [ ] Mostrar no site a idade de cada produto do robô em destaque quando passar de 20 min.
+- [x] Mostrar no site a idade de cada produto do robô em destaque quando passar de 20 min (05/12, `renderIdade` no `app.js`).
 
 ## Fase 1 — Chegada da chuva confiável
 - [x] Movimento por média de 4 pares de quadros, subpixel; chegada por 36 cenários com faixa 10–90% (c3b109a).
