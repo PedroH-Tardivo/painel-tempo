@@ -3,6 +3,9 @@
 Uso: python robo/observacoes.py <pasta da branch dados>
 Grava obs/AAAA/MM/DD.csv (alvo = fim da hora em UTC; mm na hora):
   - INMET  (/estacao/proxima/{ibge}): devolve só a ÚLTIMA hora; por isso o robô roda toda hora.
+           Da mesma resposta sai obs_tempo/AAAA/MM/DD.csv (alvo, ponto, t2m = TEM_INS °C no fim da hora, t2m_max/t2m_min
+           da hora, rajada_kmh = VEN_RAJ máxima da hora em km/h — a API dá m/s —, vento_kmh = VEN_VEL): a verdade da
+           temperatura e da rajada que o verifica.py confere contra os modelos (previsoes_tempo/).
   - CEMADEN (pluviômetros): só com os segredos CEMADEN_EMAIL e CEMADEN_SENHA (cadastro grátis no PED).
             Usa as medições de cada estação (dados_rede) das últimas ~7 h, então recupera horas perdidas. Em Campo Mourão, vira a verdade principal.
   - REDEMET STSC (trovoadas detectadas): só com o segredo REDEMET_API_KEY. Gravado como nº de ocorrências a até 30 km.
@@ -23,6 +26,13 @@ CAMPOS = ['alvo', 'ponto', 'fonte', 'mm', 'detalhe']
 CAMPOS_PLUVIO = ['datahora', 'ponto', 'estacao', 'mm', 'km']
 PLUVIO_KM = 5  # medições cruas guardadas só dos pluviômetros a ≤5 km do ponto (chegada da chuva conferida no chão)
 PLUVIO = []    # preenchido por cemaden(): {datahora, ponto, estacao, mm, km}
+CAMPOS_TEMPO = ['alvo', 'ponto', 't2m', 't2m_max', 't2m_min', 'rajada_kmh', 'vento_kmh']
+TEMPO = []     # preenchido por inmet(): temperatura e vento da última hora da estação
+
+
+def _kmh(v):
+    x = num(v)
+    return None if x is None or x < 0 else round(x * 3.6, 1)  # INMET dá vento em m/s
 
 
 def inmet(pontos):
@@ -46,6 +56,10 @@ def inmet(pontos):
         # HR_MEDICAO é UTC e marca o FIM da hora acumulada
         t = dt.datetime.strptime(f"{d['DT_MEDICAO']} {hr}", '%Y-%m-%d %H%M').replace(tzinfo=dt.timezone.utc)
         out.append({'alvo': iso_min(t), 'ponto': p['id'], 'fonte': 'inmet', 'mm': mm, 'detalhe': ''})
+        tv = {'t2m': num(d.get('TEM_INS')), 't2m_max': num(d.get('TEM_MAX')), 't2m_min': num(d.get('TEM_MIN')),
+              'rajada_kmh': _kmh(d.get('VEN_RAJ')), 'vento_kmh': _kmh(d.get('VEN_VEL'))}
+        if tv['t2m'] is not None or tv['rajada_kmh'] is not None:
+            TEMPO.append({'alvo': iso_min(t), 'ponto': p['id'], **{k: '' if v is None else v for k, v in tv.items()}})
     return out
 
 
@@ -274,6 +288,12 @@ def main(base):
         novas += acrescentar_csv(arq, CAMPOS_PLUVIO, sorted(ls, key=lambda l: (l['datahora'], l['ponto'])), ('datahora', 'ponto', 'estacao'))
     if PLUVIO:
         print(f'pluviômetros a ≤{PLUVIO_KM} km (medições cruas): {len(PLUVIO)} lidas, {novas} novas')
+    por_dia, novas = {}, 0
+    for l in TEMPO:
+        por_dia.setdefault(arquivo_do_dia(base, 'obs_tempo', dt.datetime.strptime(l['alvo'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=dt.timezone.utc)), []).append(l)
+    for arq, ls in por_dia.items():
+        novas += acrescentar_csv(arq, CAMPOS_TEMPO, ls, ('alvo', 'ponto'))
+    print(f'temperatura e rajada do INMET: {len(TEMPO)} lidas, {novas} novas')
 
 
 if __name__ == '__main__':
