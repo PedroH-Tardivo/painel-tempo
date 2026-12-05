@@ -129,7 +129,8 @@ async function loadProdutos() {
   S.prod = { sat: sat.status === 'fulfilled' && sat.value.tempo ? sat.value : null, v };
   if (S.prod.sat) {
     const t = Date.parse(S.prod.sat.tempo); S.prod.sat.t = t;
-    setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás`, t);
+    const ger = Date.parse(S.prod.sat.gerado);
+    setStatus('Satélite do robô (GOES-19 direto da NOAA)', Date.now() - t < 90 * 60000, `imagem de ${Math.round((Date.now() - t) / 60000)} min atrás` + (Number.isFinite(ger) ? ` (robô rodou às ${fmtT(ger)})` : ''), t);
     S.prod.topo = topoAntes && topoAntes.tempo === t ? topoAntes : await topoGrade(S.prod.sat).catch(() => null);
     S.prod.topoAqui = S.prod.topo ? S.prod.topo.em(LOC.lat, LOC.lon) : null;
   } else setStatus('Satélite do robô (GOES-19 direto da NOAA)', false, sat.status === 'fulfilled' ? (sat.value.erro_satelite || 'sem imagem') : String(sat.reason));
@@ -361,6 +362,30 @@ function renderResumo() {
     $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
       : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva: por isso o número é alto). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
+}
+
+/* F. Idade dos produtos do robô. O robô é disparado pelo Mac do dono (robo/mac): se o Mac dorme, satélite, raios e
+   placar param de ser atualizados sem nenhum erro aparecer. Aviso no topo quando passam do normal:
+   - satélite e raios (robo-produtos, a cada 5 min): mais de 20 min desde que o robô gerou o arquivo (`gerado`; a imagem
+     do satélite em si já nasce com 15–30 min de atraso, por isso não serve de régua);
+   - placar (robo-horario, a cada ~30 min, roda alguns minutos): mais de 60 min, ou seja, perdeu uma rodada inteira.
+   Só conta o que vale para o local escolhido (satélite e raios dentro da área do robô; placar até 300 km). */
+const IDADE_MAX = { prod: 20, placar: 60 }; // minutos
+const fmtIdade = min => min < 90 ? `há ${min} min` : min < 48 * 60 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dias`;
+function renderIdade() {
+  const el = $('ridade'); if (!el) return;
+  const min = t => Math.round((Date.now() - t) / 60000), L = [];
+  const olha = (nome, t, max) => { if (!Number.isFinite(t)) L.push([nome, '']); else if (min(t) > max) L.push([nome, fmtIdade(min(t))]); };
+  if (naCaixaRobo() && S.prod) { // S.prod só existe depois da 1ª leitura (antes disso não há o que avisar)
+    const ps = S.prod.sat; olha('satélite', ps ? Date.parse(ps.gerado) || ps.t : NaN, IDADE_MAX.prod);
+    olha('raios', S.raios ? S.raios.gerado : NaN, IDADE_MAX.prod);
+  }
+  if (S.placar && roboKm() <= ROBO.raio) olha('placar de acertos', Date.parse(S.placar.gerado), IDADE_MAX.placar);
+  // junta os de mesma idade: "satélite e raios sem atualizar há 45 min; placar de acertos sem atualizar há 2 h"
+  const G = []; for (const [nome, id] of L) { const g = G.find(x => x[1] === id); if (g) g[0].push(nome); else G.push([[nome], id]); }
+  const frase = G.map(([ns, id]) => ns.join(' e ') + (id ? ` sem atualizar ${id}` : ns.length > 1 ? ' indisponíveis' : ' indisponível')).join('; ');
+  el.hidden = !L.length;
+  el.innerHTML = L.length ? `<b>Atenção:</b> ${esc(frase)}. O radar e a previsão continuam ao vivo. <a href="#fontes">Ver fontes</a>` : '';
 }
 
 /* Detalhe técnico das frases do Resumo (narrativa.js): o que cada regra viu, mesmo quando a frase não aparece. */
@@ -905,7 +930,8 @@ async function loadAll() {
    - a cada 15 min: tudo (modelos, ensembles, sondagem, placar), que muda no máximo de hora em hora.
    Só redesenha quando chega dado novo. Também confere quando a aba/celular volta a ficar visível. */
 const lastFrame = rv => ((rv && rv.radar && rv.radar.past) || []).slice(-1)[0]?.time || 0;
-function mostraHora() {
+function mostraHora() { // também a cada vigia: o aviso de dado atrasado precisa aparecer mesmo sem nada novo chegando
+  try { renderIdade(); } catch (e) { console.error(e); }
   const bad = Object.values(S.status).filter(v => !v.ok).length;
   $('upd').textContent = `Atualizado às ${fmtT(S.ultimaCompleta || Date.now())} · radar conferido às ${fmtT(S.ultimaVigia || Date.now())} (ao vivo: radar e raios a cada 1 min)` + (bad ? ` · ${bad} fonte(s) com problema` : '');
 }
