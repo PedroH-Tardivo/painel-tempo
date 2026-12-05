@@ -83,12 +83,17 @@
   }
   const fontePeso = placar => placar && placar.pesos && Object.keys(placar.pesos).length ? 'placar' : 'radar 2h';
 
-  /* Calibração das probabilidades horárias pela tabela de confiabilidade do placar (só se o robô liberou). */
+  /* Calibração das probabilidades horárias pela tabela de confiabilidade do placar (só se o robô liberou).
+     cal(p, prazoH): o placar pode desligar a calibração numa banda de prazo em que ela piorou o BSS
+     (calibracao.bandas_off, ex. ['12-24']); sem prazo ou sem esse campo (placar antigo), aplica como sempre.
+     cal.ativa(prazoH) diz se a correção vale naquele prazo (o robô grava isso em painel_cal). */
   function calibra(placar) {
     const c = placar && placar.calibracao;
-    if (!c || !c.aplicar || !Array.isArray(c.pontos) || c.pontos.length < 2) return p => p;
+    if (!c || !c.aplicar || !Array.isArray(c.pontos) || c.pontos.length < 2) { const id = p => p; id.ativa = () => false; return id; }
     const P = [[0, 0], ...c.pontos.map(x => [x.prevista, x.corrigida]).sort((a, b) => a[0] - b[0]), [1, 1]];
-    return p => { if (!Number.isFinite(p)) return p; for (let i = 1; i < P.length; i++) if (p <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return x1 > x0 ? y0 + (y1 - y0) * (p - x0) / (x1 - x0) : y1; } return p; };
+    const off = Array.isArray(c.bandas_off) ? c.bandas_off : [], ativa = h => h == null || off.indexOf(banda(h)) < 0;
+    const f = (p, h) => { if (!Number.isFinite(p) || !ativa(h)) return p; for (let i = 1; i < P.length; i++) if (p <= P[i][0]) { const [x0, y0] = P[i - 1], [x1, y1] = P[i]; return x1 > x0 ? y0 + (y1 - y0) * (p - x0) / (x1 - x0) : y1; } return p; };
+    f.ativa = ativa; return f;
   }
 
   function wquant(items, q) { const s = items.filter(x => x.w > 0).sort((a, b) => a.v - b.v), tot = s.reduce((a, b) => a + b.w, 0); let acc = 0; for (const x of s) { acc += x.w; if (acc >= q * tot) return x.v; } return s.length ? s[s.length - 1].v : 0; }
@@ -109,7 +114,7 @@
         if (pts.length) { pn = Math.max(...pts.map(s => s.p)); rn = pts.reduce((a, s) => a + s.rate, 0) / pts.length * Math.min(1, pts.length * 5 / 60); const lead = ((start + end) / 2 - N.time) / 60000; w = Math.exp(-Math.max(0, lead) / 120); } }
       else if (N && h === 1) { pn = N.raining ? 1 : 0; w = 0.5; rn = N.raining ? rate(N.series[0].dbz) : 0; }
       const pb = w * (pn ?? 0) + (1 - w) * pe;
-      hours.push({ h, start, end, pe, pn, w, pb, p: cal(pb), mm: w * (rn ?? 0) + (1 - w) * med, p90, med });
+      hours.push({ h, start, end, pe, pn, w, pb, p: cal(pb, h), mm: w * (rn ?? 0) + (1 - w) * med, p90, med });
     }
     const win = k => {
       const fams = famsAt(k); let sw = 0, sp = 0; const j0 = E.i0 + 1, j1 = E.i0 + k;
@@ -119,7 +124,7 @@
       // a chance do radar não pode ser menor que a fração dos cenários de chegada que trazem chuva no período
       // (senão o topo dizia "chuva em 1h" e "próxima 1h: 26%" ao mesmo tempo)
       if (N && N.etaEns && N.etaEns.ate && !N.raining) pn = Math.max(pn ?? 0, N.etaEns.ate(k * 60 + (N.age || 0)));
-      let p = w * (pn ?? 0) + (1 - w) * pe; if (k === 1) p = cal(p); if (N && N.raining) p = Math.max(p, .97); return p;
+      let p = w * (pn ?? 0) + (1 - w) * pe; if (k === 1) p = cal(p, 1); if (N && N.raining) p = Math.max(p, .97); return p;
     };
     const heavy = (() => { let sw = 0, sp = 0; for (const f of famsAt(12)) { const p = f.mem.filter(m => m.slice(E.i0 + 1, E.i0 + 13).reduce((a, b) => a + b, 0) >= 20).length / f.mem.length; sp += p * f.w; sw += f.w; } return sp / sw; })();
     const famTab = famsAt(3).map(f => { const P = (a, b) => f.mem.filter(m => m.slice(E.i0 + a, E.i0 + b + 1).some(v => v >= .2)).length / f.mem.length; const tot = f.mem.map(m => m.slice(E.i0 + 1, E.i0 + 25).reduce((a, b) => a + b, 0)).sort((a, b) => a - b);
