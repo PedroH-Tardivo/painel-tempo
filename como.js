@@ -93,6 +93,8 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;
+  const JAN_MIN_COMO = { n: 100, dias: 3 }; // o mesmo limiar de "amostra pequena" do Placar (app.js, JAN_MIN)
+  const JP = P && P.janelas ? ['1', '3', '6', '12'].filter(k => P.janelas[k] && P.janelas[k]['30d']).map(k => [k, P.janelas[k]['30d']]) : [];
   itens.push(['chance', 'Chance de chuva (próxima 1 h, 3 h, 6 h, 12 h e hora a hora)', `
     <p><b>O que significa:</b> a chance de cair pelo menos 0,2 mm (o mínimo que um pluviômetro registra) naquela hora ou naquele período.</p>
     <ol>
@@ -102,11 +104,13 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>Mistura:</b> chance = peso do radar × chance do radar + (1 − peso do radar) × chance dos modelos. O peso do radar é e<sup>−t/120</sup>, com t = minutos entre o quadro de radar e o meio da hora: perto de 100% na hora em andamento, ~60% na seguinte, ~35% na outra (os valores de agora estão na tabela). A projeção do radar vai só até 3 h; depois disso, só os modelos.</li>
       <li><b>Calibração:</b> ${P && P.calibracao && P.calibracao.aplicar ? 'ligada: as chances são corrigidas pela tabela do placar (se o site dizia 30% e choveu em 20% dessas horas, passa a dizer 20%).' : 'ainda desligada (precisa de ≥300 horas verificadas e ≥30 horas com chuva em ≥3 dias diferentes: um dia só de chuva ensinaria a correção errada).'}</li>
       <li><b>Períodos (3 h, 6 h, 12 h):</b> do radar vale a maior chance do período. Dos modelos vale a fração de simulações que chovem em pelo menos uma hora do período. Se já está chovendo, a chance da próxima hora fica em no mínimo 97%.</li>
+      <li><b>Como o placar confere os números do topo (1, 3, 6 e 12 h):</b> a cada rodada o robô grava a chance que o site mostraria em cada ponto. Depois que o período passa, vê se caiu 0,2 mm ou mais em alguma das horas cheias seguintes (a hora em andamento quando a previsão saiu não entra, porque o radar já tinha visto parte dela; por isso a conferida fica 0 a 50 min atrasada em relação à mostrada). Só conta se houve medição em todas as horas do período. Mede a nota (Brier skill score: acima de 0, melhor que um palpite pela frequência média de chuva), a chance média dita × quantas vezes choveu, e a tabela de confiabilidade. Abaixo de ${JAN_MIN_COMO.n} casos ou ${JAN_MIN_COMO.dias} dias com chuva, o placar avisa que a amostra é pequena.</li>
     </ol>
     ${H.length ? comoAgora('Agora, hora a hora', comoTab(['Hora', 'Peso do radar', 'Chance pelo radar', 'Chance pelos modelos', 'Mistura', 'Mostrada'], H.map(h => [`${fmtHH(h.start)}–${fmtHH(h.end)}`, pct(h.w), h.pn == null ? '—' : pct(h.pn), pct(h.pe), pct(h.pb), `<b>${pct(h.p)}</b>`]))) : ''}
     ${B ? comoAgora('Agora, por centro de previsão', comoTab(['Centro', 'Simulações', 'Peso', '1–3 h', '4–6 h', '7–12 h', '13–24 h', 'Mediana 24 h'], B.famTab.map(f => [esc(f.name), f.n, x2(f.w), pct(f.p03), pct(f.p36), pct(f.p612), pct(f.p1224), f1(f.med24) + ' mm']))) : ''}
     ${S.verif && !(B && B.fontePeso === 'placar') ? comoAgora(`De onde veio o peso (últimos ${S.verif.mins} min, radar mediu ${f1(S.verif.obs)} mm)`, comoTab(['Modelo', 'Previu', 'Resultado', 'Peso'], S.verif.rows.map(r => [esc(r.label), f1(r.mod) + ' mm', esc(r.verdict), x2(r.w)]))) : ''}
-    ${comoConf(P && P.casos >= 2000 && P.casos_chuva >= 100 ? 'boa' : 'media', `Nas primeiras 1–2 h o radar costuma ser o melhor indicador; depois disso, os ensembles de vários centros são o que há de melhor. Mas ${P && P.casos ? `o placar só tem ${P.casos.toLocaleString('pt-BR')} horas verificadas` : 'o placar ainda não tem horas verificadas'}: até juntar algumas semanas com chuva, as porcentagens não foram conferidas contra a realidade.`)}`]);
+    ${JP.length ? comoAgora('Conferência no placar (30 dias)', comoTab(['Janela', 'Nota', 'Chance média dita', 'Choveu', 'Casos', 'Dias com chuva'], JP.map(([k, x]) => [k + ' h', x.bss == null ? '—' : (x.bss > 0 ? '+' : '') + Math.round(x.bss * 100), pct(x.freq_prev), pct(x.freq_obs), x.n.toLocaleString('pt-BR'), x.dias_chuva ?? '—']))) : ''}
+    ${comoConf(P && P.casos >= 2000 && P.casos_chuva >= 100 ? 'boa' : 'media', `Nas primeiras 1–2 h o radar costuma ser o melhor indicador; depois disso, os ensembles de vários centros são o que há de melhor. Mas ${P && P.casos ? `o placar só tem ${P.casos.toLocaleString('pt-BR')} horas verificadas` : 'o placar ainda não tem horas verificadas'}: até juntar algumas semanas com chuva, as porcentagens não foram conferidas contra a realidade.${JP.length ? ` Os números do topo (1, 3, 6 e 12 h) só começaram a ser conferidos em 05/12/2026: ${JP.some(([, x]) => x.n < JAN_MIN_COMO.n || (x.dias_chuva ?? 0) < JAN_MIN_COMO.dias) ? 'a amostra ainda é pequena demais para concluir.' : 'veja a tabela acima.'}` : ''}`)}`]);
 
   /* 3. Quantidade de chuva */
   itens.push(['mm', 'Quantidade de chuva (mm na hora, "última hora" e "≥20 mm em 12 h")', `
@@ -120,6 +124,10 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 
   /* 4. Temperatura e vento */
   const tAgora = D ? DET.map(([m, l]) => [l, (D.h['temperature_2m_' + m] || [])[D.i0], Math.max(...(D.h['wind_gusts_10m_' + m] || []).slice(D.i0, D.i0 + 13).filter(v => v != null))]).filter(x => Number.isFinite(x[1])) : [];
+  const TT2 = P && P.tempo ? P.tempo : null, tm = (v, id) => TT2 && TT2[v] && TT2[v][id] && TT2[v][id]['30d'] && TT2[v][id]['30d'].todas;
+  const TP = TT2 ? Object.keys(TT2.t2m || {}).map(id => [id, tm('t2m', id), tm('rajada', id)]).filter(x => x[1]).sort((a, b) => a[1].mae - b[1].mae)
+    .map(([id, t, r]) => [id === 'painel' ? '<b>Este painel</b> (mediana dos modelos, o que o site mostra)' : esc(TT2.t2m[id].nome), `${f1(t.mae)} °C (viés ${Math.round(t.vies * 10) === 0 ? '0' : (t.vies > 0 ? '+' : '') + f1(t.vies)})`, r ? `${f0(r.mae)} km/h (viés ${Math.round(r.vies) === 0 ? '0' : (r.vies > 0 ? '+' : '') + f0(r.vies)})` : '—', t.n]) : [];
+  const TPn = TP.length ? Math.max(...TP.map(x => x[3])) : 0;
   /* Pluviômetros do CEMADEN */
   const PV = S.pluv, uPV = PV && PV.horas[PV.horas.length - 1];
   itens.push(['pluv', 'Pluviômetros da cidade (CEMADEN)', `
@@ -138,9 +146,11 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>Quais modelos:</b> 10 globais de centros de fora (via Open-Meteo) e o <b>WRF 7 km do INPE</b>, modelo brasileiro só da América do Sul. O WRF roda 1 vez por dia (00 UTC) e chega por volta das 3h da manhã; o robô baixa só a chuva, a temperatura e a rajada dos pontos dele, então ele só aparece a até 10 km desses pontos.${S.wrf ? ` Agora: rodada das ${S.wrf.rodada.slice(11, 13)} UTC de ${S.wrf.rodada.slice(8, 10)}/${S.wrf.rodada.slice(5, 7)}.` : ''}</li>
       <li><b>Máxima e mínima das próximas 24 h:</b> a maior e a menor dessas medianas hora a hora.</li>
       <li><b>Rajadas:</b> para cada modelo, a maior rajada das próximas 12 h; o aviso usa a mediana entre os modelos (45 km/h = "vento forte", 60 km/h = "ventania").</li>
+      <li><b>Como o placar confere (desde 05/12/2026):</b> de 3 em 3 horas o robô grava a temperatura e a rajada previstas por cada modelo (e a mediana, que é o que o site mostra) para as próximas 24 h, nos pontos que têm estação automática do INMET. Depois compara com a estação na mesma hora: temperatura no fim da hora; rajada = a maior da hora, dos dois lados. Mede o <b>erro médio</b> (quanto errou, para mais ou para menos) e a <b>tendência</b> (viés: se costuma prever mais quente/frio, mais/menos vento), por prazo (0–6, 6–12 e 12–24 h). A hora que estava em andamento quando a previsão saiu não entra.</li>
     </ul>
     ${tAgora.length ? comoAgora('Agora, modelo por modelo', comoTab(['Modelo', 'Temperatura agora', 'Maior rajada em 12 h'], tAgora.map(([l, t, g]) => [esc(l), f1(t) + ' °C', Number.isFinite(g) ? f0(g) + ' km/h' : '—']))) : ''}
-    ${comoConf('boa', 'Temperatura costuma errar 1–2 °C nas próximas 24 h. A rajada é a parte fraca: nenhum desses modelos "enxerga" uma tempestade isolada, então a rajada de um temporal real pode passar muito do previsto. Ainda não é conferida pelo placar (está nas pendências).')}`]);
+    ${TP.length ? comoAgora('Conferência no placar (30 dias, todos os prazos)', comoTab(['Fonte', 'Erro da temperatura', 'Erro da rajada', 'Horas'], TP)) : ''}
+    ${comoConf('boa', `Temperatura costuma errar 1–2 °C nas próximas 24 h. A rajada é a parte fraca: nenhum desses modelos "enxerga" uma tempestade isolada, então a rajada de um temporal real pode passar muito do previsto. ${TP.length ? `O placar já confere as duas${TPn < 48 ? `, mas com só ${TPn} horas medidas ainda não dá para dizer qual modelo é melhor` : ''}.` : 'O placar confere as duas desde 05/12/2026; ainda sem horas medidas.'}`)}`]);
 
   /* 5. Confiança */
   itens.push(['confianca', '"Confiança da previsão: alta / média / baixa"', `

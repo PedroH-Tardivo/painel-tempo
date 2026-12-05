@@ -666,6 +666,53 @@ function renderModels() {
 
 /* ---------------- placar do robô ---------------- */
 const PL = { jan: '30d', banda: 'todas' };
+const notaTxt = b => b == null ? '—' : (b > 0 ? '+' : '') + Math.round(b * 100);
+const JAN_MIN = { n: 100, dias: 3 }; // abaixo disso a conferência das janelas é "amostra pequena"
+const JAN_NOME = { 1: 'Próxima 1 h', 3: 'Próximas 3 h', 6: 'Próximas 6 h', 12: 'Próximas 12 h' };
+/* (i) Janelas do topo: a chance de chover na próxima 1/3/6/12 h (o número grande), conferida pelo robô. */
+function placarJanelas(P) {
+  const J = P.janelas || {}, ks = [1, 3, 6, 12], m = k => J[k] && J[k][PL.jan];
+  if (!ks.some(m)) return `<p class="sm">Ainda sem casos conferidos. O robô começou a gravar essas chances em 05/12/2026; cada uma só é conferida depois que o período inteiro passa e há medição de chuva em todas as horas.</p>`;
+  const veredito = x => x.bss == null ? '' : x.bss >= .1 ? 'melhor que um palpite pela frequência média de chuva' : x.bss >= 0 ? 'quase igual a um palpite pela frequência média de chuva' : 'por enquanto pior que um palpite pela frequência média de chuva';
+  const rumo = x => x.freq_prev < x.freq_obs - .05 ? 'subestimou a chuva' : x.freq_prev > x.freq_obs + .05 ? 'exagerou na chuva' : 'na medida, em média';
+  const peq = x => x.n < JAN_MIN.n || (x.dias_chuva ?? 0) < JAN_MIN.dias;
+  const li = ks.map(k => { const x = m(k); if (!x) return `<li><b>${JAN_NOME[k]}</b>: ainda sem casos conferidos.</li>`;
+    return `<li><b>${JAN_NOME[k]}</b>: o painel deu em média <b>${pct(x.freq_prev)}</b> de chance e choveu em <b>${pct(x.freq_obs)}</b> das vezes (${rumo(x)}); ${veredito(x)}.${peq(x) ? ` <span class="t2">Amostra pequena (${x.n.toLocaleString('pt-BR')} casos, ${x.dias_chuva ?? 0} dia(s) com chuva): ainda não dá para concluir.</span>` : ''}</li>`; }).join('');
+  const tab = `<div class="scroll"><table><thead><tr><th>Janela</th><th title="Brier skill score × 100">Nota</th><th>Chance média dita</th><th>Choveu</th><th>Acertou chove/não</th><th>Viu a chuva</th><th>Alarme falso</th><th>Casos</th><th>Dias com chuva</th></tr></thead><tbody>${ks.map(k => { const x = m(k);
+    return x ? `<tr><td>${k} h</td><td>${notaTxt(x.bss)}</td><td>${pct(x.freq_prev)}</td><td>${pct(x.freq_obs)}</td><td>${pct(x.acerto)}</td><td>${pct(x.pod)}</td><td>${pct(x.far)}</td><td>${x.n.toLocaleString('pt-BR')}</td><td>${x.dias_chuva ?? '—'}</td></tr>` : `<tr><td>${k} h</td><td colspan="8" class="mut">sem casos</td></tr>`; }).join('')}</tbody></table></div>`;
+  const conf = ks.filter(k => J[k] && (J[k].confiabilidade || []).length).map(k => J[k].confiabilidade.map((f, i) => `<tr><td>${i ? '' : k + ' h'}</td><td>${Math.round(f.de * 100)}–${Math.round(f.ate * 100)}%</td><td>${pct(f.prevista)}</td><td>${pct(f.observada)}</td><td>${f.n.toLocaleString('pt-BR')}</td></tr>`).join('')).join('');
+  return `<ul class="sm erros" style="max-width:85ch">${li}</ul>` + dobra('janelas', 'Tabela técnica das janelas', tab + (conf ? `<p class="mut xs" style="margin:10px 0 4px">Confiabilidade (30 dias): quando a chance dita caiu em cada faixa, em quantas vezes choveu.</p><div class="scroll"><table><thead><tr><th>Janela</th><th>Faixa dita</th><th>Média dita</th><th>Choveu</th><th>Casos</th></tr></thead><tbody>${conf}</tbody></table></div>` : '')
+    + `<p class="mut xs">Conferida nas horas cheias a partir da 1ª hora que começa depois da previsão (a hora em andamento não entra); evento = 0,2 mm ou mais em alguma hora do período; casos = previsões × pontos com medição em todas as horas do período.</p>`);
+}
+/* (ii) Temperatura e rajada: erro de cada fonte contra a estação do INMET do ponto. Devolve um cartão por variável. */
+const TEMPO_MIN_N = 48; // horas conferidas por fonte abaixo das quais o ranking é "amostra pequena"
+function placarTempo(P) {
+  const T = P.tempo || {}, quando = (PL.jan === '7d' ? 'Últimos 7 dias' : 'Últimos 30 dias') + (PL.banda !== 'todas' ? `, previsões feitas com ${esc(PL.banda)} h de antecedência` : '');
+  const VARS = [['t2m', 'Temperatura: quem erra menos', '°C', 1, ['prevê mais quente', 'prevê mais frio'], .3, 'temperatura no fim da hora'],
+    ['rajada', 'Rajada de vento: quem erra menos', 'km/h', 0, ['prevê mais vento', 'prevê menos vento'], 2, 'rajada = a maior da hora']];
+  return VARS.map(([k, tit, un, dec, [mais, menos], lim, regua]) => {
+    const fmt = v => (dec ? f1(v) : f0(v)) + ' ' + un, r = v => Math.round(v * (dec ? 10 : 1));
+    const fmtVies = v => r(v) === 0 ? fmt(0) : (v > 0 ? '+' : '') + fmt(v); // sem "-0 km/h"
+    const tend = v => Math.abs(v) < lim ? 'sem tendência clara' : v > 0 ? mais : menos;
+    const L = Object.entries(T[k] || {}).map(([id, f]) => ({ id, nome: f.nome, m: f[PL.jan] && f[PL.jan][PL.banda] })).filter(x => x.m && x.m.n).sort((a, b) => a.m.mae - b.m.mae);
+    const cab = `<h3 style="margin-top:0">${tit} <a class="comolink" href="#como-temp">como?</a></h3><p class="mut xs" style="margin:0 0 8px">${quando}. Previsão de cada modelo × o que a estação do INMET do ponto mediu (${regua}). Erro médio = quanto errou, para mais ou para menos: quanto menor, melhor.</p>`;
+    if (!L.length) return cab + `<p class="sm">Ainda sem horas conferidas${PL.banda !== 'todas' ? ' neste prazo' : ''}. O robô começou a conferir em 05/12/2026.</p>`;
+    const best = L.filter(x => x.id !== 'painel')[0], pn = L.find(x => x.id === 'painel'), nMax = Math.max(...L.map(x => x.m.n));
+    const frase = [best ? `Quem menos errou foi <b>${esc(best.nome)}</b> (erro médio de ${fmt(best.m.mae)}).` : '',
+      pn ? `Este painel (mediana dos modelos, o número mostrado no site) errou em média <b>${fmt(pn.m.mae)}</b> e ${tend(pn.m.vies)}${best && pn.m.mae <= best.m.mae ? ', melhor que qualquer modelo sozinho' : ''}.` : '',
+      nMax < TEMPO_MIN_N ? `<span class="t2">Amostra pequena (${nMax} horas conferidas): ainda não dá para dizer quem é melhor.</span>` : ''].filter(Boolean).join(' ');
+    return cab + `<p class="sm">${frase}</p><div class="scroll"><table><thead><tr><th>Fonte</th><th>Erro médio</th><th title="previsto − medido, em média">Viés</th><th>Horas</th></tr></thead><tbody>${L.map(x => `<tr${x.id === 'painel' ? ' class="wet"' : ''}><td>${esc(x.id === 'painel' ? 'Este painel' : x.nome)}${best && x.id === best.id ? ' <span class="selo">menor erro</span>' : ''}</td><td>${fmt(x.m.mae)}</td><td title="${tend(x.m.vies)}">${fmtVies(x.m.vies)}</td><td>${x.m.n.toLocaleString('pt-BR')}</td></tr>`).join('')}</tbody></table></div>`
+      + `<p class="mut xs">Viés positivo: ${mais}; negativo: ${menos.replace('prevê ', '')}. Linha azul: este painel. A hora que estava em andamento quando a previsão saiu não entra.</p>`;
+  });
+}
+/* Efeito da calibração nas previsões reais (calibracao.efeito): nota sem × com a correção, por prazo. */
+function placarEfeito(C) {
+  const E = C && C.efeito; if (!E) return '';
+  const off = C.bandas_off || [];
+  const L = Combina.BANDAS.filter(b => E[b]).map(b => { const e = E[b];
+    return `<tr><td>${b} h</td><td>${notaTxt(e.bss_antes)}</td><td>${notaTxt(e.bss_depois)}</td><td>${e.n.toLocaleString('pt-BR')} <span class="mut xs">(${e.horas_chuva} h com chuva, ${e.dias_chuva} dia(s))</span></td><td>${off.includes(b) ? '<span class="t3">desligada: piorou</span>' : C.aplicar ? 'ligada' : 'desligada'}</td></tr>`; });
+  return L.length ? `<p class="mut xs" style="margin:12px 0 4px">A correção ajuda? Nota das previsões reais em que ela estava ligada, sem e com a correção. Com poucos dias de chuva o resultado ainda muda muito; ela só é desligada num prazo com ≥100 casos e ≥10 horas com chuva em ≥3 dias.</p><div class="scroll"><table><thead><tr><th>Prazo</th><th>Nota sem</th><th>Nota com</th><th>Casos</th><th>Situação</th></tr></thead><tbody>${L.join('')}</tbody></table></div>` : '';
+}
 const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais estavam abertos
 const dobra = (k, titulo, html) => `<details class="ajuda" ${ABERTO[k] ? 'open' : ''} ontoggle="ABERTO['${k}']=this.open"><summary>${titulo}</summary><div>${html}</div></details>`;
 function renderPlacar() {
@@ -706,9 +753,11 @@ function renderPlacar() {
   el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${placarAqui() && P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' + ((P.calibracao.bandas_off || []).length ? ` (menos no prazo de ${P.calibracao.bandas_off.map(esc).join(', ')} h, onde ela piorou a nota)` : '') : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
+    <div class="card" style="margin-top:14px"><h3 style="margin-top:0">A chance do topo acerta? <a class="comolink" href="#como-chance">como?</a></h3><p class="mut xs" style="margin:0 0 8px">Os números grandes do topo (chance de chover na próxima 1, 3, 6 e 12 horas) são guardados pelo robô e conferidos depois com a chuva medida (${PL.jan === '7d' ? 'últimos 7 dias' : 'últimos 30 dias'}).</p>${placarJanelas(P)}</div>
+    <div class="grid2" style="margin-top:14px">${placarTempo(P).map(h => `<div class="card">${h}</div>`).join('')}</div>
     <div class="grid2" style="margin-top:14px">
       <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
-      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div></div>
+      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div>${placarEfeito(P.calibracao)}</div>
     </div>
     ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
