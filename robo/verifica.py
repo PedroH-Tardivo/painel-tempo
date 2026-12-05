@@ -526,7 +526,8 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
     eco, casos_chao = eco_radar(radar_rows), []
     chao = chegada_chao(now_rows, pluvio_rows, eco, casos_chao)
     # campos novos (B1): "eco novo" e "chuva sem aviso" por começo de chuva (ponto × hora do começo), não por rodada
-    nr, nc = resumo_chegadas(casos_radar(now_rows, serie)), resumo_chegadas(casos_chao)
+    cr = casos_radar(now_rows, serie)
+    nr, nc = resumo_chegadas(cr), resumo_chegadas(casos_chao)
     novos = {'chegada_eco_novo': nr['eco_novo'], 'chegada_sem_eco_novo': nr['sem_eco_novo'],
              'chuva_sem_aviso_eventos': nr['sem_aviso_eventos'], 'chuva_sem_aviso_eventos_nenhum': nr['sem_aviso_eventos_nenhum'],
              'comecos_conferidos': nr['eventos'],
@@ -539,6 +540,7 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
             'chegada_casos_faixa': com_faixa, 'chegada_na_faixa': round(na_faixa / com_faixa, 3) if com_faixa else None,
             'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, 'chegada_por_prazo': por_faixa_de_prazo(por_prazo),
             **fim, **forca, **ra, **chao, **novos, 'sombra': chegada_sombra(now_rows, serie, pluvio_rows, eco),
+            'chegada_ajuste': chegada_ajuste(cr),
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
 
 
@@ -633,7 +635,7 @@ def casos_radar(now_rows, serie):
         real = (ini - t0).total_seconds() / 60 if ini is not None else None
         eta = float(r['eta_min']) if r.get('eta_min') not in ('', None) else None
         p10, p90, calc = num(r.get('eta_p10')), num(r.get('eta_p90')), num(r.get('p_chega')) is not None
-        out.append({'ponto': r['ponto'], 't0': t0, 'eta': eta, 'real': real, 'ini': ini, 'calc': calc, 'vel': num(r.get('vel_kmh')),
+        out.append({'ponto': r['ponto'], 't0': t0, 'eta': eta, 'real': real, 'ini': ini, 'calc': calc, 'vel': num(r.get('vel_kmh')), 'p10': p10, 'p90': p90,
                     'dentro': p10 - 10 <= real <= p90 if None not in (eta, real, p10, p90) else None,
                     'sem': eta is None and calc and real is not None and real <= 120})
     return out
@@ -773,6 +775,55 @@ def por_faixa_de_prazo(itens):
         out.append({'de': a, 'ate': min(b, 180), 'casos': len(sub), 'erro_mediano_min': round(ab[len(ab) // 2]),
                     'vies_min': round(sum(e for e, _ in sub) / len(sub)), 'na_faixa': round(sum(fx) / len(fx), 3) if fx else None})
     return out
+
+
+# Chegada que aprende (B1, passo 3 do IDEIAS; sombra: o site ainda não usa). Por faixa de prazo da chegada prevista:
+#   fator_tempo = mediana de real ÷ previsto, encolhido para 1 por n/(n+AJ_K) (n = chegadas conferidas na faixa);
+#   fator_faixa = menor multiplicador da largura (p10…p90 em volta da chegada corrigida) que põe ≥AJ_ALVO das
+#                 chegadas dentro (mesma tolerância de 10 min antes do p10 da régua "na faixa"), também encolhido.
+# Só "liberado" com ≥AJ_N chegadas em ≥AJ_DIAS dias. na_faixa_antes/depois são dentro da amostra (otimista).
+AJ_K, AJ_ALVO, AJ_N, AJ_DIAS = 20, 0.8, 30, 3
+AJ_FAIXA = tuple(round(1 + 0.25 * i, 2) for i in range(13))  # ×1 … ×4
+
+
+def chegada_ajuste(casos):
+    out = {}
+    for a, b in PRAZOS_CHEGADA:
+        sub = [c for c in casos if c['eta'] is not None and c['real'] is not None and c['p10'] is not None
+               and c['p90'] is not None and a <= c['eta'] < b and c['eta'] > 0]
+        if not sub:
+            continue
+        n, dias = len(sub), len({c['t0'].date() for c in sub})
+        def dentro(c, k, f):
+            e = c['eta'] * f
+            return e - k * (c['eta'] - c['p10']) * f - 10 <= c['real'] <= e + k * (c['p90'] - c['eta']) * f
+        def aprende(xs):
+            m = len(xs); rz = sorted(c['real'] / c['eta'] for c in xs); enc = m / (m + AJ_K)
+            ft = 1 + (rz[m // 2] - 1) * enc
+            kk = next((k for k in AJ_FAIXA if sum(dentro(c, k, ft) for c in xs) >= AJ_ALVO * m), AJ_FAIXA[-1])
+            return ft, 1 + (kk - 1) * enc
+        ft, ff = aprende(sub)
+        # fora da amostra: cada dia conferido com os fatores aprendidos nos outros dias (régua honesta para ligar)
+        fora_a, fora_d, fora_e0, fora_e1 = 0, 0, [], []
+        for d in {c['t0'].date() for c in sub}:
+            treino, teste = [c for c in sub if c['t0'].date() != d], [c for c in sub if c['t0'].date() == d]
+            if not treino:
+                continue
+            f1, k1 = aprende(treino)
+            fora_a += sum(dentro(c, 1, 1) for c in teste); fora_d += sum(dentro(c, k1, f1) for c in teste)
+            fora_e0 += [abs(c['real'] - c['eta']) for c in teste]; fora_e1 += [abs(c['real'] - c['eta'] * f1) for c in teste]
+        nf = len(fora_e0)
+        out[f'{a}-{min(b, 180)}'] = {'casos': n, 'dias': dias, 'fator_tempo': round(ft, 3), 'fator_faixa': round(ff, 2),
+                                     'na_faixa_antes': round(sum(dentro(c, 1, 1) for c in sub) / n, 3),
+                                     'na_faixa_depois': round(sum(dentro(c, ff, ft) for c in sub) / n, 3),
+                                     'fora': {'casos': nf, 'na_faixa_antes': round(fora_a / nf, 3) if nf else None,
+                                              'na_faixa_depois': round(fora_d / nf, 3) if nf else None,
+                                              'erro_mediano_antes': round(sorted(fora_e0)[nf // 2]) if nf else None,
+                                              'erro_mediano_depois': round(sorted(fora_e1)[nf // 2]) if nf else None},
+                                     'liberado': n >= AJ_N and dias >= AJ_DIAS}
+    return {'nota': f'chegada corrigida por faixa de prazo (sombra; o site ainda não usa): previsto × fator_tempo, faixa × fator_faixa '
+                    f'em volta dela; encolhidos para 1 por n/(n+{AJ_K}); liberado com ≥{AJ_N} chegadas em ≥{AJ_DIAS} dias; '
+                    'na_faixa_depois é dentro da amostra (otimista); fora = cada dia conferido com os fatores dos outros dias (a régua para ligar no site)', 'faixas': out}
 
 
 CHAO_KM = 5         # pluviômetros a ≤5 km do ponto
