@@ -541,6 +541,7 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
             'chuva_sem_aviso': sem_aviso, 'casos_sem_horario': sem_aviso_casos, 'chegada_por_prazo': por_faixa_de_prazo(por_prazo),
             **fim, **forca, **ra, **chao, **novos, 'sombra': chegada_sombra(now_rows, serie, pluvio_rows, eco),
             'chegada_ajuste': chegada_ajuste(cr),
+            'talvez': chuva_talvez(now_rows, serie),
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
 
 
@@ -775,6 +776,39 @@ def por_faixa_de_prazo(itens):
         out.append({'de': a, 'ate': min(b, 180), 'casos': len(sub), 'erro_mediano_min': round(ab[len(ab) // 2]),
                     'vies_min': round(sum(e for e, _ in sub) / len(sub)), 'na_faixa': round(sum(fx) / len(fx), 3) if fx else None})
     return out
+
+
+# "Pode chegar chuva por volta das…, mas sem certeza" (frase do Resumo, narrativa.js, REGRAS.talvezMin): rodadas sem
+# chuva no ponto, com movimento, sem horário (<50% dos cenários) e p_chega ≥ TALVEZ_MIN. Choveu (≥20 dBZ a ~2 km)
+# em até 2 h / 3 h? Comparado com as rodadas em que nenhum cenário trazia chuva (p_chega = 0).
+TALVEZ_MIN = 0.05
+
+
+def chuva_talvez(now_rows, serie):
+    g = {'talvez': [0, 0, 0, set()], 'nenhum': [0, 0, 0, set()]}  # casos, choveu 2 h, choveu 3 h, dias
+    vistos = set()
+    for r in now_rows:
+        k = (r['ponto'], r['quadro'])
+        if k in vistos or r['chovendo'] != '0' or r.get('movimento') != '1' or r.get('eta_min') not in ('', None):
+            continue
+        vistos.add(k)
+        pc = num(r.get('p_chega'))
+        if pc is None or 0 < pc < TALVEZ_MIN or pc >= 0.5:
+            continue
+        t0, s = parse_iso(r['quadro']), serie.get(r['ponto'], {})
+        jan = [t for t in s if t0 < t <= t0 + dt.timedelta(minutes=180)]
+        if len(jan) < 15:
+            continue
+        ini = min((t for t in jan if s[t] >= 20), default=None)
+        x = g['talvez' if pc > 0 else 'nenhum']
+        x[0] += 1; x[3].add(t0.date())
+        if ini is not None:
+            x[2] += 1; x[1] += (ini - t0) <= dt.timedelta(minutes=120)
+    fr = lambda a, n: round(a / n, 3) if n else None
+    return {'nota': f'rodadas sem horário de chegada com ≥{TALVEZ_MIN:.0%} e <50% dos cenários trazendo chuva (frase "pode chegar chuva") '
+                    'e, para comparar, com nenhum cenário; choveu = ≥20 dBZ a ~2 km do ponto',
+            **{k: {'casos': v[0], 'choveu_2h': v[1], 'choveu_3h': v[2], 'freq_2h': fr(v[1], v[0]), 'freq_3h': fr(v[2], v[0]), 'dias': len(v[3])}
+               for k, v in g.items()}}
 
 
 # Chegada que aprende (B1, passo 3 do IDEIAS; sombra: o site ainda não usa). Por faixa de prazo da chegada prevista:

@@ -1455,7 +1455,9 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     estKm: 10,           // estação a até 10 km do rastro de 60 min da chuva…
     estMm: 1,            // …com ≥1 mm na última hora fechada…
     estVelho: 90,        // …e dado com até 90 min
-    pluvVelho: 150       // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
+    pluvVelho: 150,      // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
+    talvezMin: 0.05      // "pode chegar chuva": sem horário (<50% dos cenários), mas ≥5% (2 de 36) trazem chuva em 3 h. Em 02–05/12
+                         // choveu em até 2 h em 48 de 91 casos assim (53%, 4 dias), contra 2% quando nenhum cenário trazia
   };
   const TIPOS = {
     linha: 'uma linha de temporais', faixa: 'uma faixa organizada de chuva',
@@ -1543,7 +1545,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   }
 
   /* Texto das frases, em ordem de tempo. */
-  function frases(A, { fmtT = fmtPadrao } = {}) {
+  function frases(A, { fmtT = fmtPadrao, talvez = null } = {}) { // talvez = placar.nowcast.talvez.talvez (frequência conferida)
     const out = [], N = A.N, agora = A.agora; if (!N || !N.mv) return out;
     const add = (id, t, grau, texto, detalhe) => out.push({ id, t, grau, texto, detalhe });
     const cen = N.cen, pico = cen && cen.pico, d0 = N.series[0].dbz, O = A.origem;
@@ -1557,6 +1559,13 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
         add('desde', -Math.max(1, m), 'radar', `Chuva ${forcaNome(d0)} agora. ` + (D.mais ? `Chove há mais de ${emQuanto(Math.round((agora - N.frames[0]) / 60000)) || '2 horas'}` : q ? `Começou há cerca de ${q} (às ${fmtT(D.desde)})` : 'Começou há poucos minutos') + (D.mm >= .2 ? `; ~${f1(D.mm)} mm até agora (estimativa do radar).` : '.'),
           `${d0} dBZ a ~2 km; chove (≥20 dBZ) desde o quadro das ${fmtT(D.desde)}${D.mais ? ' ou antes' : ''}; ~${f1(D.mm)} mm pelo radar.`);
       } else add('desde', -1, 'radar', `Chuva ${forcaNome(d0)} agora.`, `${d0} dBZ a ~2 km.`);
+    }
+    // pode chegar, sem certeza: parte dos cenários traz a chuva, mas menos da metade (sem horário oficial)
+    const EE = N.etaEns;
+    if (!N.raining && N.eta == null && EE && EE.pChega >= R.talvezMin && EE.pChega < 0.5 && Number.isFinite(EE.med)) {
+      const q = Math.round(EE.pChega * 10);
+      add('talvez', EE.med, 'previsao', `Pode chegar chuva por volta das ${fmtT(N.time + EE.med * 60000)}, mas sem certeza: ${q <= 1 ? 'menos de 1 em cada 10' : q + ' em cada 10'} simulações do movimento trazem a chuva até aqui.` + (talvez && talvez.casos >= 30 && talvez.dias >= 3 && talvez.freq_2h != null ? ` Em situações assim, choveu em ${Math.max(1, Math.round(talvez.freq_2h * 10))} de cada 10 vezes.` : ''),
+        `${Math.round(EE.pChega * 100)}% dos ${EE.n} cenários trazem ≥20 dBZ em 3 h (horário só com ≥50%); mediana ${fmtT(N.time + EE.med * 60000)} entre os que chegam.`);
     }
     // por onde passou (estações do INMET e pluviômetros das cidades)
     if (A.passou && A.passou.ok) {
@@ -1977,7 +1986,7 @@ function renderResumo() {
   let tNow = null, tMax = null, tMin = null;
   if (D) { const col = k => D.h ? DET.map(([m]) => (D.h['temperature_2m_' + m] || [])[k]) : []; tNow = median(col(D.i0)); const fut = []; for (let k = D.i0; k <= D.i0 + 24 && k < D.T.length; k++) fut.push(median(col(k))); tMax = Math.max(...fut.filter(Number.isFinite)); tMin = Math.min(...fut.filter(Number.isFinite)); }
   $('ricon').textContent = icon; $('rbig').textContent = big; $('rsub').textContent = sub;
-  S.narr = narra(); const fr = S.narr ? Narrativa.frases(S.narr, { fmtT }) : [];
+  S.narr = narra(); const PA = placarAqui(), fr = S.narr ? Narrativa.frases(S.narr, { fmtT, talvez: PA && PA.nowcast && PA.nowcast.talvez && PA.nowcast.talvez.talvez }) : [];
   $('rnarr').innerHTML = fr.map(f => `<li data-id="${esc(f.id)}">${esc(f.texto)} <span class="grau">${esc(GRAU[f.grau] || '')}</span></li>`).join(''); $('rnarr').hidden = !fr.length;
   renderGrafico(N);
   $('rtemp').innerHTML = tNow == null ? '' : `<b>${f0(tNow)}°</b><span>próximas 24h: máx ${f0(tMax)}° · mín ${f0(tMin)}°</span>`;
@@ -2817,6 +2826,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
       <li><b>"A chuva vem do…, andando a ~X km/h":</b> o movimento medido no radar no seu ponto, com a velocidade arredondada de 5 em 5 km/h. Só aparece se os ${N && N.nMov ? N.nMov : 4} campos de movimento (pares de quadros diferentes) concordam na direção (todos a até 30° da média) e a chuva anda a 5 km/h ou mais.</li>
       <li><b>"Começou há X min":</b> volta nos quadros de radar das últimas ~2 h enquanto houver chuva (≥20 dBZ a ~${f1(kmpx)} km), aceitando um quadro isolado sem chuva no meio. Se a chuva já estava no quadro mais antigo: "chove há mais de 2 horas". Os mm são a soma da chuva estimada pelo radar nesse tempo.</li>
       <li><b>Gráfico:</b> à esquerda, a força medida pelo radar a cada 10 min na última hora; à direita, de 5 em 5 min até 2 h, o valor do meio (mediana) dos 36 cenários. A mediana tira os "dentes" falsos de uma trajetória só, mas suaviza o pico: o pico de um cenário pode ser mais forte que a barra. Depois de 1 h as barras ficam mais claras: o radar só empurra a chuva que existe e não vê chuva nascendo nem morrendo.</li>
+          <li><b>"Pode chegar chuva por volta das…, mas sem certeza":</b> quando não há horário de chegada (menos da metade dos 36 cenários traz a chuva), mas pelo menos 5% trazem (2 de 36). O horário é a mediana dos cenários que chegam. Conferido pelo robô: em 02–05/12, nesses casos choveu em até 2 h em ~5 de cada 10 vezes; quando nenhum cenário trazia chuva, em 2 de cada 100.${P && P.nowcast && P.nowcast.talvez && P.nowcast.talvez.talvez && P.nowcast.talvez.talvez.casos ? ` Agora no placar: ${P.nowcast.talvez.talvez.choveu_2h} de ${P.nowcast.talvez.talvez.casos} casos (${Math.round(P.nowcast.talvez.talvez.freq_2h * 100)}%), em ${P.nowcast.talvez.talvez.dias} dia(s).` : ''}</li>
     </ol>
     ${N && N.mv ? comoAgora('Agora', `<ul class="sm">
       <li>Força no ponto: <b>${N.series[0].dbz < 0 ? 'sem eco' : N.series[0].dbz + ' dBZ'}</b> → ${Nowcast.FORCAS[Nowcast.forca(N.series[0].dbz)]}.</li>

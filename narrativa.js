@@ -41,7 +41,9 @@
     estKm: 10,           // estação a até 10 km do rastro de 60 min da chuva…
     estMm: 1,            // …com ≥1 mm na última hora fechada…
     estVelho: 90,        // …e dado com até 90 min
-    pluvVelho: 150       // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
+    pluvVelho: 150,      // pluviômetros das cidades (pelo robô, CEMADEN + ANA): até 150 min (chegam com 1–2 h de atraso)
+    talvezMin: 0.05      // "pode chegar chuva": sem horário (<50% dos cenários), mas ≥5% (2 de 36) trazem chuva em 3 h. Em 02–05/12
+                         // choveu em até 2 h em 48 de 91 casos assim (53%, 4 dias), contra 2% quando nenhum cenário trazia
   };
   const TIPOS = {
     linha: 'uma linha de temporais', faixa: 'uma faixa organizada de chuva',
@@ -129,7 +131,7 @@
   }
 
   /* Texto das frases, em ordem de tempo. */
-  function frases(A, { fmtT = fmtPadrao } = {}) {
+  function frases(A, { fmtT = fmtPadrao, talvez = null } = {}) { // talvez = placar.nowcast.talvez.talvez (frequência conferida)
     const out = [], N = A.N, agora = A.agora; if (!N || !N.mv) return out;
     const add = (id, t, grau, texto, detalhe) => out.push({ id, t, grau, texto, detalhe });
     const cen = N.cen, pico = cen && cen.pico, d0 = N.series[0].dbz, O = A.origem;
@@ -143,6 +145,13 @@
         add('desde', -Math.max(1, m), 'radar', `Chuva ${forcaNome(d0)} agora. ` + (D.mais ? `Chove há mais de ${emQuanto(Math.round((agora - N.frames[0]) / 60000)) || '2 horas'}` : q ? `Começou há cerca de ${q} (às ${fmtT(D.desde)})` : 'Começou há poucos minutos') + (D.mm >= .2 ? `; ~${f1(D.mm)} mm até agora (estimativa do radar).` : '.'),
           `${d0} dBZ a ~2 km; chove (≥20 dBZ) desde o quadro das ${fmtT(D.desde)}${D.mais ? ' ou antes' : ''}; ~${f1(D.mm)} mm pelo radar.`);
       } else add('desde', -1, 'radar', `Chuva ${forcaNome(d0)} agora.`, `${d0} dBZ a ~2 km.`);
+    }
+    // pode chegar, sem certeza: parte dos cenários traz a chuva, mas menos da metade (sem horário oficial)
+    const EE = N.etaEns;
+    if (!N.raining && N.eta == null && EE && EE.pChega >= R.talvezMin && EE.pChega < 0.5 && Number.isFinite(EE.med)) {
+      const q = Math.round(EE.pChega * 10);
+      add('talvez', EE.med, 'previsao', `Pode chegar chuva por volta das ${fmtT(N.time + EE.med * 60000)}, mas sem certeza: ${q <= 1 ? 'menos de 1 em cada 10' : q + ' em cada 10'} simulações do movimento trazem a chuva até aqui.` + (talvez && talvez.casos >= 30 && talvez.dias >= 3 && talvez.freq_2h != null ? ` Em situações assim, choveu em ${Math.max(1, Math.round(talvez.freq_2h * 10))} de cada 10 vezes.` : ''),
+        `${Math.round(EE.pChega * 100)}% dos ${EE.n} cenários trazem ≥20 dBZ em 3 h (horário só com ≥50%); mediana ${fmtT(N.time + EE.med * 60000)} entre os que chegam.`);
     }
     // por onde passou (estações do INMET e pluviômetros das cidades)
     if (A.passou && A.passou.ok) {
