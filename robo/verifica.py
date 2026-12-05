@@ -569,7 +569,7 @@ def casos_radar(now_rows, serie):
         real = (ini - t0).total_seconds() / 60 if ini is not None else None
         eta = float(r['eta_min']) if r.get('eta_min') not in ('', None) else None
         p10, p90, calc = num(r.get('eta_p10')), num(r.get('eta_p90')), num(r.get('p_chega')) is not None
-        out.append({'ponto': r['ponto'], 't0': t0, 'eta': eta, 'real': real, 'ini': ini, 'calc': calc,
+        out.append({'ponto': r['ponto'], 't0': t0, 'eta': eta, 'real': real, 'ini': ini, 'calc': calc, 'vel': num(r.get('vel_kmh')),
                     'dentro': p10 - 10 <= real <= p90 if None not in (eta, real, p10, p90) else None,
                     'sem': eta is None and calc and real is not None and real <= 120})
     return out
@@ -600,8 +600,13 @@ def resumo_chegadas(casos, ref=None):
             'falso_alarme': sum(1 for c in casos if c['eta'] is not None and c['real'] is None),
             'chuva_sem_aviso': sum(1 for c in casos if c['sem']), 'casos_sem_horario': sum(1 for c in casos if c['eta'] is None and c['calc']),
             'sem_aviso_eventos': len(sem), 'sem_aviso_eventos_nenhum': len(eventos - avisados), 'eventos': len(eventos),
-            'eco_novo': sum(1 for c in com if marca(c)), 'sem_eco_novo': mets([c for c in com if not marca(c)])}
+            'eco_novo': sum(1 for c in com if marca(c)), 'sem_eco_novo': mets([c for c in com if not marca(c)]),
+            # o B1 viu a velocidade estabilizada ajudar com chuva andando rápido e piorar com chuva lenta (05/12)
+            'por_velocidade': {nome: mets([c for c in com if c.get('vel') is not None and f(c['vel'])])
+                               for nome, f in (('lenta', lambda v: v < VEL_RAPIDA), ('rapida', lambda v: v >= VEL_RAPIDA))}}
 
+
+VEL_RAPIDA = 20  # km/h (vel_kmh da rodada): divide as chegadas em "lenta" e "rapida" em por_velocidade
 
 # (nome, eta, p10, p90, coluna que diz "cenários calculados") de cada chegada gravada; k11/k12 não têm faixa
 SOMBRA_VARIANTES = (('atual', 'eta_min', 'eta_p10', 'eta_p90', 'p_chega'),
@@ -718,7 +723,7 @@ def chegada_chao(now_rows, pluvio_rows, eco=None, casos=None):
         if casos is not None:
             eta_c = float(r['eta_min']) if r['eta_min'] not in ('', None) else None
             p10c, p90c, calc = num(r.get('eta_p10')), num(r.get('eta_p90')), num(r.get('p_chega')) is not None
-            casos.append({'ponto': r['ponto'], 't0': t0, 'eta': eta_c, 'real': ini, 'ini': mol[0] if ini is not None else None, 'calc': calc,
+            casos.append({'ponto': r['ponto'], 't0': t0, 'eta': eta_c, 'real': ini, 'ini': mol[0] if ini is not None else None, 'calc': calc, 'vel': num(r.get('vel_kmh')),
                           'dentro': p10c - 10 <= ini <= p90c + 10 if None not in (eta_c, ini, p10c, p90c) else None,
                           'sem': eta_c is None and calc and ini is not None and ini <= 120})
         if r['eta_min'] not in ('', None):
