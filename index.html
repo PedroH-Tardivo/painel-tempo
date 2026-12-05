@@ -20,7 +20,7 @@
    IDEA: a sala de radar de um centro de previsão, com o veredito do minuto no topo
    PICTURE: o mapa com radar, satélite, projeção e células em volta do seu ponto
    COLOUR and TYPE: noite de radar #0a1218, azul-chuva, cores oficiais de aviso; Barlow Condensed nos números
-   LAYOUT: agora → mapa → células → previsão → severo → sondagem → oficial → fontes */
+   LAYOUT: do geral ao específico: resumo → radar → previsão/avisos/risco → dados técnicos → placar, métodos e fontes; explicações no botão "?" */
 :root{--ceu1:#14263a;--ceu2:#0e1b27;--glass:rgba(255,255,255,.055);--glass2:rgba(255,255,255,.09);--gline:rgba(255,255,255,.11);--rad:16px;--bg:#0a1218;--panel:#101c25;--panel2:#0c171f;--line:#1f303d;--ink:#e7eef3;--mut:#8aa2b2;--rain:#38a8ff;--y:#ffd400;--o:#ff8a00;--r:#ff3b3b;--ok:#3ddc97;--ctl:#55708a;--safe-t:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
@@ -65,10 +65,9 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .b-yellow{background:rgba(255,212,0,.14);border-color:rgba(255,212,0,.5)}.b-orange{background:rgba(255,138,0,.18);border-color:rgba(255,138,0,.55)}.b-red{background:rgba(255,59,59,.22);border-color:rgba(255,90,90,.65)}.b-blue{background:rgba(120,170,255,.16);border-color:rgba(120,170,255,.45)}
 .rh3{margin:24px 0 10px;font-weight:600}
 /* sobre o céu (até o azul de dia) o cinza e o azul normais não dão contraste 4,5:1: tons mais claros aqui */
-.top .mut,.resumo .mut,.rnarr .grau,.resumo .rtemp span,.rmais>summary{color:#d3e1ea}
+.top .mut,.resumo .mut,.rnarr .grau,.resumo .rtemp span{color:#d3e1ea}
 .resumo a,.top a{color:#bfe3ff}.resumo .rnarr li::marker{color:#bfe3ff}
 .rrodape{margin-top:18px;padding-top:14px;border-top:1px solid var(--gline)}
-.rmais{margin:8px 0 0}.rmais>summary{cursor:pointer;color:#a3b9c7;font-size:13.5px;padding:6px 0;width:max-content;max-width:100%}.rmais>summary:hover{color:var(--ink)}
 .rlinks{line-height:2.1;margin:2px 0 0}.rlinks a{white-space:nowrap}
 .ridade{margin:0 0 16px;padding:10px 14px;border-radius:14px;background:rgba(255,138,0,.13);border:1px solid rgba(255,138,0,.5);color:#ffdcb0;font-size:14.5px;line-height:1.4}.ridade b{color:#ffb35c}.ridade a{color:#ffdcb0}
 .rhours{display:grid;grid-template-columns:repeat(12,minmax(58px,1fr));gap:4px;overflow-x:auto;padding-bottom:4px}
@@ -168,8 +167,51 @@ dialog::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(4px)}
 .leaflet-container{font-family:Barlow,sans-serif}
 .leaflet-bar{border:1px solid rgba(255,255,255,.3)!important;border-radius:12px!important;overflow:hidden;box-shadow:none!important}.leaflet-bar a,.leaflet-bar a:hover{background:rgba(16,28,37,.9)!important;color:var(--ink)!important;border-bottom-color:rgba(255,255,255,.15)!important}
 footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width:1320px;margin:0 auto}
+/* Linhas entre os grupos de seções e o botão "?" das explicações: tudo começa fechado */
+.tit{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
+.qbtn{min-height:0;width:30px;height:30px;padding:0;border-radius:50%;font:700 16px/1 Barlow,sans-serif;color:var(--rain);background:transparent;border:1.5px solid rgba(255,255,255,.45);display:inline-flex;align-items:center;justify-content:center;flex:none;position:relative;vertical-align:middle;letter-spacing:0}
+.qbtn::after{content:"";position:absolute;inset:-7px}
+.qbtn:hover{border-color:var(--rain);background:rgba(56,168,255,.12)}
+.resumo .qbtn{color:#bfe3ff;border-color:rgba(255,255,255,.6)}
+.qbtn[aria-expanded=true]{background:var(--rain);color:#04121c;border-color:var(--rain)}
+.explica{margin:4px 0 14px;background:rgba(255,255,255,.04);border:1px solid var(--gline);border-left:3px solid var(--rain);border-radius:0 14px 14px 0;padding:11px 14px;font-size:14.5px;max-width:110ch;animation:abre .18s ease-out}
+@keyframes abre{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.explica .leitura{border:0;background:none;padding:0;margin:0 0 6px}
+.explica .chaves{margin:6px 0}
+.tecbox{border-top:1px solid var(--gline);padding-top:8px;margin-top:8px}
+.tecrot{display:block;font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.tecbox .tecnico{border:0;padding:4px 0}
+.tecbox dl{margin:4px 0 0}.tecbox dl>div{padding:6px 0;border-top:1px solid var(--gline)}.tecbox dt{font-weight:700}.tecbox dd{margin:0;color:var(--mut)}
+.rrodape{display:flex;align-items:center;gap:10px}.rrodape p{margin:0;color:#d3e1ea}
+.resumo .explica{background:rgba(0,0,0,.22);margin-top:10px}
+.sep{max-width:calc(1320px - 2*max(4vw,14px));margin:clamp(24px,5vw,48px) auto clamp(4px,1vw,10px);border:0;border-top:1px solid var(--gline)}
+.destaque{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:10px 0 14px}
+.destaque>div{background:var(--glass);border:1px solid var(--gline);border-radius:var(--rad);padding:14px 16px}.destaque .num{font:300 36px/1.05 Barlow,sans-serif;letter-spacing:-.03em}.destaque p{margin:2px 0 0;font-size:13.5px;color:var(--mut)}
+details.dobra2{margin-top:12px}
+/* painel do meio (Agora em detalhe): um cartão só, números à direita */
+.painel{background:var(--glass);border:1px solid var(--gline);border-radius:22px;padding:clamp(16px,2.4vw,26px)}
+.painel-top{display:flex;justify-content:space-between;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin-bottom:8px}.painel-top h2{margin:0;font-size:22px}.painel-top .kick{font-size:14px}
+.painel .hero{gap:clamp(16px,3vw,36px);align-items:start}
+.painel .verdict{background:none;border:0;border-radius:0;padding:0}
+.painel .big{font-size:clamp(40px,6vw,68px);margin:2px 0 4px}
+.painel .gauges{border-left:1px solid var(--gline);padding-left:clamp(16px,3vw,36px)}
+.painel .g{background:rgba(255,255,255,.04);padding:12px}.painel .g .num{font-size:32px}.painel .g p{font-size:13px;line-height:1.35}
+/* mais mapas: um grande e dois menores lado a lado; "Ampliar" troca qual é o grande (só a ordem na tela muda: o Windy não recarrega) */
+.mapas3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mapa{padding:12px;display:flex;flex-direction:column}.mapa.grande{grid-column:1/-1;order:-1}
+.mapa-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.mapa-top h3{margin:0;font-size:16px}
+.mapa.grande .mapa-top h3{font-size:18px}.mapa.grande .ampliar{display:none}
+.ampliar{min-height:32px;padding:0 10px;font-size:13px;flex:none}
+.mapa:not(.grande) iframe{height:260px}
+.mapa:not(.grande) .tabs{gap:4px}.mapa:not(.grande) .tabs button{min-height:30px;padding:0 8px;font-size:12.5px}
+.mapa.grande .anim{max-width:calc(75vh*980/672);width:100%;margin:0 auto}.mapa.grande .sat{max-width:calc(75vh*4/3);width:100%;margin:0 auto}
+.mapa .mut.xs{margin:6px 0 0}
+@media(max-width:980px){.painel .gauges{border-left:0;padding-left:0}}
+@media(max-width:600px){.mapas3{gap:8px}.mapa{padding:8px}.mapa-top{flex-direction:column;align-items:flex-start;gap:4px}.mapa-top h3{font-size:14px}.mapa:not(.grande) iframe{height:200px}}
+.lado{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;align-items:start}
+@media(min-width:980px){#comobox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:start}#comobox>p{grid-column:1/-1}}
 @media(max-width:980px){.hero,.grid2,.sound{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.top .acts{width:100%}.top .acts button{flex:1 1 auto;padding:0 10px;font-size:14px}.rtop{gap:10px 14px}.rtop .rtemp{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 10px;width:100%}.rlinks{font-size:13.5px}.rhours{grid-template-columns:repeat(12,64px)}table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
+@media(max-width:600px){nav.jump a{padding:8px 6px;font-size:13.5px}nav.jump div{justify-content:space-between}.qbtn{width:28px;height:28px}.top .acts{width:100%}.top .acts button{flex:1 1 auto;padding:0 10px;font-size:14px}.rtop{gap:10px 14px}.rtop .rtemp{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 10px;width:100%}.rlinks{font-size:13.5px}.rhours{grid-template-columns:repeat(12,64px)}table{font-size:13px}.gauges{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:minmax(0,1fr)}.fig{height:220px}#skewt{height:520px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
@@ -177,13 +219,14 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="top">
   <div><h1 id="title">Tempo agora</h1><p id="upd" class="mut sm" style="margin:3px 0 0">Carregando…</p></div>
-  <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
+  <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnExplica" type="button" aria-pressed="false" title="Mostra ou esconde todas as explicações e legendas da página">Explicações: escondidas</button><button id="btnRefresh" type="button">Atualizar</button></div>
 </header>
 <nav class="jump" aria-label="Seções"><div>
-  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#acertos">Acertos e erros</a><a href="#como">Como calculamos</a><a href="#fontes">Fontes</a>
+  <a href="#resumo">Resumo</a><a href="#radar">Radar</a><a href="#previsao">Previsão</a><a href="#celulas">Dados técnicos</a><a href="#placar">Placar</a>
 </div></nav>
 
 <main id="conteudo" tabindex="-1">
+<!-- ANDAR 1: vai chover? (para qualquer pessoa; cabe na primeira tela do celular) -->
 <section class="band" id="resumo" aria-labelledby="resumo-h">
   <h2 class="sr-only" id="resumo-h">Resumo</h2>
   <div class="resumo">
@@ -198,109 +241,178 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="radv" id="radv"></div>
     <h3 class="rh3">Próximas 12 horas</h3>
     <div class="rhours" id="rhours"></div>
-    <div class="rrodape">
-    <p class="mut sm" id="rconf" style="margin:0"></p>
-    <p class="mut sm" id="rpluv" style="margin:6px 0 0" hidden></p>
-    <details class="rmais"><summary>Como cada número é calculado</summary><p class="mut xs rlinks"><a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-pluv">pluviômetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p></details>
+    <div class="rrodape"><p class="sm" id="rcurto"></p><button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-resumo" aria-label="Por que dizemos isso: confiança, pluviômetros e como cada número é calculado">i</button></div>
+    <div class="explica" id="ex-resumo" hidden>
+      <p class="mut sm" id="rconf" style="margin:0"></p>
+      <p class="mut sm" id="rpluv" style="margin:6px 0 0" hidden></p>
+      <p class="mut xs rlinks" style="margin:8px 0 0">Como cada número é calculado: <a href="#como-agora">chuva agora</a> · <a href="#como-frases">frases e gráfico</a> · <a href="#como-tipo">raios e tipo de chuva</a> · <a href="#como-chance">chance de chuva</a> · <a href="#como-mm">milímetros</a> · <a href="#como-pluv">pluviômetros</a> · <a href="#como-temp">temperatura e vento</a> · <a href="#como-severo">tempo severo</a> · <a href="#como-confianca">confiança</a></p>
     </div>
   </div>
 </section>
 
-<section class="band hero" id="agora" aria-labelledby="agora-h">
-  <h2 class="sr-only" id="agora-h">Agora em detalhe</h2>
-  <div class="verdict">
-    <p class="kick" id="vkick">Lendo radar, satélite e modelos…</p>
-    <div class="big" id="vbig">—</div>
-    <p class="bigsub" id="vsub"></p>
-    <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
-    <ul class="vlista" id="vtxt"></ul>
-    <ul class="sm vnarr" id="vnarr" hidden></ul>
-    <div class="chips" id="chips"></div>
+<!-- painel do meio: a mesma resposta em números (radar, chance por janela, sinais) -->
+<section class="band" id="agora" aria-labelledby="agora-h">
+ <div class="painel">
+  <div class="painel-top"><h2 class="tit" id="agora-h">Agora em detalhe <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-agora" aria-label="Explicação de agora em detalhe">?</button></h2><p class="kick" id="vkick">Lendo radar, satélite e modelos…</p></div>
+  <div class="explica" id="ex-agora" hidden>
+    <div class="leitura"><b>Como interpretar</b><p>Para saber se vai chover, observe o destaque principal (chance na próxima hora ou horário previsto de chegada) e os quadros de 1, 3, 6 e 12 horas. Quanto maior a porcentagem, maior a probabilidade de chuva no período.</p></div>
+    <div class="tecbox"><b class="tecrot">Legenda técnica</b><dl><div><dt>Chance de chuva</dt><dd>Probabilidade de cair pelo menos 0,2 mm (um chuvisco que molha o chão) dentro do período.</dd></div><div><dt>mm (milímetros)</dt><dd>Quantidade de chuva: 1 mm = 1 litro de água em cada metro quadrado.</dd></div><div><dt>dBZ</dt><dd>Força do eco no radar. 20 = chuva fraca, 30 = moderada, 40 = forte, 50 ou mais = muito forte.</dd></div><div><dt>Cenários</dt><dd>O radar empurra a chuva para a frente de várias formas (um pouco mais rápido, mais devagar, mais para um lado). Cada forma é um cenário; quanto mais concordam, mais certeza.</dd></div><div><dt>Célula</dt><dd>Um núcleo isolado de chuva forte.</dd></div></dl></div>
   </div>
-  <div><div class="gauges" id="gauges"></div><div class="leitura"><b>Como interpretar</b><p>Para saber se vai chover, observe o destaque principal (chance na próxima hora ou horário previsto de chegada) e os quadros de 1, 3, 6 e 12 horas. Quanto maior a porcentagem, maior a probabilidade de chuva no período.</p></div><details class="ajuda"><summary>Legenda técnica</summary><dl><div><dt>Chance de chuva</dt><dd>Probabilidade de cair pelo menos 0,2 mm (um chuvisco que molha o chão) dentro do período.</dd></div><div><dt>mm (milímetros)</dt><dd>Quantidade de chuva: 1 mm = 1 litro de água em cada metro quadrado.</dd></div><div><dt>dBZ</dt><dd>Força do eco no radar. 20 = chuva fraca, 30 = moderada, 40 = forte, 50 ou mais = muito forte.</dd></div><div><dt>Cenários</dt><dd>O radar empurra a chuva para a frente de várias formas (um pouco mais rápido, mais devagar, mais para um lado). Cada forma é um cenário; quanto mais concordam, mais certeza.</dd></div><div><dt>Célula</dt><dd>Um núcleo isolado de chuva forte.</dd></div></dl></details></div>
+  <div class="hero">
+    <div class="verdict">
+      <div class="big" id="vbig">—</div>
+      <p class="bigsub" id="vsub"></p>
+      <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
+      <ul class="vlista" id="vtxt"></ul>
+      <ul class="sm vnarr" id="vnarr" hidden></ul>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="gauges" id="gauges"></div>
+  </div>
+ </div>
 </section>
 
+<!-- ANDAR 2: o radar, grande, logo abaixo -->
 <section class="band" id="radar">
-  <h2>Radar, satélite e para onde a chuva vai</h2>
+  <h2 class="tit">Radar, satélite e para onde a chuva vai <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-radar" aria-label="Explicação do mapa de radar">?</button></h2>
+  <div class="explica" id="ex-radar" hidden>
+    <div class="leitura"><b>Como interpretar</b><p>Sua posição está no centro dos anéis. As manchas coloridas indicam chuva; as setas e os quadros com relógio amarelo mostram para onde ela tende a se deslocar. Manchas que avançam em direção ao centro podem atingir o local.</p></div>
+    <div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p><dl><div><dt>Relógio branco ou amarelo</dt><dd>Branco: o que o radar mediu. Amarelo: projeção, ou seja, o radar atual empurrado pelo movimento medido nos últimos 30 min.</dd></div><div><dt>Setas</dt><dd>Quanto a chuva se desloca em 1 hora.</dd></div><div><dt>Anéis</dt><dd>Distância até você: 25, 50, 100 e 150 km.</dd></div><div><dt>Satélite</dt><dd>Imagem do GOES-19, com ~30 min de atraso. GeoColor mostra a cor real; infravermelho mostra a temperatura do topo das nuvens (topos frios = nuvens altas e fortes). A detecção de nuvens crescendo usa sempre o infravermelho.</dd></div></dl></div>
+    <p class="xs" style="margin:8px 0 0"><a class="comolink" href="#como-agora">Como calculamos →</a></p>
+  </div>
   <div id="map" role="region" aria-label="Mapa de radar, satélite e projeção da chuva"></div>
   <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
   <div class="mapctl" id="layers"></div>
   <p class="rotulo">Cores do radar no mapa (força da chuva)</p><div class="legend" id="legend" aria-hidden="true"></div><div class="escala" aria-hidden="true"><span>fraca</span><span>moderada</span><span>forte</span><span>muito forte</span></div>
   <div class="satleg" id="satleg"></div>
-  <div class="leitura"><b>Como interpretar</b><p>Sua posição está no centro dos anéis. As manchas coloridas indicam chuva; as setas e os quadros com relógio amarelo mostram para onde ela tende a se deslocar. Manchas que avançam em direção ao centro podem atingir o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p><dl><div><dt>Relógio branco ou amarelo</dt><dd>Branco: o que o radar mediu. Amarelo: projeção, ou seja, o radar atual empurrado pelo movimento medido nos últimos 30 min.</dd></div><div><dt>Setas</dt><dd>Quanto a chuva se desloca em 1 hora.</dd></div><div><dt>Anéis</dt><dd>Distância até você: 25, 50, 100 e 150 km.</dd></div><div><dt>Satélite</dt><dd>Imagem do GOES-19, com ~30 min de atraso. GeoColor mostra a cor real; infravermelho mostra a temperatura do topo das nuvens (topos frios = nuvens altas e fortes). A detecção de nuvens crescendo usa sempre o infravermelho.</dd></div></dl></details>
-  <h3>Em cima de você: medido e projetado</h3>
+  <h3 class="tit">Em cima de você: medido e projetado <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-strip" aria-label="Explicação da faixa medido e projetado">?</button></h3>
+  <div class="explica" id="ex-strip" hidden>
+    <div class="chaves"><span><i class="" style="--c:#16242f"></i>sem chuva</span><span><i class="" style="--c:repeating-linear-gradient(45deg,#2b4252 0 3px,#0f1a22 3px 6px)"></i>sem estimativa</span><span><i class="borda" style="--c:#fff"></i>agora (contorno)</span><span><i class="" style="--c:rgb(255,200,0)"></i>chance: quanto mais forte o amarelo/laranja, maior</span></div>
+  </div>
   <p class="rotulo">Força da chuva sobre você</p><div class="strip" id="strip"></div><p class="rotulo">Chance de chover</p>
   <div class="prow" id="prow" title="Probabilidade de chuva por vizinhança"></div>
   <div class="saxis" id="saxis"></div>
-  <div class="chaves"><span><i class="" style="--c:#16242f"></i>sem chuva</span><span><i class="" style="--c:repeating-linear-gradient(45deg,#2b4252 0 3px,#0f1a22 3px 6px)"></i>sem estimativa</span><span><i class="borda" style="--c:#fff"></i>agora (contorno)</span><span><i class="" style="--c:rgb(255,200,0)"></i>chance: quanto mais forte o amarelo/laranja, maior</span></div><p class="mut sm" id="nowmeta"></p>
+  <p class="mut sm" id="nowmeta"></p>
 </section>
 
-<section class="band grid2" id="celulas">
-  <div class="card"><h2>Células de tempestade (≥40 dBZ) <a class="comolink" href="#como-celulas">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="leitura"><b>Como interpretar</b><p>Células são núcleos de chuva forte. Verifique a coluna “Chega?”: ela indica se algum deles tem trajetória prevista sobre o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><dl><div><dt>Célula</dt><dd>Núcleo de chuva forte visto pelo radar.</dd></div><div><dt>dBZ</dt><dd>Força do eco: 40 = forte, 50 ou mais = muito forte (pode ter granizo).</dd></div></dl></details><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
-  <div class="card"><h2>Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Indica nuvens em rápido desenvolvimento, possível início de temporal.</p><div class="leitura"><b>Como interpretar</b><p>Observe a situação atual e a distância. Núcleos a até 50 km (linhas destacadas) são os mais relevantes para o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Critério: topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><dl><div><dt>Topo</dt><dd>Temperatura do alto da nuvem. Quanto mais negativa, mais alta a nuvem.</dd></div><div><dt>Esfriou</dt><dd>Quanto o topo esfriou em 20 min. Esfriar rápido significa que a nuvem está subindo depressa.</dd></div><div><dt>Distância e área</dt><dd>Onde ela está em relação a você (N, S, L, O) e o tamanho.</dd></div></dl></details><div id="satbox"><p class="mut">Carregando…</p></div></div>
-</section>
+<!-- 3: previsão, avisos e risco -->
+<hr class="sep">
 
 <section class="band" id="previsao">
-  <h2>Previsão hora a hora (radar + 6 ensembles)</h2>
-  <p class="mut sm" style="margin:0 0 8px" id="blendnote">Primeiras horas: radar projetado. Depois: 212 rodadas de ensemble (ECMWF, AIFS, GFS, ICON, UKMO, GEM), com mais peso para os modelos que estão acertando hoje.</p>
-  <div class="leitura"><b>Como interpretar</b><p>Cada barra representa uma hora: quanto mais alta, maior a chance de chuva. A “janela seca”, abaixo do gráfico, indica o período mais favorável para atividades ao ar livre.</p></div><div class="fig" id="hourly"></div><div class="chaves"><span><i class="" style="--c:#2b6a55"></i>barra: chance abaixo de 15%</span><span><i class="" style="--c:#3b7fb0"></i>15 a 40%</span><span><i class="" style="--c:#d9b400"></i>40 a 70%</span><span><i class="" style="--c:#ff8a00"></i>70% ou mais</span><span><i class="linha" style="--c:#9fdcff"></i>linha azul: chuva esperada (mm, escala da direita)</span><span><i class="bola" style="--c:#fff"></i>ponto branco: se vier o cenário chuvoso (mm)</span><span><i class="borda" style="--c:#fff"></i>contorno branco: o radar entrou na conta</span><span><i class="trac" style="--c:#8aa2b2"></i>tracejado: 50%</span></div><p class="mut xs">Toque ou passe o mouse numa barra para ver os números da hora.</p>
-  <p class="lead" id="drywin" style="font-size:16px"></p>
-  <div class="grid2">
-    <div class="card"><h3 style="margin-top:0">Quem está acertando hoje</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Previu</dt><dd>Quanto o modelo disse que ia chover nas últimas horas.</dd></div><div><dt>Resultado</dt><dd>Comparação com o que o radar mediu.</dd></div><div><dt>Peso</dt><dd>Quanto o modelo conta na previsão do painel: ×1 é o normal, acima conta mais, abaixo conta menos. Um traço indica que não há peso ajustado.</dd></div></dl></details><p class="mut sm" style="margin:0 0 8px">Chuva prevista por cada modelo × chuva medida pelo radar num raio de 15 km, no mesmo intervalo.</p><div class="scroll" id="verif"><p class="mut">Carregando…</p></div></div>
-    <div class="card"><h3 style="margin-top:0">Ensembles por centro</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Ensemble</dt><dd>O mesmo modelo rodado várias vezes com pequenas diferenças. Se muitas rodadas trazem chuva, a chance é alta.</dd></div><div><dt>Número ao lado do nome</dt><dd>Quantidade de rodadas e, depois do ×, o peso na previsão.</dd></div><div><dt>0–3h, 3–6h…</dt><dd>Chance de chover em cada intervalo a partir de agora.</dd></div><div><dt>24h (mediana)</dt><dd>Total de chuva do cenário do meio em 24 horas.</dd></div></dl></details><p class="mut sm" style="margin:0 0 8px">Chance de chover (≥0,2 mm) em cada janela, por família de modelos.</p><div class="scroll" id="ensfam"><p class="mut">Carregando…</p></div></div>
+  <h2 class="tit">Previsão hora a hora (radar + 6 ensembles) <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-previsao" aria-label="Explicação do gráfico hora a hora">?</button></h2>
+  <div class="explica" id="ex-previsao" hidden>
+    <p class="mut sm" style="margin:0 0 8px" id="blendnote">Primeiras horas: radar projetado. Depois: 212 rodadas de ensemble (ECMWF, AIFS, GFS, ICON, UKMO, GEM), com mais peso para os modelos que estão acertando hoje.</p>
+    <div class="leitura"><b>Como interpretar</b><p>Cada barra representa uma hora: quanto mais alta, maior a chance de chuva. A “janela seca”, abaixo do gráfico, indica o período mais favorável para atividades ao ar livre.</p></div>
+    <div class="chaves"><span><i class="" style="--c:#2b6a55"></i>barra: chance abaixo de 15%</span><span><i class="" style="--c:#3b7fb0"></i>15 a 40%</span><span><i class="" style="--c:#d9b400"></i>40 a 70%</span><span><i class="" style="--c:#ff8a00"></i>70% ou mais</span><span><i class="linha" style="--c:#9fdcff"></i>linha azul: chuva esperada (mm, escala da direita)</span><span><i class="bola" style="--c:#fff"></i>ponto branco: se vier o cenário chuvoso (mm)</span><span><i class="borda" style="--c:#fff"></i>contorno branco: o radar entrou na conta</span><span><i class="trac" style="--c:#8aa2b2"></i>tracejado: 50%</span></div><p class="mut xs" style="margin:0">Toque ou passe o mouse numa barra para ver os números da hora.</p>
+    <p class="xs" style="margin:8px 0 0"><a class="comolink" href="#como-chance">Como calculamos →</a></p>
   </div>
-  <h3>Cada modelo, hora a hora (mm)</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Linhas</dt><dd>Cada linha é um modelo de previsão (um programa de um centro meteorológico). IA = modelo feito com inteligência artificial.</dd></div><div><dt>Cores</dt><dd>Quanto mais azul, mais chuva naquela hora.</dd></div><div><dt>12h e 24h</dt><dd>Total somado no período.</dd></div><div><dt>Trovoada?</dt><dd>Se o modelo indica trovoada nas próximas 12 horas.</dd></div></dl></details>
-  <div class="scroll" id="models"><p class="mut">Carregando…</p></div>
+  <div class="fig" id="hourly"></div>
+  <p class="lead" id="drywin" style="font-size:16px"></p>
+  <p class="xs mut" style="margin:0"><a href="#modelos">Ver cada modelo, um a um ↓</a></p>
 </section>
 
-<section class="band" id="placar">
-  <h2>Placar: quem acerta e quem erra</h2>
-  <p class="mut sm" style="margin:0 0 8px">Um robô (GitHub Actions, de hora em hora) guarda o que cada fonte previu, compara com a chuva que caiu de verdade em <b>Campo Mourão/PR e arredores</b> (estações do INMET, pluviômetros do CEMADEN quando disponíveis e radar) e ajusta sozinho o peso de cada modelo e a calibração das chances deste painel.</p>
-  <div class="leitura"><b>Como interpretar</b><p>Esta seção mede a confiabilidade das previsões. Não é necessária para saber se vai chover; na tabela, quanto maior a nota, melhor o desempenho da fonte.</p></div><details class="ajuda"><summary>Legenda técnica</summary><dl><div><dt>Nota</dt><dd>Compara a fonte com um chute baseado só na frequência média de chuva. 0 = igual ao chute; 100 = perfeito; negativa = pior que o chute.</dd></div><div><dt>Acertou chove/não</dt><dd>De todas as horas, em quantas acertou se chovia ou não. Como a maioria das horas é seca, esse número costuma ser alto.</dd></div><div><dt>Viu a chuva</dt><dd>Das horas em que choveu, quantas foram previstas. Quanto maior, melhor.</dd></div><div><dt>Alarme falso</dt><dd>Das vezes em que disse que ia chover, quantas não choveu. Quanto menor, melhor.</dd></div><div><dt>Erro (mm)</dt><dd>Diferença média entre a chuva prevista e a que caiu.</dd></div><div><dt>Tendência</dt><dd>Se a fonte costuma errar para mais ou para menos.</dd></div><div><dt>Casos</dt><dd>Quantas horas entraram na conta.</dd></div><div><dt>Prazo (0-6 h…)</dt><dd>Com quanta antecedência a previsão foi feita.</dd></div><div><dt>Calibração</dt><dd>Correção aplicada às chances para que 30% signifique chover em cerca de 30% das vezes.</dd></div></dl></details><div id="placarbox"><p class="mut">Carregando…</p></div>
+<section class="band grid2" id="oficial">
+  <div class="card"><h2>Avisos oficiais (INMET)</h2><div id="alerts"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h3 style="margin-top:0">Previsão do INMET para o município</h3><div id="inmetprev"></div></div>
 </section>
 
 <section class="band" id="severo">
   <h2>Risco de tempo severo (indicativo) <a class="comolink" href="#como-severo">como calculamos</a></h2>
   <div class="grid3" id="risks"></div>
-  <h3>Parâmetros nas próximas 24h (GFS, calculados aqui)</h3>
-  <p class="mut sm" style="margin:0 0 8px">Os quadros acima resumem cada risco como baixo, moderado ou alto. A tabela abaixo detalha os parâmetros por horário: cores mais próximas do vermelho indicam condição mais favorável.</p><div class="chaves"><span><i class="" style="--c:rgba(255,212,0,.5)"></i>pouco favorável</span><span><i class="" style="--c:rgba(255,138,0,.7)"></i>favorável</span><span><i class="" style="--c:rgba(255,59,59,.8)"></i>muito favorável</span></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p><dl><div><dt>CAPE (MLCAPE, MUCAPE), em J/kg</dt><dd>Energia disponível para a nuvem subir. ML usa o ar perto do chão misturado; MU usa a camada mais instável.</dd></div><div><dt>CIN (MLCIN)</dt><dd>Inibição convectiva: energia que dificulta o início das nuvens. Quanto mais negativo, maior a inibição.</dd></div><div><dt>LI</dt><dd>Índice de instabilidade: quanto mais negativo, mais instável.</dd></div><div><dt>Cisalhamento 0–6 km, em nós (kt)</dt><dd>Mudança do vento com a altura. Alto = tempestades mais organizadas e duradouras.</dd></div><div><dt>SRH 0–3 km (LM)</dt><dd>Giro disponível para a tempestade, calculado para o movimento left-mover de Bunkers (Hemisfério Sul). Quanto mais negativo, mais favorável a supercélula (tempestade que gira).</dd></div><div><dt>SCP</dt><dd>Índice combinado de supercélula.</dd></div><div><dt>SHIP</dt><dd>Índice de granizo grande: acima de 1 favorece pedras de 5 cm ou mais.</dd></div><div><dt>Água precipitável (mm)</dt><dd>Toda a umidade acima de você: quanto mais, maior o potencial de chuva volumosa.</dd></div><div><dt>Isoterma 0 °C (m)</dt><dd>Altura onde o ar chega a 0 °C. Mais baixa, o granizo derrete menos até o chão.</dd></div><div><dt>K</dt><dd>Índice de potencial para temporais.</dd></div></dl></details>
+  <p class="xs mut" style="margin:10px 0 0"><a href="#parametros">Ver os parâmetros hora a hora ↓</a></p>
+</section>
+
+<!-- 4: dados técnicos -->
+<hr class="sep">
+
+
+<section class="band grid2" id="celulas">
+  <div class="card"><h2 class="tit">Células de tempestade (≥40 dBZ) <a class="comolink" href="#como-celulas">como?</a> <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-celulas" aria-label="Explicação da tabela de células">?</button></h2>
+    <div class="explica" id="ex-celulas" hidden><div class="leitura"><b>Como interpretar</b><p>Células são núcleos de chuva forte. Verifique a coluna “Chega?”: ela indica se algum deles tem trajetória prevista sobre o local.</p></div><div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><dl><div><dt>Célula</dt><dd>Núcleo de chuva forte visto pelo radar.</dd></div><div><dt>dBZ</dt><dd>Força do eco: 40 = forte, 50 ou mais = muito forte (pode ter granizo).</dd></div></dl></div></div>
+    <div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2 class="tit">Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a> <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-satcresce" aria-label="Explicação das nuvens crescendo rápido">?</button></h2>
+    <div class="explica" id="ex-satcresce" hidden><p class="mut sm" style="margin:0 0 8px">Indica nuvens em rápido desenvolvimento, possível início de temporal.</p><div class="leitura"><b>Como interpretar</b><p>Observe a situação atual e a distância. Núcleos a até 50 km (linhas destacadas) são os mais relevantes para o local.</p></div><div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Critério: topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><dl><div><dt>Topo</dt><dd>Temperatura do alto da nuvem. Quanto mais negativa, mais alta a nuvem.</dd></div><div><dt>Esfriou</dt><dd>Quanto o topo esfriou em 20 min. Esfriar rápido significa que a nuvem está subindo depressa.</dd></div><div><dt>Distância e área</dt><dd>Onde ela está em relação a você (N, S, L, O) e o tamanho.</dd></div></dl></div></div>
+    <div id="satbox"><p class="mut">Carregando…</p></div></div>
+</section>
+
+<section class="band" id="modelos">
+  <h2>Cada modelo, um a um</h2>
+  <div class="grid2">
+    <div class="card"><h3 class="tit" style="margin-top:0">Quem está acertando hoje <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-verif" aria-label="Como ler: quem está acertando hoje">?</button></h3>
+      <div class="explica" id="ex-verif" hidden><p class="mut sm" style="margin:0 0 8px">Chuva prevista por cada modelo × chuva medida pelo radar num raio de 15 km, no mesmo intervalo.</p><div class="tecbox"><b class="tecrot">Como ler</b><dl><div><dt>Previu</dt><dd>Quanto o modelo disse que ia chover nas últimas horas.</dd></div><div><dt>Resultado</dt><dd>Comparação com o que o radar mediu.</dd></div><div><dt>Peso</dt><dd>Quanto o modelo conta na previsão do painel: ×1 é o normal, acima conta mais, abaixo conta menos. Um traço indica que não há peso ajustado.</dd></div></dl></div></div>
+      <div class="scroll" id="verif"><p class="mut">Carregando…</p></div></div>
+    <div class="card"><h3 class="tit" style="margin-top:0">Ensembles por centro <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-ensfam" aria-label="Como ler: ensembles por centro">?</button></h3>
+      <div class="explica" id="ex-ensfam" hidden><p class="mut sm" style="margin:0 0 8px">Chance de chover (≥0,2 mm) em cada janela, por família de modelos.</p><div class="tecbox"><b class="tecrot">Como ler</b><dl><div><dt>Ensemble</dt><dd>O mesmo modelo rodado várias vezes com pequenas diferenças. Se muitas rodadas trazem chuva, a chance é alta.</dd></div><div><dt>Número ao lado do nome</dt><dd>Quantidade de rodadas e, depois do ×, o peso na previsão.</dd></div><div><dt>0–3h, 3–6h…</dt><dd>Chance de chover em cada intervalo a partir de agora.</dd></div><div><dt>24h (mediana)</dt><dd>Total de chuva do cenário do meio em 24 horas.</dd></div></dl></div></div>
+      <div class="scroll" id="ensfam"><p class="mut">Carregando…</p></div></div>
+  </div>
+  <details class="ajuda dobra2" data-dobra="models"><summary>Cada modelo, hora a hora (mm)</summary><div>
+    <p class="tit" style="margin:4px 0 8px">Tabela com a chuva de cada modelo em cada hora <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-models" aria-label="Como ler: cada modelo hora a hora">?</button></p>
+    <div class="explica" id="ex-models" hidden><div class="tecbox" style="border:0;margin:0;padding:0"><b class="tecrot">Como ler</b><dl><div><dt>Linhas</dt><dd>Cada linha é um modelo de previsão (um programa de um centro meteorológico). IA = modelo feito com inteligência artificial.</dd></div><div><dt>Cores</dt><dd>Quanto mais azul, mais chuva naquela hora.</dd></div><div><dt>12h e 24h</dt><dd>Total somado no período.</dd></div><div><dt>Trovoada?</dt><dd>Se o modelo indica trovoada nas próximas 12 horas.</dd></div></dl></div></div>
+    <div class="scroll" id="models"><p class="mut">Carregando…</p></div></div></details>
+</section>
+
+<section class="band lado" id="estacoes">
+  <div class="card"><h2 class="tit">Estações ao redor (última hora) <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-estacoes" aria-label="Explicação da tabela de estações">?</button></h2>
+    <div class="explica" id="ex-estacoes" hidden><p class="mut sm" style="margin:0">Rede automática do INMET. Linhas azuis: choveu na última hora.</p></div>
+    <div class="scroll" id="stations"><p class="mut">Carregando…</p></div></div>
+  <div class="card" id="pluvbox" hidden><h3 class="tit" id="pluvtit" style="scroll-margin-top:70px;margin-top:0"><span id="pluvnome">Pluviômetros (CEMADEN e ANA)</span> <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-pluv" aria-label="Explicação da tabela de pluviômetros">?</button></h3>
+      <div class="explica" id="ex-pluv" hidden><p class="mut sm" style="margin:0">Chuva de cada hora fechada, lida pelo robô (chega com 1 a 1,5 h de atraso). "Valor usado" = o do meio entre os aparelhos (com 2, a média); (x) = fora da conta por parecer travado em zero. <a class="comolink" href="#como-pluv">como?</a></p></div>
+      <div class="scroll" id="pluv"></div></div>
+</section>
+
+<section class="band" id="parametros">
+  <h2 class="tit">Parâmetros nas próximas 24h (GFS, calculados aqui) <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-parametros" aria-label="Explicação da tabela de parâmetros">?</button></h2>
+  <div class="explica" id="ex-parametros" hidden>
+    <p class="mut sm" style="margin:0 0 8px">Os quadros de risco de tempo severo, mais acima, resumem cada risco como baixo, moderado ou alto. A tabela abaixo detalha os parâmetros por horário: cores mais próximas do vermelho indicam condição mais favorável.</p><div class="chaves"><span><i class="" style="--c:rgba(255,212,0,.5)"></i>pouco favorável</span><span><i class="" style="--c:rgba(255,138,0,.7)"></i>favorável</span><span><i class="" style="--c:rgba(255,59,59,.8)"></i>muito favorável</span></div>
+    <div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p><dl><div><dt>CAPE (MLCAPE, MUCAPE), em J/kg</dt><dd>Energia disponível para a nuvem subir. ML usa o ar perto do chão misturado; MU usa a camada mais instável.</dd></div><div><dt>CIN (MLCIN)</dt><dd>Inibição convectiva: energia que dificulta o início das nuvens. Quanto mais negativo, maior a inibição.</dd></div><div><dt>LI</dt><dd>Índice de instabilidade: quanto mais negativo, mais instável.</dd></div><div><dt>Cisalhamento 0–6 km, em nós (kt)</dt><dd>Mudança do vento com a altura. Alto = tempestades mais organizadas e duradouras.</dd></div><div><dt>SRH 0–3 km (LM)</dt><dd>Giro disponível para a tempestade, calculado para o movimento left-mover de Bunkers (Hemisfério Sul). Quanto mais negativo, mais favorável a supercélula (tempestade que gira).</dd></div><div><dt>SCP</dt><dd>Índice combinado de supercélula.</dd></div><div><dt>SHIP</dt><dd>Índice de granizo grande: acima de 1 favorece pedras de 5 cm ou mais.</dd></div><div><dt>Água precipitável (mm)</dt><dd>Toda a umidade acima de você: quanto mais, maior o potencial de chuva volumosa.</dd></div><div><dt>Isoterma 0 °C (m)</dt><dd>Altura onde o ar chega a 0 °C. Mais baixa, o granizo derrete menos até o chão.</dd></div><div><dt>K</dt><dd>Índice de potencial para temporais.</dd></div></dl></div>
+    <p class="xs" style="margin:8px 0 0"><a class="comolink" href="#como-severo">Como calculamos →</a></p>
+  </div>
   <div class="scroll" id="sevtab"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="sondagem">
-  <h2>Sondagem prevista (Skew-T)</h2>
-  <div class="leitura"><b>Como interpretar</b><p>Perfil previsto da atmosfera sobre o local, do solo à alta altitude. Para uma conclusão rápida, basta a avaliação abaixo, que indica se há condições para tempestades. Os gráficos e valores são o detalhamento técnico.</p></div>
+  <h2 class="tit">Sondagem prevista (Skew-T) <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-sondagem" aria-label="Explicação da sondagem e de como ler os gráficos">?</button></h2>
+  <div class="explica" id="ex-sondagem" hidden>
+    <div class="leitura"><b>Como interpretar</b><p>Perfil previsto da atmosfera sobre o local, do solo à alta altitude. Para uma conclusão rápida, basta a avaliação abaixo, que indica se há condições para tempestades. Os gráficos e valores são o detalhamento técnico.</p></div>
+    <div class="tecbox"><b class="tecrot">Como ler os gráficos</b><ol class="passos">
+      <li><b>Skew-T:</b> o eixo vertical é a altitude, expressa em pressão (hPa): 500 hPa fica a cerca de 5,5 km e 200 hPa a cerca de 12 km. As linhas inclinadas indicam a temperatura.</li>
+      <li><b>Temperatura e ponto de orvalho:</b> linhas próximas indicam ar úmido, favorável a nuvens; linhas afastadas, ar seco.</li>
+      <li><b>Parcela e CAPE:</b> a linha tracejada representa uma porção de ar em ascensão. A área laranja é a energia disponível: quanto maior, mais intensa pode ser a convecção.</li>
+      <li><b>LCL, LFC e EL:</b> base da nuvem, nível a partir do qual o ar sobe livremente e nível onde a ascensão cessa.</li>
+      <li><b>Hodógrafo:</b> a distância ao centro é a velocidade do vento, em nós (1 nó ≈ 1,85 km/h); os rótulos indicam a altura. Traçados longos e curvos indicam forte variação do vento, que favorece tempestades organizadas.</li>
+    </ol></div>
+    <p class="rotulo">Skew-T</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>temperatura</span><span><i class="linha" style="--c:#3ddc97"></i>ponto de orvalho (umidade)</span><span><i class="trac" style="--c:#fff"></i>parcela de camada misturada, 100 hPa</span><span><i class="linha" style="--c:#ffd400"></i>parcela mais instável</span><span><i class="" style="--c:#ff8a00"></i>área laranja: CAPE (energia)</span></div><p class="rotulo">Hodógrafo (vento de 0 a 10 km)</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>0–1 km</span><span><i class="linha" style="--c:#ff8a00"></i>1–3 km</span><span><i class="linha" style="--c:#3ddc97"></i>3–6 km</span><span><i class="linha" style="--c:#38a8ff"></i>6–10 km</span></div>
+    <div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Vermelho: temperatura. Verde: ponto de orvalho. Branco tracejado: parcela de camada misturada (100 hPa); amarelo: parcela mais instável; área laranja: CAPE. Hodógrafo: vento de 0 a 10 km (vermelho 0–1, laranja 1–3, verde 3–6, azul 6–10 km); LM = movimento de supercélula favorecido no Hemisfério Sul.</p><dl><div><dt>Para que serve</dt><dd>Mostra como estão a temperatura, a umidade e o vento em cada altura. Quando as linhas vermelha e verde ficam juntas, o ar está úmido ali.</dd></div><div><dt>LM</dt><dd>Movimento de supercélula favorecido no Hemisfério Sul.</dd></div></dl></div>
+  </div>
   <div id="sresumo"></div>
-  <details class="ajuda"><summary>Como ler os gráficos</summary><div><ol class="passos">
-    <li><b>Skew-T:</b> o eixo vertical é a altitude, expressa em pressão (hPa): 500 hPa fica a cerca de 5,5 km e 200 hPa a cerca de 12 km. As linhas inclinadas indicam a temperatura.</li>
-    <li><b>Temperatura e ponto de orvalho:</b> linhas próximas indicam ar úmido, favorável a nuvens; linhas afastadas, ar seco.</li>
-    <li><b>Parcela e CAPE:</b> a linha tracejada representa uma porção de ar em ascensão. A área laranja é a energia disponível: quanto maior, mais intensa pode ser a convecção.</li>
-    <li><b>LCL, LFC e EL:</b> base da nuvem, nível a partir do qual o ar sobe livremente e nível onde a ascensão cessa.</li>
-    <li><b>Hodógrafo:</b> a distância ao centro é a velocidade do vento, em nós (1 nó ≈ 1,85 km/h); os rótulos indicam a altura. Traçados longos e curvos indicam forte variação do vento, que favorece tempestades organizadas.</li>
-  </ol></div></details>
   <p class="rotulo">Escolha o modelo e arraste a barra para ver outra hora</p>
   <div class="ctl"><select id="smodel" aria-label="Modelo da sondagem"><option value="gfs">GFS (21 níveis)</option><option value="ecmwf">ECMWF (12 níveis)</option></select><input type="range" id="shour" min="0" max="24" value="0" aria-label="Hora da sondagem"><span id="shlab" class="num" style="font-size:20px;font-weight:700">—</span></div>
   <div class="sound">
     <div class="card" style="padding:8px"><div class="fig" id="skewt"></div></div>
-    <div><div class="card" style="padding:8px"><div class="fig" id="hodo"></div></div><div class="kv" id="sparams" style="margin-top:12px"></div></div>
+    <div><div class="card" style="padding:8px"><div class="fig" id="hodo"></div></div><details class="ajuda dobra2" data-dobra="sparams"><summary>Índices e níveis do perfil (CAPE, LCL, cisalhamento…)</summary><div class="kv" id="sparams"></div></details></div>
   </div>
-  <p class="rotulo">Skew-T</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>temperatura</span><span><i class="linha" style="--c:#3ddc97"></i>ponto de orvalho (umidade)</span><span><i class="trac" style="--c:#fff"></i>parcela de camada misturada, 100 hPa</span><span><i class="linha" style="--c:#ffd400"></i>parcela mais instável</span><span><i class="" style="--c:#ff8a00"></i>área laranja: CAPE (energia)</span></div><p class="rotulo">Hodógrafo (vento de 0 a 10 km)</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>0–1 km</span><span><i class="linha" style="--c:#ff8a00"></i>1–3 km</span><span><i class="linha" style="--c:#3ddc97"></i>3–6 km</span><span><i class="linha" style="--c:#38a8ff"></i>6–10 km</span></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Vermelho: temperatura. Verde: ponto de orvalho. Branco tracejado: parcela de camada misturada (100 hPa); amarelo: parcela mais instável; área laranja: CAPE. Hodógrafo: vento de 0 a 10 km (vermelho 0–1, laranja 1–3, verde 3–6, azul 6–10 km); LM = movimento de supercélula favorecido no Hemisfério Sul.</p><dl><div><dt>Para que serve</dt><dd>Mostra como estão a temperatura, a umidade e o vento em cada altura. Quando as linhas vermelha e verde ficam juntas, o ar está úmido ali.</dd></div><div><dt>LM</dt><dd>Movimento de supercélula favorecido no Hemisfério Sul.</dd></div></dl></details>
-</section>
-
-<section class="band grid2" id="oficial">
-  <div class="card"><h2>Avisos oficiais (INMET)</h2><div id="alerts"><p class="mut">Carregando…</p></div><h3>Previsão do INMET para o município</h3><div id="inmetprev"></div></div>
-  <div class="card"><h2>Estações ao redor (última hora)</h2><p class="mut sm" style="margin:0 0 8px">Rede automática do INMET. Linhas azuis: choveu na última hora.</p><div class="scroll" id="stations"><p class="mut">Carregando…</p></div>
-    <div id="pluvbox" hidden><h3 id="pluvtit" style="scroll-margin-top:70px">Pluviômetros (CEMADEN e ANA)</h3><p class="mut sm" style="margin:0 0 8px">Chuva de cada hora fechada, lida pelo robô (chega com 1 a 1,5 h de atraso). "Valor usado" = o do meio entre os aparelhos (com 2, a média); (x) = fora da conta por parecer travado em zero. <a class="comolink" href="#como-pluv">como?</a></p><div class="scroll" id="pluv"></div></div></div>
 </section>
 
 <section class="band" id="mapas">
   <h2>Mais mapas</h2>
-  <div class="tabs" id="wtabs" role="group" aria-label="Camada do Windy"></div>
-  <iframe id="wframe" title="Mapa Windy" loading="lazy" referrerpolicy="no-referrer"></iframe>
-  <div class="grid2" style="margin-top:16px">
-    <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar" role="img" aria-label="Animação do mosaico de radar do Simepar (Paraná)"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
-    <div class="card"><h3 style="margin-top:0">GOES-19 infravermelho (Sul da América do Sul)</h3><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
+  <div class="mapas3" id="mapas3">
+    <div class="card mapa grande" data-mapa="windy"><div class="mapa-top"><h3>Windy</h3><button class="ampliar" type="button" data-amplia="windy" aria-label="Ver o mapa do Windy grande">Ampliar</button></div><div class="tabs" id="wtabs" role="group" aria-label="Camada do Windy"></div><iframe id="wframe" title="Mapa Windy" loading="lazy" referrerpolicy="no-referrer"></iframe></div>
+    <div class="card mapa" data-mapa="simepar"><div class="mapa-top"><h3>Mosaico Simepar (Paraná)</h3><button class="ampliar" type="button" data-amplia="simepar" aria-label="Ver o mosaico do Simepar grande">Ampliar</button></div><div class="anim" id="simepar" role="img" aria-label="Animação do mosaico de radar do Simepar (Paraná)"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
+    <div class="card mapa" data-mapa="goes"><div class="mapa-top"><h3>GOES-19 infravermelho (Sul da América do Sul)</h3><button class="ampliar" type="button" data-amplia="goes" aria-label="Ver o satélite GOES-19 grande">Ampliar</button></div><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
   </div>
+</section>
+
+<!-- 5: placar, métodos e fontes -->
+<hr class="sep">
+
+<section class="band" id="placar">
+  <h2 class="tit">Placar: quem acerta e quem erra <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-placar" aria-label="Explicação do placar">?</button></h2>
+  <div class="explica" id="ex-placar" hidden>
+    <p class="mut sm" style="margin:0 0 8px">Um robô (GitHub Actions, de hora em hora) guarda o que cada fonte previu, compara com a chuva que caiu de verdade em <b>Campo Mourão/PR e arredores</b> (estações do INMET, pluviômetros do CEMADEN quando disponíveis e radar) e ajusta sozinho o peso de cada modelo e a calibração das chances deste painel.</p>
+    <div class="leitura"><b>Como interpretar</b><p>Esta seção mede a confiabilidade das previsões. Não é necessária para saber se vai chover; na tabela, quanto maior a nota, melhor o desempenho da fonte.</p></div>
+    <div class="tecbox"><b class="tecrot">Legenda técnica</b><dl><div><dt>Nota</dt><dd>Compara a fonte com um chute baseado só na frequência média de chuva. 0 = igual ao chute; 100 = perfeito; negativa = pior que o chute.</dd></div><div><dt>Acertou chove/não</dt><dd>De todas as horas, em quantas acertou se chovia ou não. Como a maioria das horas é seca, esse número costuma ser alto.</dd></div><div><dt>Viu a chuva</dt><dd>Das horas em que choveu, quantas foram previstas. Quanto maior, melhor.</dd></div><div><dt>Alarme falso</dt><dd>Das vezes em que disse que ia chover, quantas não choveu. Quanto menor, melhor.</dd></div><div><dt>Erro (mm)</dt><dd>Diferença média entre a chuva prevista e a que caiu.</dd></div><div><dt>Tendência</dt><dd>Se a fonte costuma errar para mais ou para menos.</dd></div><div><dt>Casos</dt><dd>Quantas horas entraram na conta.</dd></div><div><dt>Prazo (0-6 h…)</dt><dd>Com quanta antecedência a previsão foi feita.</dd></div><div><dt>Calibração</dt><dd>Correção aplicada às chances para que 30% signifique chover em cerca de 30% das vezes.</dd></div></dl></div>
+  </div>
+  <div id="placarbox"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="acertos">

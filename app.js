@@ -75,8 +75,9 @@ function renderGrafico(N) {
   const xa = X(N.time); g += `<line x1="${xa}" x2="${xa}" y1="${top - 6}" y2="${base}" stroke="#fff" stroke-width="1.5"/><text x="${xa + 4}" y="${top + 2}" fill="#fff" font-size="11" font-weight="700">${estreito ? 'agora' : 'radar das ' + fmtT(N.time)}</text>`;
   const xr = X(N.time + 60 * 60000); g += `<text x="${xr + 4}" y="${top + 2}" fill="#8aa2b2" font-size="11">${estreito ? 'menos certeza' : 'depois de 1 h: menos certeza'}</text><line x1="${xr}" x2="${xr}" y1="${top - 6}" y2="${base}" stroke="#8aa2b2" stroke-dasharray="2 3"/>`;
   for (let m = -60; m <= 120; m += 30) g += `<text x="${X(N.time + m * 60000)}" y="${H - 14}" fill="#8aa2b2" font-size="12" text-anchor="${m === -60 ? 'start' : m === 120 ? 'end' : 'middle'}">${fmtT(N.time + m * 60000)}</text>`;
-  el.innerHTML = `<h3 class="rh3">Força da chuva aqui: última hora e próximas 2 horas</h3><svg viewBox="0 0 ${W} ${H - 4}" role="img" aria-label="Gráfico da força da chuva no ponto, medida na última hora e prevista para as próximas 2 horas">${g}</svg>`
-    + `<p class="mut xs" style="margin:2px 0 0">À esquerda da linha branca: medido pelo radar. À direita: previsão pelo movimento da chuva (o que está no meio de 36 cenários). O radar não vê chuva nascendo nem morrendo. <a class="comolink" href="#como-frases">como?</a></p>`;
+  el.innerHTML = `<h3 class="rh3 tit">Força da chuva aqui: última hora e próximas 2 horas ${qbtn('ex-rgraf', 'Explicação do gráfico da força da chuva')}</h3>`
+    + explica('ex-rgraf', `<p class="mut xs" style="margin:0">À esquerda da linha branca: medido pelo radar. À direita: previsão pelo movimento da chuva (o que está no meio de 36 cenários). O radar não vê chuva nascendo nem morrendo. <a class="comolink" href="#como-frases">como?</a></p>`)
+    + `<svg viewBox="0 0 ${W} ${H - 4}" role="img" aria-label="Gráfico da força da chuva no ponto, medida na última hora e prevista para as próximas 2 horas">${g}</svg>`;
 }
 const fmtHH = ms => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: S.tz, hour: '2-digit' }).slice(0, 2) + 'h';
 const ep = (t, off) => Date.parse(t + ':00Z') - off * 1000;
@@ -391,6 +392,7 @@ function renderResumo() {
   if (!$('rpluv').hidden) { const h6 = PV.horas.filter(h => uh.t - h.t < 6 * 3600000), s6 = h6.reduce((a, h) => a + h.mm, 0), n = uh.est.filter(e => !e.fora).length;
     $('rpluv').innerHTML = `Pluviômetros de ${esc(PV.ponto.nome)}: <b>${f1(uh.mm)} mm</b> entre ${fmtHH(uh.t - 3600000)} e ${fmtHH(uh.t)}` + (n === 2 ? ' (média de 2 aparelhos)' : n > 2 ? ` (valor do meio entre ${n} aparelhos)` : '') + `; ${f1(s6)} mm em ${h6.length} hora${h6.length === 1 ? '' : 's'} medida${h6.length === 1 ? '' : 's'} das últimas 6. <a href="#pluvtit">Ver cada um</a> · <a class="comolink" href="#como-pluv">como?</a>`; }
   // confiança: quanto mais longe de 50%, mais os modelos concordam
+  const curto = []; // rodapé numa linha só; o texto inteiro fica no (i)
   if (H.length) {
     const c = H.slice(0, 12).reduce((a, h) => a + Math.abs(h.p - .5) * 2, 0) / Math.min(12, H.length);
     const [lv, tx] = c >= .65 ? ['alta', 'os modelos concordam entre si'] : c >= .35 ? ['média', 'há alguma divergência entre os modelos'] : ['baixa', 'os modelos discordam; vale acompanhar o radar'];
@@ -399,6 +401,9 @@ function renderResumo() {
     $('rconf').innerHTML = `Confiança da previsão: <b>${lv}</b> — ${tx} (<a class="comolink" href="#como-confianca">como?</a>).` + (!P && S.placar ? ` <a href="#placar">Placar de acertos</a> (medido em ${ROBO.nome}/PR, longe daqui).`
       : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva: por isso o número é alto). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
+  if (H.length) curto.push(`Confiança: <b>${$('rconf').querySelector('b').textContent}</b>`);
+  if (!$('rpluv').hidden) curto.push(`Pluviômetros: <b>${f1(uh.mm)} mm</b> entre ${fmtHH(uh.t - 3600000)} e ${fmtHH(uh.t)}`);
+  $('rcurto').innerHTML = curto.length ? curto.join(' · ') : 'Por que dizemos isso e como cada número é calculado';
 }
 
 /* F. Idade dos produtos do robô. O robô é disparado pelo Mac do dono (robo/mac): se o Mac dorme, satélite, raios e
@@ -757,6 +762,30 @@ const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais esta
 // (o ontoggle inline antigo procurava ABERTO no escopo global, que não existe: dava ReferenceError e nunca lembrava)
 const dobra = (k, titulo, html) => `<details class="ajuda" data-dobra="${k}" ${ABERTO[k] ? 'open' : ''}><summary>${titulo}</summary><div>${html}</div></details>`;
 document.addEventListener('toggle', e => { const k = e.target && e.target.dataset && e.target.dataset.dobra; if (k) ABERTO[k] = e.target.open; }, true); // "toggle" não sobe: escuta na captura
+// Desenhos que medem a largura da caixa: dentro de um bloco fechado ela mede 0, então redesenha ao abrir.
+document.addEventListener('toggle', e => { const d = e.target; if (!d.open || !d.querySelector) return;
+  if (d.querySelector('#calfig') && S.placar) try { drawCal($('calfig'), S.placar.calibracao); } catch (er) {} }, true);
+
+/* Explicações: cada bloco tem um botão "?" (aria-controls = painel .explica) que mostra o "Como interpretar" e a legenda
+   técnica juntos; tudo começa fechado. A chave "Explicações" do topo abre ou fecha todas e fica guardada no aparelho.
+   EXP[id] guarda a escolha de cada painel (vale também para os que o JS redesenha, como o do gráfico do Resumo). */
+let EXP_TODAS = false; try { EXP_TODAS = localStorage.getItem('explicacoes') === '1'; } catch (e) {}
+const EXP = {};
+function expAberta(id) { return id in EXP ? EXP[id] : EXP_TODAS; }
+function setExplica(b, on) { const p = document.getElementById(b.getAttribute('aria-controls')); if (!p) return; p.hidden = !on; b.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+function aplicaExplica(root) { (root || document).querySelectorAll('.qbtn[aria-controls]').forEach(b => setExplica(b, expAberta(b.getAttribute('aria-controls')))); }
+function qbtn(id, rotulo) { return `<button class="qbtn" type="button" aria-expanded="${expAberta(id)}" aria-controls="${id}" aria-label="${rotulo}">?</button>`; }
+function explica(id, html) { return `<div class="explica" id="${id}"${expAberta(id) ? '' : ' hidden'}>${html}</div>`; }
+function marcaExplicaTodas() { const b = $('btnExplica'); if (!b) return; b.textContent = EXP_TODAS ? 'Explicações: à mostra' : 'Explicações: escondidas'; b.setAttribute('aria-pressed', EXP_TODAS ? 'true' : 'false'); b.classList.toggle('on', EXP_TODAS); }
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.qbtn[aria-controls]'); if (!b) return;
+  const id = b.getAttribute('aria-controls'), on = b.getAttribute('aria-expanded') !== 'true'; EXP[id] = on; setExplica(b, on); });
+// Link para algo dentro de um bloco fechado (ex.: "Ver cada um" dos pluviômetros): abre o caminho antes de rolar.
+function revela(el) { for (let p = el; p && p !== document.body; p = p.parentElement) {
+  if (p.tagName === 'DETAILS' && !p.open && p !== el) p.open = true;
+  if (p.classList && p.classList.contains('explica') && p.hidden) { const b = document.querySelector(`.qbtn[aria-controls="${p.id}"]`); EXP[p.id] = true; if (b) setExplica(b, true); else p.hidden = false; } } }
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href^="#"]'); if (!a) return;
+  const h = a.getAttribute('href'); if (h.length < 2 || h.startsWith('#como-')) return; // os "como?" são do como.js
+  const el = document.getElementById(h.slice(1)); if (el) revela(el); });
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
@@ -792,7 +821,17 @@ function renderPlacar() {
   nc = nc.replace(/<li>((?:[^<]|<\/?b>)+?):(?= )/g, '<li><b>$1</b>:');
   const liErro = e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`, lista = (P.erros || []).slice(0, 15);
   const erros = lista.length ? `<ul class="sm erros">${lista.slice(0, 3).map(liErro).join('')}</ul>` + (lista.length > 3 ? dobra('erros', `Ver mais ${lista.length - 3} erros`, `<ul class="sm erros">${lista.slice(3).map(liErro).join('')}</ul>`) : '') : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
-  el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${placarAqui() && P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' + ((P.calibracao.bandas_off || []).length ? ` (menos no prazo de ${P.calibracao.bandas_off.map(esc).join(', ')} h, onde ela piorou a nota)` : '') : ''}.</p>
+  // à vista só 3 números; o placar inteiro fica num bloco fechado
+  const fp = (P.fontes || []).find(f => f.id === 'painel'), m30 = fp && fp['30d'] && fp['30d'].todas;
+  const melhorDe = jan => (P.fontes || []).filter(f => f.id !== 'painel' && f[jan] && f[jan].todas && f[jan].todas.n >= 50 && f[jan].todas.bss != null).sort((a, b) => b[jan].todas.bss - a[jan].todas.bss)[0];
+  const mjan = melhorDe('7d') ? '7d' : '30d', mf = melhorDe(mjan);
+  const caixa = (num, txt) => `<div><div class="num">${num}</div><p>${txt}</p></div>`;
+  const destaque = `<div class="destaque">`
+    + caixa(m30 && m30.acerto != null ? pct(m30.acerto) : '—', `das horas o painel acertou se ia chover ou não (30 dias${m30 ? `, ${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva` : ''})`)
+    + caixa(m30 ? notaTxt(m30.bss) : '—', 'nota do painel em 30 dias (0 = igual a chutar pela frequência média de chuva; 100 = perfeito)')
+    + caixa(mf ? esc(mf.nome) : '—', mf ? `acerta mais ${mjan === '7d' ? 'nos últimos 7 dias' : 'nos últimos 30 dias'} (nota ${notaTxt(mf[mjan].todas.bss)}), entre os modelos e ensembles` : 'quem acerta mais: ainda sem casos suficientes')
+    + `</div>`;
+  el.innerHTML = aviso + destaque + dobra('placar-todo', 'Ver o placar completo: cada fonte, a chance do topo, temperatura, rajada, pesos e calibração', `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${placarAqui() && P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' + ((P.calibracao.bandas_off || []).length ? ` (menos no prazo de ${P.calibracao.bandas_off.map(esc).join(', ')} h, onde ela piorou a nota)` : '') : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="card" style="margin-top:14px"><h3 style="margin-top:0">A chance do topo acerta? <a class="comolink" href="#como-chance">como?</a></h3><p class="mut xs" style="margin:0 0 8px">Os números grandes do topo (chance de chover na próxima 1, 3, 6 e 12 horas) são guardados pelo robô e conferidos depois com a chuva medida (${PL.jan === '7d' ? 'últimos 7 dias' : 'últimos 30 dias'}).</p>${placarJanelas(P)}</div>
@@ -801,9 +840,14 @@ function renderPlacar() {
       <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
       <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div>${placarEfeito(P.calibracao)}</div>
     </div>
-    ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
+    ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`);
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
-  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarRadarMm(P.radar_mm)}${placarSombra(N, P.combinacao)}<h3>Quando o painel errou feio</h3>${erros}`;
+  const nDest = `<div class="destaque">`
+    + caixa(N.casos_1h ? pct(N.acerto_1h) : '—', `acerto de "chove ou não na próxima 1 h" olhando o radar${N.casos_1h ? ` (${N.casos_1h.toLocaleString('pt-BR')} casos)` : ''}`)
+    + caixa(N.casos_chegada ? `${f0(N.chegada_erro_mediano_min)} min` : '—', `erro típico do horário de chegada da chuva${N.casos_chegada ? ` (${N.casos_chegada} casos)` : ''}`)
+    + caixa(N.chegada_casos_faixa ? pct(N.chegada_na_faixa) : '—', 'das vezes a chuva caiu dentro da faixa mostrada (meta ~80%)')
+    + `</div>`;
+  $('nowbox').innerHTML = nDest + dobra('acertos-todo', 'Ver todas as conferências: chegada, fim, força, raios, milímetros, métodos em teste e erros', `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarRadarMm(P.radar_mm)}${placarSombra(N, P.combinacao)}<h3>Quando o painel errou feio</h3>${erros}`);
   drawCal($('calfig'), P.calibracao);
 }
 // Milímetros do radar × pluviômetros (Fase 3, só conferência): o site ainda usa a média a ~4 km ("~X mm até agora").
@@ -980,7 +1024,7 @@ function renderOfficial() {
   $('pluvbox').hidden = !PV;
   if (PV) {
     const cods = [...new Set(PV.horas.flatMap(h => h.est.map(e => e.cod)))];
-    $('pluvtit').textContent = `Pluviômetros de ${PV.ponto.nome} (CEMADEN e ANA)`;
+    $('pluvnome').textContent = `Pluviômetros de ${PV.ponto.nome} (CEMADEN e ANA)`;
     $('pluv').innerHTML = `<table><thead><tr><th>Hora</th><th>Valor usado</th>${cods.map(c => `<th>${esc(nomePluv(c))}</th>`).join('')}</tr></thead><tbody>` +
       PV.horas.slice().reverse().map(h => `<tr class="${h.mm > 0 ? 'wet' : ''}"><td>${fmtHH(h.t - 3600000)}–${fmtHH(h.t)}</td><td><b>${f1(h.mm)} mm</b></td>${cods.map(c => { const e = h.est.find(x => x.cod === c); return `<td>${e ? f1(e.mm) + ' mm' + (e.fora ? ' <span class="mut" title="fora da mediana: parece travado em zero">(x)</span>' : '') : '—'}</td>`; }).join('')}</tr>`).join('') + '</tbody></table>';
   }
@@ -1011,8 +1055,9 @@ function renderImgs() { // mosaico Simepar e GOES da NOAA: imagens prontas, troc
   $('goesimg').style.backgroundImage = `url("https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/1800x1080.jpg${bust}")`;
 }
 function renderStatus() {
-  $('status').innerHTML = '<table><thead><tr><th>Fonte</th><th>Estado</th><th>Dado de</th><th>Detalhe</th></tr></thead><tbody>' + Object.entries(S.status).map(([k, v]) =>
-    `<tr><td>${esc(k)}</td><td><span class="dot" style="background:${v.ok ? 'var(--ok)' : 'var(--o)'}"></span>${v.ok ? 'ok' : 'falhou'}</td><td>${v.time ? fmtT(v.time) : '—'}</td><td class="wrap">${esc(v.note || '')}</td></tr>`).join('') + '</tbody></table>';
+  const E = Object.entries(S.status), ruins = E.filter(([, v]) => !v.ok).map(([k]) => esc(k));
+  $('status').innerHTML = `<p class="sm" style="margin:0"><b>${E.length - ruins.length} de ${E.length}</b> fontes ok agora${ruins.length ? `; com problema: <span class="t3">${ruins.join(', ')}</span>` : ''}.</p>` + dobra('status', 'Ver o estado de cada fonte', '<div class="scroll"><table><thead><tr><th>Fonte</th><th>Estado</th><th>Dado de</th><th>Detalhe</th></tr></thead><tbody>' + Object.entries(S.status).map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td><span class="dot" style="background:${v.ok ? 'var(--ok)' : 'var(--o)'}"></span>${v.ok ? 'ok' : 'falhou'}</td><td>${v.time ? fmtT(v.time) : '—'}</td><td class="wrap">${esc(v.note || '')}</td></tr>`).join('') + '</tbody></table></div>');
 }
 
 /* ---------------- alertas ---------------- */
@@ -1131,6 +1176,17 @@ const abre = d => { if (d.showModal) d.showModal(); else d.setAttribute('open', 
 const fecha = d => { if (d.close) d.close(); else d.removeAttribute('open'); };
 function initUI() {
   $('btnRefresh').addEventListener('click', loadAll);
+  $('btnExplica').addEventListener('click', () => { EXP_TODAS = !EXP_TODAS; for (const k in EXP) delete EXP[k];
+    try { localStorage.setItem('explicacoes', EXP_TODAS ? '1' : '0'); } catch (e) {} marcaExplicaTodas(); aplicaExplica(); });
+  marcaExplicaTodas(); aplicaExplica();
+  // Mais mapas: "Ampliar" faz daquele o mapa grande (os outros dois ficam menores, lado a lado); a escolha fica guardada
+  const ampliaMapa = (k, foco) => { const alvo = document.querySelector(`.mapa[data-mapa="${k}"]`); if (!alvo) return;
+    document.querySelectorAll('.mapa').forEach(m => m.classList.toggle('grande', m === alvo));
+    try { localStorage.setItem('mapaGrande', k); } catch (e) {} if (foco) { alvo.tabIndex = -1; alvo.focus({ preventScroll: true }); alvo.scrollIntoView({ block: 'nearest' }); } }; // o botão some no grande: o foco vai para o cartão
+  $('mapas3').addEventListener('click', e => { const b = e.target.closest('[data-amplia]'); if (b) ampliaMapa(b.dataset.amplia, true); });
+  try { const k = localStorage.getItem('mapaGrande'); if (k) ampliaMapa(k, false); } catch (e) {}
+  // aberto direto num endereço com âncora (ex.: …#pluvtit): abre os blocos fechados do caminho (os #como- ficam com o como.js)
+  if (/^#[\w-]+$/.test(location.hash) && !location.hash.startsWith('#como-')) { const el = document.getElementById(location.hash.slice(1)); if (el) revela(el); }
   const dlg = $('dlgLoc');
   $('btnLoc').addEventListener('click', () => { abre(dlg); $('locQ').focus(); });
   $('btnClose').addEventListener('click', () => fecha(dlg));
