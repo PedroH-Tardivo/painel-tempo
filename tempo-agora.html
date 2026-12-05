@@ -813,13 +813,14 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { classe, cov20, cov40, nComp: comps.length, bloco: b && { comp: Math.round(b.comp), larg: Math.round(b.larg), areaKm2: b.areaKm2, dbzMax: b.dbzMax } };
   }
 
-  function cells(F0, Fold, dtOld, mv, g) {
+  // comPx (só a sombra C3 do robô): guarda os pixels de cada célula numa propriedade não enumerável (px)
+  function cells(F0, Fold, dtOld, mv, g, comPx) {
     const R = 115, cx = Math.round(g.cx), cy = Math.round(g.cy), seen = new Uint8Array(W * W), out = [];
     for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
       if (x < 0 || y < 0 || x >= W || y >= W) continue; const k = y * W + x;
       if (seen[k] || F0[k] < 40) continue;
-      const st = [k]; seen[k] = 1; let n = 0, sx = 0, sy = 0, mx = 0;
-      while (st.length) { const q = st.pop(), qx = q % W, qy = (q / W) | 0; n++; sx += qx; sy += qy; if (F0[q] > mx) mx = F0[q];
+      const st = [k], pxs = comPx ? [] : null; seen[k] = 1; let n = 0, sx = 0, sy = 0, mx = 0;
+      while (st.length) { const q = st.pop(), qx = q % W, qy = (q / W) | 0; n++; sx += qx; sy += qy; if (F0[q] > mx) mx = F0[q]; if (pxs) pxs.push(q);
         for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = qx + a, Y = qy + b; if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!seen[kk] && F0[kk] >= 40) { seen[kk] = 1; st.push(kk); } } }
       if (n < 3) continue;
       const ux = sx / n, uy = sy / n, v = mv ? mv.vAt(ux, uy) : [0, 0];
@@ -837,8 +838,10 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       const vv = v[0] * v[0] + v[1] * v[1]; let eta = null, closest = dist, away = false;
       if (vv > 1e-4) { const ts = -(rx * v[0] + ry * v[1]) / vv; if (ts > 0) { closest = Math.hypot(rx + v[0] * ts, ry + v[1] * ts) * g.kmpx; if (closest <= 15 && ts <= 180) eta = Math.round(ts); } else away = true; }
       const [lat, lon] = g.toLL(ux, uy);
-      out.push({ lat, lon, x: ux, y: uy, track: g.toLL(ux + v[0] * 60, uy + v[1] * 60), km: Math.round(dist), dir: compass(rx, -ry), dbz: mx, areaKm2: Math.round(n * g.kmpx * g.kmpx), trend,
-        spd: Math.round(Math.sqrt(vv) * g.kmpx * 60), to: vv > 1e-4 ? compass(v[0], -v[1]) : null, eta, closest: Math.round(closest), away, dDbz, dAreaKm2 });
+      const cel = { lat, lon, x: ux, y: uy, track: g.toLL(ux + v[0] * 60, uy + v[1] * 60), km: Math.round(dist), dir: compass(rx, -ry), dbz: mx, areaKm2: Math.round(n * g.kmpx * g.kmpx), trend,
+        spd: Math.round(Math.sqrt(vv) * g.kmpx * 60), to: vv > 1e-4 ? compass(v[0], -v[1]) : null, eta, closest: Math.round(closest), away, dDbz, dAreaKm2 };
+      if (pxs) Object.defineProperty(cel, 'px', { value: Int32Array.from(pxs) });
+      out.push(cel);
     }
     // lista inteira (o site mostra as 10 primeiras; Nowcast.sinais conta todas)
     return out.sort((a, b) => (a.eta ?? 1e9) - (b.eta ?? 1e9) || a.km - b.km);
@@ -883,9 +886,9 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     const obs = use.map((f, k) => ({ time: f.time * 1000, dbz: F[k] ? dmax(F[k], X, Y, 2) : null, dbz2: F[k] ? dmax(F[k], X, Y, 1) : null, rate: F[k] ? meanRate(F[k], X, Y, 2) : null, area: F[k] ? meanRate(F[k], X, Y, 15 / g.kmpx) : null }));
     const acc = mins => { let s = 0; for (let k = 1; k < obs.length; k++) { const dtm = (obs[k].time - obs[k - 1].time) / 60000; if ((t0 - obs[k].time) / 60000 < mins && obs[k].rate != null) s += (obs[k].rate + (obs[k - 1].rate ?? obs[k].rate)) / 2 * dtm / 60; } return s; };
     const raining = series[0].dbz >= 20;
-    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null, origem = null, forma = null;
+    let eta = null, end = null, etaEns = null, fimEns = null, cen = null, dir = null, origem = null, forma = null, sc = null;
     if (mv) {
-      const sc = cenarios(F0, mvs, X, Y);
+      sc = cenarios(F0, mvs, X, Y);
       origem = origemChuva(F0, sc, raining, mv, g); forma = formaEco(F0, origem, g);
       cen = resumoCenarios(sc, raining); dir = concordaDirecao(mvs, X, Y, g.kmpx);
       // chegada = mediana do conjunto de trajetórias, só se a maioria dos cenários traz chuva em 3 h
@@ -898,7 +901,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     }
     let near = null; for (let r = 1; r <= 100 && !near; r++) for (let a = 0; a < 360; a += 2) { const i = r * Math.sin(a * RAD), j = -r * Math.cos(a * RAD); if (at(F0, X + i, Y + j) >= 20) { near = { km: Math.round(r * g.kmpx), dir: compass(i, -j), dbz: dmax(F0, X + i, Y + j, 2) }; break; } }
     let max50 = -1; disk(F0, X, Y, 50 / g.kmpx, v => { if (v > max50) max50 = v; });
-    const clAll = cells(F0, p20 && p20.F, p20 && p20.dt, mv, g), cl = clAll.slice(0, 10);
+    const clAll = cells(F0, p20 && p20.F, p20 && p20.dt, mv, g, !!opts.sombra), cl = clAll.slice(0, 10);
     const fut = opts.images === false ? [] : futureImages(F0, mv, g, [10, 20, 30, 40, 50, 60, 75, 90]);
     let arrows = [];
     if (mv) for (let j = 0; j < mv.nb; j++) for (let i = 0; i < mv.nb; i++) {
@@ -907,7 +910,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     }
     const gv = mv && mv.vAt(X, Y);
     // chegada em sombra (frente B1): só quando quem chama pede (o robô); o site não pede e nada acima muda
-    const sombra = opts.sombra && mv ? chegadaSombra({ F0, F, use, g, mvs, pickFrom, X, Y, raining, lat, lon }) : null;
+    const sombra = opts.sombra && mv ? chegadaSombra({ F0, F, use, g, mvs, pickFrom, X, Y, raining, lat, lon, sc, cells: clAll, dtCel: p20 && p20.dt, celHalo: opts.celHalo }) : null;
     return {
       time: t0, age: Math.round((Date.now() - t0) / 60000), frames: use.map(f => f.time * 1000), g, F0, mv: !!mv,
       spd: gv ? Math.round(Math.hypot(gv[0], gv[1]) * g.kmpx * 60) : null, dirTo: gv ? compass(gv[0], -gv[1]) : null,
@@ -938,7 +941,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       return p ? motionField(F[k], p.F, p.dt, g, `${lat},${lon},${use[k].time},${p.dt}`) : null;
     }).filter(Boolean);
     const mvE = mvs.slice(); SOMBRA_ANTES.forEach(m => { const k = idx(m); if (k >= 0) mvE.push(...grupo(k)); });
-    const v = media(mvE).vAt(X, Y), out = { campos: mvE.length, vel: Math.round(Math.hypot(v[0], v[1]) * g.kmpx * 60), dir: null, estab: null, k11: null, k12: null };
+    const v = media(mvE).vAt(X, Y), out = { campos: mvE.length, vel: Math.round(Math.hypot(v[0], v[1]) * g.kmpx * 60), dir: null, estab: null, k11: null, k12: null, cel: null, dec: null };
     if (Math.hypot(v[0], v[1]) > 1e-4) out.dir = Math.round((Math.atan2(-v[0], v[1]) / RAD + 360) % 360); // de onde vem, como dir_graus
     if (raining) return out; // chegada só sem chuva no ponto (como a atual)
     const ce = chegadaConjunto(cenarios(F0, mvE, X, Y));
@@ -947,7 +950,76 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
       const c = chegadaConjunto(cenarios(F0, mvs, X, Y, [0.85 * k, k, 1.15 * k]));
       out[nome] = c && c.pChega >= 0.5 ? c.med : null;
     });
+    // C3: tendência das células e decaimento do eco fraco nos mesmos 36 cenários de hoje (posições já calculadas)
+    if (o.sc && o.sc.length) Object.assign(out, chegadaTendencia(F0, o.sc, o.cells || [], o.dtCel, o.celHalo));
     return out;
+  }
+
+  /* ------------------- TENDÊNCIA DAS CÉLULAS NOS CENÁRIOS (frente C3; só o robô grava, o site não usa) -------------------
+     Hoje o radar é só empurrado (persistência lagrangiana): uma célula que cresce ou morre chega igual. Duas chegadas a
+     mais, nos MESMOS 36 cenários da atual (as posições de origem de cada passo já calculadas em cenarios(); nenhuma
+     advecção nova), mudando só o dBZ que cada passo lê no quadro de agora:
+       cel: crescimento/decaimento local. Cada célula ≥40 dBZ da tabela (cells) com tendência crescendo/enfraquecendo
+         ganha uma taxa r (dBZ/10 min) = ΔdBZ medido (o mesmo cel_ddbz: máx. agora − máx. de ~20 min atrás deslocado)
+         ÷ (intervalo/10); se a tendência veio só da área (ΔdBZ com o sinal trocado ou ~0), |r| = 1; limitada a ±3. A
+         taxa cai pela metade a cada 30 min (a célula não cresce para sempre): ganho em t min =
+         r/10 · 30/ln2 · (1 − 2^(−t/30)), no máximo ±13 dBZ. Vale nos pixels da célula e a até CEL_HALO px dela (a
+         borda é onde o ganho muda a régua de 20 dBZ: o núcleo ≥40 já chega de qualquer jeito); fora, nada. Pixel sem eco
+         continua sem eco. Estável ou sem tendência medida: nada (variante = atual).
+       dec: decaimento global do eco fraco: todo pixel com eco <35 dBZ perde 1 dBZ a cada 10 min de trajeto (chuva
+         fraca espalhada que míngua no caminho); ≥35 fica igual.
+     Chegada de cada uma = a mesma regra da atual (chegadaConjunto: mediana dos cenários que chegam, só se ≥50% chegam
+     em 3 h; faixa 10–90%). Sem células com tendência, cel = atual (mesmos números, comparação pareada no placar).
+     toca = fração dos cenários cuja trajetória passa (a 1 px) por pixel de célula com tendência até a chegada (ou em
+     3 h, se não chega); taxa = mediana da taxa (dBZ/10 min) da 1ª célula tocada nesses cenários. Custo: só leituras
+     de pixel (~2·36·36·5), sem casamento de blocos. */
+  const CEL_TAXA_MAX = 3, CEL_MEIA_VIDA = 30, CEL_HALO = 2, DEC_LIM = 35, DEC_TAXA = 1;
+  const ganhoCel = (r, t) => r / 10 * CEL_MEIA_VIDA / Math.LN2 * (1 - 2 ** (-t / CEL_MEIA_VIDA));
+  function taxaCelula(c, dt) {
+    if ((c.trend !== 'crescendo' && c.trend !== 'enfraquecendo') || c.dDbz == null || !(dt > 0)) return 0;
+    const r = c.dDbz / (dt / 10), s = c.trend === 'crescendo' ? Math.max(r, 1) : Math.min(r, -1);
+    return Math.max(-CEL_TAXA_MAX, Math.min(CEL_TAXA_MAX, s));
+  }
+  // pixel → taxa (dBZ/10 min): núcleos primeiro (a célula manda nos próprios pixels), depois a borda de halo px
+  function mapaCelulas(cl, dt, halo) {
+    const G = new Map(), usadas = [], H = Math.ceil(halo);
+    for (const c of cl) { const r = taxaCelula(c, dt); if (r && c.px) { usadas.push([c, r]); for (const k of c.px) if (!G.has(k)) G.set(k, r); } }
+    for (const [c, r] of usadas) for (const k of c.px) {
+      const x = k % W, y = (k / W) | 0;
+      for (let j = -H; j <= H; j++) for (let i = -H; i <= H; i++) {
+        if (i * i + j * j > halo * halo) continue; const X = x + i, Y = y + j;
+        if (X < 0 || Y < 0 || X >= W || Y >= W) continue; const kk = Y * W + X; if (!G.has(kk)) G.set(kk, r);
+      }
+    }
+    return { G, n: usadas.length };
+  }
+  // dmax com o dBZ de cada pixel ajustado por aj(v, índice) (só pixels com eco; sem dado fica −1). Sem ajuste = dmax.
+  function dmaxAj(F, x, y, r, aj) {
+    let m = -1; const R = Math.ceil(r);
+    for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= r * r) {
+      const X = Math.round(x + i), Y = Math.round(y + j); if (X < 0 || Y < 0 || X >= W || Y >= W) continue;
+      const k = Y * W + X; let v = F[k]; if (v >= 0) v = aj(v, k); if (v > m) m = v;
+    }
+    return m;
+  }
+  const resumoCheg = c => c && { med: c.pChega >= 0.5 ? c.med : null, p10: c.p10, p90: c.p90, pChega: c.pChega };
+  function chegadaTendencia(F0, sc, cl, dt, halo) {
+    const { G, n } = mapaCelulas(cl, dt, halo == null ? CEL_HALO : halo), taxas = [];
+    const scC = sc.map(c => {
+      const kc = c.d.findIndex((v, i) => i > 0 && v >= 20), lim = kc > 0 ? kc : PASSOS; let r0 = null;
+      const d = c.p.map((p, k) => k === 0 ? c.d[0] : !G.size ? c.d[k] : dmaxAj(F0, p[0], p[1], 1, (v, q) => {
+        const r = G.get(q); if (r === undefined) return v;
+        if (r0 === null && k <= lim) r0 = r;
+        return v + ganhoCel(r, k * 5);
+      }));
+      if (r0 !== null) taxas.push(r0);
+      return { d };
+    });
+    const scD = sc.map(c => ({ d: c.p.map((p, k) => k === 0 ? c.d[0] : dmaxAj(F0, p[0], p[1], 1, v => v < DEC_LIM ? v - DEC_TAXA * k / 2 : v)) }));
+    taxas.sort((a, b) => a - b);
+    const cel = resumoCheg(chegadaConjunto(scC));
+    if (cel) Object.assign(cel, { celulas: n, toca: taxas.length / sc.length, taxa: taxas.length ? Math.round(quantil(taxas, 0.5) * 10) / 10 : null });
+    return { cel, dec: resumoCheg(chegadaConjunto(scD)) };
   }
 
   /* ------------------- SINAIS DE CHUVA NASCENDO (só leitura) -------------------
@@ -1142,7 +1214,8 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return Math.round(1000 / (1 + Math.exp(-z))) / 1000;
   }
 
-  const API = { radar, satellite, sinais, SINAIS, pNasce, pNasceLog, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
+  const API = { radar, satellite, sinais, SINAIS, pNasce, pNasceLog, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
+    _c3: { chegadaTendencia, chegadaConjunto, taxaCelula, ganhoCel, W } }; // _c3: só para o teste da sombra C3
   G.Nowcast = API;
 })(globalThis);
 

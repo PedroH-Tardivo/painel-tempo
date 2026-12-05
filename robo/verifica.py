@@ -16,7 +16,8 @@ Evento verificado: "chove ≥ 0,2 mm na hora". Só entram horas que começam dep
   observada), suavizada em direção à diagonal e forçada a ser crescente; só é aplicada com casos suficientes.
 - Nowcast: erro do horário de chegada da chuva e acerto de "chove / não chove na próxima 1 h". "Eco novo" (chegou em
   menos da metade do tempo previsto: nasceu à frente) e "chuva sem aviso" contada por começo de chuva. Chegadas em
-  sombra (nowcast.sombra: velocidade estabilizada, ×1,1 e ×1,2) conferidas com a mesma régua, lado a lado com a atual.
+  sombra (nowcast.sombra: velocidade estabilizada, ×1,1 e ×1,2) conferidas com a mesma régua, lado a lado com a atual;
+  e as da C3 (nowcast.sombra.c3: tendência das células e decaimento do eco fraco nos cenários), pareadas à parte.
 - Frases do Resumo (narrativa.js): fim e força da chuva; "tem raios" contra os raios do GLM por ponto (raios/*.csv).
 - Janelas do topo (chance de chover na próxima 1/3/6/12 h, painel_j*): evento = ≥0,2 mm em alguma das k horas
   fechadas a partir da 1ª hora cheia depois da emissão (a mesma régua de "hora em andamento não entra").
@@ -683,6 +684,7 @@ def chegada_sombra(now_rows, serie, pluvio_rows=(), eco=None):
                     'k11/k12 = velocidade ×1,1/×1,2; sem_eco_novo tira as chegadas marcadas como eco novo pela atual'),
            'rodadas': len({r['emissao'] for r in rows}), 'desde': min((r['emissao'] for r in rows), default=None),
            'radar': {}, 'chao': {}}
+    out['c3'] = chegada_c3(now_rows, serie, pluvio_rows, eco)  # C3: outras rodadas (desde 05/12), pareado à parte
     if not rows:
         return out
     vista = lambda e, a, b, p: [{**r, 'eta_min': r.get(e) or '', 'eta_p10': (r.get(a) or '') if a else '',
@@ -698,6 +700,60 @@ def chegada_sombra(now_rows, serie, pluvio_rows=(), eco=None):
                              {(c['ponto'], c['t0']) for c in lst if c['eta'] is not None and c['real'] is not None})
             out[onde][nome] = resumo_chegadas(lst, ref[onde])
     return out
+
+
+# C3 (sombra): tendência das células nos cenários (cel) e decaimento do eco fraco (dec), nas mesmas colunas da atual
+C3_VARIANTES = (('atual', 'eta_min', 'eta_p10', 'eta_p90', 'p_chega'),
+                ('cel', 'eta_cel', 'eta_cel_p10', 'eta_cel_p90', 'cel_p_chega'),
+                ('dec', 'eta_dec', 'eta_dec_p10', 'eta_dec_p90', 'dec_p_chega'))
+def chegada_c3(now_rows, serie, pluvio_rows=(), eco=None):
+    """Confere as chegadas da C3 (nowcast.js, chegadaTendencia) como as da B1, só nas rodadas que as gravaram (as
+    colunas vieram depois das da B1, então o grupo é outro e a "atual" daqui é a das mesmas rodadas). Sem célula com
+    tendência a cel é igual à atual, e o efeito fica diluído no total: por isso também os grupos em que os cenários
+    passam por célula com tendência (cel_toca > 0), separados pelo sinal da taxa (cel_taxa > 0 crescendo, < 0
+    enfraquecendo), cada um com a sua atual pareada. difere = rodadas (sem chuva no ponto) em que cel ≠ atual."""
+    rows = [r for r in now_rows if 'cel_p_chega' in r]
+    out = {'nota': ('chegadas em sombra da C3 (o site ainda não mostra), conferidas como a atual nas mesmas rodadas: '
+                    'cel = cenários com o dBZ das células crescendo/enfraquecendo mudando (taxa medida, ±3 dBZ/10 min, '
+                    'meia-vida de 30 min, só na célula e a ≤2 px dela); dec = eco <35 dBZ perde 1 dBZ/10 min; '
+                    'celula_crescendo/celula_enfraquecendo = só as rodadas em que os cenários passam por essas células'),
+           'rodadas': len({r['emissao'] for r in rows}), 'desde': min((r['emissao'] for r in rows), default=None),
+           'difere': 0, 'radar': {}, 'chao': {},
+           'celula_crescendo': {'linhas': 0, 'radar': {}, 'chao': {}}, 'celula_enfraquecendo': {'linhas': 0, 'radar': {}, 'chao': {}}}
+    if not rows:
+        return out
+    seco = [r for r in rows if r.get('chovendo') == '0' and r.get('cel_p_chega') not in ('', None)]
+    out['difere'] = sum(1 for r in seco if (r.get('eta_cel') or '') != (r.get('eta_min') or '')
+                        or num(r.get('cel_p_chega')) != num(r.get('p_chega')))
+    toca = lambda r: (num(r.get('cel_toca')) or 0) > 0
+    grupos = (('', rows, C3_VARIANTES),
+              ('celula_crescendo', [r for r in seco if toca(r) and (num(r.get('cel_taxa')) or 0) > 0], C3_VARIANTES[:2]),
+              ('celula_enfraquecendo', [r for r in seco if toca(r) and (num(r.get('cel_taxa')) or 0) < 0], C3_VARIANTES[:2]))
+    for chave, lst, variantes in grupos:
+        alvo = out[chave] if chave else out
+        if chave:
+            alvo['linhas'] = len(lst)
+        if lst:
+            alvo['radar'], alvo['chao'] = _confere_variantes(lst, variantes, serie, pluvio_rows, eco)
+    return out
+
+
+def _confere_variantes(rows, variantes, serie, pluvio_rows, eco):
+    """(radar, chão) de cada variante: as mesmas contas da chegada_sombra (B1), com o eco novo marcado pela 1ª
+    variante (a atual) e tirado de todas em sem_eco_novo (comparação pareada)."""
+    vista = lambda e, a, b, p: [{**r, 'eta_min': r.get(e) or '', 'eta_p10': (r.get(a) or '') if a else '',
+                                 'eta_p90': (r.get(b) or '') if b else '', 'p_chega': r.get(p) or ''} for r in rows]
+    res, ref = {'radar': {}, 'chao': {}}, {}
+    for nome, e, a, b, p in variantes:
+        v = vista(e, a, b, p)
+        cs = {'radar': casos_radar(v, serie), 'chao': []}
+        chegada_chao(v, pluvio_rows, eco, cs['chao'])
+        for onde, lst in cs.items():
+            if onde not in ref:
+                ref[onde] = ({(c['ponto'], c['t0']) for c in lst if eco_novo(c)},
+                             {(c['ponto'], c['t0']) for c in lst if c['eta'] is not None and c['real'] is not None})
+            res[onde][nome] = resumo_chegadas(lst, ref[onde])
+    return res['radar'], res['chao']
 
 
 PRAZOS_CHEGADA = ((0, 30), (30, 60), (60, 120), (120, 181))  # minutos da chegada prevista
