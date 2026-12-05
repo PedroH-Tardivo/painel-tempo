@@ -16,6 +16,11 @@ Evento verificado: "chove ≥ 0,2 mm na hora". Só entram horas que começam dep
   observada), suavizada em direção à diagonal e forçada a ser crescente; só é aplicada com casos suficientes.
 - Nowcast: erro do horário de chegada da chuva e acerto de "chove / não chove na próxima 1 h".
 - Frases do Resumo (narrativa.js): fim e força da chuva; "tem raios" contra os raios do GLM por ponto (raios/*.csv).
+- Janelas do topo (chance de chover na próxima 1/3/6/12 h, painel_j*): evento = ≥0,2 mm em alguma das k horas
+  fechadas a partir da 1ª hora cheia depois da emissão (a mesma régua de "hora em andamento não entra").
+- Temperatura 2 m e rajada (previsoes_tempo/ × obs_tempo/ do INMET): erro médio absoluto e viés por fonte e prazo.
+- Efeito da calibração: BSS do painel antes (painel_pb) × depois (painel_p) nos casos em que ela estava ligada;
+  a banda de prazo em que ela piorou (com amostra mínima) vai para calibracao.bandas_off e o site deixa de aplicá-la ali.
 """
 import collections
 import datetime as dt
@@ -89,12 +94,31 @@ def verdades(obs_rows, radar):
 
 
 # ---------------------------------------------------------------- pares previsão × verdade
+def hora_em_andamento(alvo, emissao):
+    """A hora que termina em `alvo` já tinha começado quando a previsão saiu (o radar já tinha visto parte dela)."""
+    return alvo - dt.timedelta(minutes=60) < emissao - dt.timedelta(minutes=10)
+
+
+def emissoes_calibradas(prev_rows):
+    """Emissões antigas (sem a coluna painel_cal): a calibração estava ligada se alguma linha da emissão tem
+    painel_p ≠ painel_pb. Antes de existir bandas_off ela era tudo ou nada por emissão."""
+    out = set()
+    for r in prev_rows:
+        if r.get('painel_cal') is None:
+            p, pb = num(r.get('painel_p')), num(r.get('painel_pb'))
+            if p is not None and pb is not None and abs(p - pb) > 0.005:
+                out.add(r['emissao'])
+    return out
+
+
 def pares(prev_rows, verd, det_nomes, agora):
-    """Lista de casos: dict(fonte, tipo, banda, prazo, p, mm, o, obs, idade_d, ponto, alvo, emissao)."""
+    """Lista de casos: dict(fonte, tipo, banda, prazo, p, mm, o, obs, idade_d, ponto, alvo, emissao).
+    No painel também pb (antes da calibração) e cal (a calibração estava ligada nesse prazo)."""
     out = []
+    em_cal = emissoes_calibradas(prev_rows)
     for r in prev_rows:
         alvo, emissao = parse_iso(r['alvo']), parse_iso(r['emissao'])
-        if alvo - dt.timedelta(minutes=60) < emissao - dt.timedelta(minutes=10):
+        if hora_em_andamento(alvo, emissao):
             continue  # hora já em andamento quando a previsão saiu: o radar já tinha visto parte dela (vantagem injusta)
         v = verd.get((r['ponto'], alvo))
         if v is None:
@@ -119,7 +143,9 @@ def pares(prev_rows, verd, det_nomes, agora):
                     out.append({**base, 'fonte': 'ens_' + fam, 'nome': f'Ensemble {fam}', 'tipo': 'ens', 'p': p, 'mm': mm})
         p, pb, mm = num(r.get('painel_p')), num(r.get('painel_pb')), num(r.get('painel_mm'))
         if p is not None:
-            out.append({**base, 'fonte': 'painel', 'nome': 'Este painel', 'tipo': 'painel', 'p': p, 'pb': pb if pb is not None else p, 'mm': mm})
+            fl = r.get('painel_cal')
+            cal = fl == '1' if fl is not None else r['emissao'] in em_cal
+            out.append({**base, 'fonte': 'painel', 'nome': 'Este painel', 'tipo': 'painel', 'p': p, 'pb': pb if pb is not None else p, 'mm': mm, 'cal': cal})
     return out
 
 
@@ -196,17 +222,27 @@ def pav(xs, ws):
     return out
 
 
-def calibracao(cs):
-    pn = [c for c in cs if c['fonte'] == 'painel']
+def faixa10(v, k):
+    return k / 10 <= v < (k + 1) / 10 or (k == 9 and v == 1)
+
+
+def confiabilidade(casos, chave='p'):
+    """Tabela de confiabilidade em faixas de 10% da probabilidade `chave`: n, prevista (média) e observada (frequência)."""
     faixas = []
     for k in range(10):
-        lo, hi = k / 10, (k + 1) / 10
-        sub = [c for c in pn if lo <= c['pb'] < hi or (k == 9 and c['pb'] == 1)]
-        if not sub:
-            continue
-        faixas.append({'de': lo, 'ate': hi, 'n': len(sub), 'prevista': round(sum(c['pb'] for c in sub) / len(sub), 3),
-                       'observada': round(sum(c['o'] for c in sub) / len(sub), 3),
-                       'mostrada': round(sum(c['p'] for c in sub) / len(sub), 3)})
+        sub = [c for c in casos if faixa10(c[chave], k)]
+        if sub:
+            faixas.append({'de': k / 10, 'ate': (k + 1) / 10, 'n': len(sub), 'prevista': round(sum(c[chave] for c in sub) / len(sub), 3),
+                           'observada': round(sum(c['o'] for c in sub) / len(sub), 3)})
+    return faixas
+
+
+def calibracao(cs):
+    pn = [c for c in cs if c['fonte'] == 'painel']
+    faixas = confiabilidade(pn, 'pb')
+    for f in faixas:  # o que o site mostrou nessas horas (depois da calibração, quando ligada)
+        sub = [c for c in pn if faixa10(c['pb'], round(f['de'] * 10))]
+        f['mostrada'] = round(sum(c['p'] for c in sub) / len(sub), 3)
     usaveis = [f for f in faixas if f['n'] >= 20]
     pontos = []
     if len(usaveis) >= 2:
@@ -223,6 +259,168 @@ def calibracao(cs):
     return {'aplicar': aplicar, 'n': n, 'chuva': chuva, 'horas_chuva': len(horas_chuva), 'dias_chuva': dias_chuva,
             'faixas': faixas, 'pontos': pontos,
             'regra': f'aplica só com ≥300 casos e ≥{MIN_HORAS_CHUVA} horas com chuva (ponto × hora) em ≥{MIN_DIAS_CHUVA} dias diferentes; faixas com ≥20 casos'}
+
+
+CAL_EFEITO_MIN_N = 100       # bandas_off só com ≥100 casos calibrados na banda…
+CAL_EFEITO_MIN_HORAS = 10    # …≥10 horas com chuva (ponto × hora)…
+CAL_EFEITO_MIN_DIAS = 3      # …em ≥3 dias diferentes
+
+
+def aplica_tabela(pontos, p):
+    """A mesma interpolação do Combina.calibra (site): (0,0) + pontos + (1,1)."""
+    P = [(0.0, 0.0)] + sorted((x['prevista'], x['corrigida']) for x in pontos) + [(1.0, 1.0)]
+    for i in range(1, len(P)):
+        if p <= P[i][0]:
+            (x0, y0), (x1, y1) = P[i - 1], P[i]
+            return y0 + (y1 - y0) * (p - x0) / (x1 - x0) if x1 > x0 else y1
+    return p
+
+
+def _antes_depois(sub, depois):
+    """BSS antes (pb) × depois (depois(c)) num conjunto de casos do painel."""
+    if not sub:
+        return None
+    ma, md = metricas([{**c, 'p': c['pb']} for c in sub]), metricas([{**c, 'p': depois(c)} for c in sub])
+    horas = {(c['ponto'], c['alvo']) for c in sub if c['o']}
+    return {'bss_antes': ma['bss'], 'bss_depois': md['bss'], 'brier_antes': ma['brier'], 'brier_depois': md['brier'],
+            'n': len(sub), 'n_chuva': sum(c['o'] for c in sub), 'horas_chuva': len(horas),
+            'dias_chuva': len({a.astimezone(TZ).date() for _, a in horas})}
+
+
+def efeito_calibracao(cs, cal):
+    """A4. Efeito da calibração no BSS do painel, por banda de prazo.
+    - efeito: só os casos REAIS em que a calibração estava ligada (painel_cal = 1; nas linhas antigas, emissão com
+      painel_p ≠ painel_pb): BSS de painel_pb (antes) × painel_p (o que o site mostrou). É a medida que decide.
+    - efeito_retro: a tabela de AGORA aplicada a painel_pb de todos os casos. É dentro da amostra (a tabela foi ajustada
+      nesses mesmos casos), então tende a parecer melhor do que é: só para acompanhar.
+    bandas_off: banda com ≥CAL_EFEITO_MIN_N casos calibrados, ≥CAL_EFEITO_MIN_HORAS horas com chuva em ≥CAL_EFEITO_MIN_DIAS dias
+    e BSS depois < BSS antes. O site (Combina.calibra) não aplica a calibração nessas bandas. Como os casos novos dessa
+    banda saem sem calibração, a decisão vale até os casos antigos saírem da janela de 30 dias; aí a banda volta e é medida de novo."""
+    pn = [c for c in cs if c['fonte'] == 'painel']
+    efeito, retro, off = {}, {}, []
+    for b in BANDAS:
+        e = _antes_depois([c for c in pn if c['banda'] == b and c.get('cal')], lambda c: c['p'])
+        if e:
+            efeito[b] = e
+            if (e['n'] >= CAL_EFEITO_MIN_N and e['horas_chuva'] >= CAL_EFEITO_MIN_HORAS and e['dias_chuva'] >= CAL_EFEITO_MIN_DIAS
+                    and e['bss_antes'] is not None and e['bss_depois'] is not None and e['bss_depois'] < e['bss_antes']):
+                off.append(b)
+        if cal.get('pontos'):
+            r = _antes_depois([c for c in pn if c['banda'] == b], lambda c: aplica_tabela(cal['pontos'], c['pb']))
+            if r:
+                retro[b] = r
+    return {'efeito': efeito, 'efeito_retro': retro, 'bandas_off': off,
+            'regra_bandas': f'a calibração é desligada numa banda de prazo se, nos casos em que estava ligada (≥{CAL_EFEITO_MIN_N} casos, '
+                            f'≥{CAL_EFEITO_MIN_HORAS} horas com chuva em ≥{CAL_EFEITO_MIN_DIAS} dias), o BSS depois ficou menor que o antes; '
+                            'efeito_retro (tabela atual aplicada a todos os casos, dentro da amostra) é só para acompanhar'}
+
+
+JANELAS = (1, 3, 6, 12)
+
+
+def casos_janelas(prev_rows, verd, agora):
+    """A2. Casos das janelas do topo: painel_j{k} (gravado na linha prazo=1 de cada emissão × ponto).
+    O site calcula a janela de k horas a partir de agora (radar: k h depois do quadro; ensembles: a hora em andamento
+    e as k−1 seguintes). A verdade é por hora fechada e a hora em andamento não entra (mesma régua do resto), então a
+    janela conferida são as k horas cheias a partir da 1ª hora que começa depois de (emissão − 10 min): fica atrasada
+    em relação à mostrada de 0 a 50 min (mais sentido na de 1 h). Evento = ≥0,2 mm em alguma dessas horas; só conta
+    com verdade em TODAS as k horas."""
+    out = {k: [] for k in JANELAS}
+    vistos = set()
+    for r in prev_rows:
+        if r.get('prazo') != '1' or not any(r.get(f'painel_j{k}') for k in JANELAS):
+            continue
+        chave = (r['ponto'], r['emissao'])
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        e = parse_iso(r['emissao']) - dt.timedelta(minutes=10)
+        ini = e if e.minute == 0 else e.replace(minute=0) + dt.timedelta(hours=1)  # 1ª hora que começa depois
+        for k in JANELAS:
+            p = num(r.get(f'painel_j{k}'))
+            if p is None:
+                continue
+            alvos = [ini + dt.timedelta(hours=h) for h in range(1, k + 1)]
+            vs = [verd.get((r['ponto'], a)) for a in alvos]
+            if any(v is None for v in vs):
+                continue  # falta verdade em alguma hora (ou a janela ainda não fechou)
+            chuva = [a for a, v in zip(alvos, vs) if v[0] >= LIMIAR]
+            out[k].append({'p': p, 'o': 1 if chuva else 0, 'ponto': r['ponto'], 'alvo': alvos[-1], 'emissao': parse_iso(r['emissao']),
+                           'idade_d': (agora - alvos[-1]).total_seconds() / 86400, 'chuva_em': chuva})
+    return out
+
+
+def janelas(prev_rows, verd, agora):
+    res = {}
+    for k, cs in casos_janelas(prev_rows, verd, agora).items():
+        if not cs:
+            continue
+        j = {}
+        for nome_j, dias in (('7d', 7), ('30d', 30)):
+            sj = [c for c in cs if c['idade_d'] <= dias]
+            m = metricas(sj)
+            if m:
+                horas = {(c['ponto'], a) for c in sj for a in c['chuva_em']}
+                m['dias_chuva'] = len({a.astimezone(TZ).date() for _, a in horas})
+            j[nome_j] = m
+        j['confiabilidade'] = confiabilidade([c for c in cs if c['idade_d'] <= 30])
+        res[str(k)] = j
+    res['nota'] = ('chance de chover (≥0,2 mm em alguma hora) na próxima 1/3/6/12 h, como o topo do site mostra; '
+                   'conferida nas k horas cheias a partir da 1ª hora que começa depois da emissão (a hora em andamento não entra); '
+                   'n = emissões × pontos com verdade em todas as horas da janela')
+    return res
+
+
+TEMPO_VARS = (('t2m', '_t2m', 't2m'), ('rajada', '_raj', 'rajada_kmh'))  # (nome no placar, sufixo da previsão, coluna da obs)
+
+
+def tempo(prev_t_rows, obs_t_rows, det_nomes, agora):
+    """A3. Temperatura 2 m (°C) e rajada (km/h) previstas (previsoes_tempo/) × estação do INMET no ponto (obs_tempo/).
+    Temperatura: instantânea no fim da hora (TEM_INS × temperature_2m do modelo na mesma hora UTC). Rajada: máxima da hora
+    (VEN_RAJ × wind_gusts_10m, que no Open-Meteo é o máximo da hora anterior). Mesma régua da chuva: a hora em
+    andamento na emissão não entra. Erro = previsto − observado (viés positivo = previu mais quente / mais vento)."""
+    obs = {(r['ponto'], r['alvo']): r for r in obs_t_rows}
+    erros = {v: collections.defaultdict(list) for v, _, _ in TEMPO_VARS}  # var → fonte → [(banda, erro, idade_d)]
+    vistos = set()
+    for r in prev_t_rows:
+        chave = (r['emissao'], r['ponto'], r['alvo'])
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        o = obs.get((r['ponto'], r['alvo']))
+        alvo, emissao = parse_iso(r['alvo']), parse_iso(r['emissao'])
+        if o is None or hora_em_andamento(alvo, emissao):
+            continue
+        b, idade = banda(int(r['prazo'])), (agora - alvo).total_seconds() / 86400
+        for v, suf, col_o in TEMPO_VARS:
+            ob = num(o.get(col_o))
+            if ob is None:
+                continue
+            for col, val in r.items():
+                if col.endswith(suf):
+                    pv = num(val)
+                    if pv is not None:
+                        erros[v][col[:-len(suf)]].append((b, pv - ob, idade))
+
+    def m(lst):
+        if not lst:
+            return None
+        return {'mae': round(sum(abs(e) for _, e, _ in lst) / len(lst), 2), 'vies': round(sum(e for _, e, _ in lst) / len(lst), 2), 'n': len(lst)}
+    out = {}
+    for v, por in erros.items():
+        fs = {}
+        for fonte, lst in sorted(por.items()):
+            f = {'nome': 'Este painel (mediana dos modelos)' if fonte == 'painel' else det_nomes.get(fonte, fonte)}
+            for nome_j, dias in (('7d', 7), ('30d', 30)):
+                sj = [x for x in lst if x[2] <= dias]
+                f[nome_j] = {'todas': m(sj), **{b: m([x for x in sj if x[0] == b]) for b in BANDAS}}
+            if f['30d']['todas']:
+                fs[fonte] = f
+        out[v] = fs
+    out['horas_obs'] = len(obs)
+    out['nota'] = ('erro médio absoluto (mae) e viés (previsto − observado) contra a estação do INMET do ponto; '
+                   't2m em °C (instantânea no fim da hora), rajada em km/h (máxima da hora)')
+    return out
 
 
 # ---------------------------------------------------------------- nowcast
@@ -600,6 +798,8 @@ def main(base):
     now_rows = ler_csvs(base, 'nowcast', JANELA + 1)
     raios_rows = ler_csvs(base, 'raios', JANELA + 1)
     pluvio_rows = ler_csvs(base, 'pluvio', JANELA + 1)
+    prev_tempo = ler_csvs(base, 'previsoes_tempo', JANELA + 1)
+    obs_tempo = ler_csvs(base, 'obs_tempo', JANELA + 1)
 
     verd = verdades(obs, chuva_radar(radar_rows))
     cs = [c for c in pares(prev, verd, det_nomes, agora) if c['idade_d'] <= JANELA]
@@ -607,6 +807,7 @@ def main(base):
 
     pesos, pesos_det = pesos_familias(cs)
     cal = calibracao(cs)
+    cal.update(efeito_calibracao(cs, cal))
 
     fontes = []
     for fonte in sorted({c['fonte'] for c in cs}):
@@ -627,13 +828,18 @@ def main(base):
         'casos': len(painel), 'casos_chuva': sum(c['o'] for c in painel),
         'janela_dias': JANELA, 'meia_vida_dias': MEIA_VIDA, 'limiar_mm': LIMIAR,
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
+        'janelas': janelas(prev, verd, agora), 'tempo': tempo(prev_tempo, obs_tempo, det_nomes, agora),
         'nowcast': nowcast(now_rows, radar_rows, raios_rows, agora, pluvio_rows), 'erros': erros_recentes(cs, nomes_ponto),
         'pontos': [{'id': p['id'], 'nome': p['nome'], 'tipo': p.get('tipo'), 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
         'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }
     salvar_json(pathlib.Path(base) / 'placar.json', placar)
     historico_diario(base, cs, agora)
-    print(f"placar: {len(fontes)} fontes · pesos: {json.dumps(pesos)} · calibração aplicada: {cal['aplicar']} · erros listados: {len(placar['erros'])}")
+    print(f"placar: {len(fontes)} fontes · pesos: {json.dumps(pesos)} · calibração aplicada: {cal['aplicar']} "
+          f"(desligada em: {', '.join(cal['bandas_off']) or 'nenhuma banda'}) · erros listados: {len(placar['erros'])}")
+    jn = placar['janelas']
+    print('janelas:', ' · '.join(f"{k} h: n={jn[k]['30d']['n']} bss={jn[k]['30d']['bss']}" for k in map(str, JANELAS) if k in jn and jn[k].get('30d')) or 'sem casos ainda')
+    print('temperatura/rajada:', ' · '.join(f"{v} {len(placar['tempo'][v])} fontes" for v, _, _ in TEMPO_VARS), f"· {placar['tempo']['horas_obs']} horas observadas")
 
 
 if __name__ == '__main__':
