@@ -537,6 +537,65 @@ def nowcast(now_rows, radar_rows, raios_rows=(), agora=None, pluvio_rows=()):
             'nota': 'viés positivo = a chuva chegou (ou parou) depois do previsto'}
 
 
+# ---------------------------------------------------------------- chuva sem aviso (C2, sombra)
+NASCE_LIMIAR = 0.5  # p ≥ 0,5 conta como "avisou" (para alarme falso e chuva sem aviso)
+def chuva_nasce(now_rows, radar_rows, verd):
+    """Confere p_nasce / p_nasce_lg (Nowcast.pNasce, gravadas só quando o nowcast não avisava: não chovia e sem chegada
+    em ≤60 min) contra duas réguas: radar = algum quadro com ≥20 dBZ a ~2 km de (quadro, emissão + 60 min];
+    hora = pluviômetro/INMET (não o radar) com ≥0,2 mm na 1ª hora cheia que começa depois de (emissão − 10 min).
+    Compara com o p60 do nowcast (o que o site já tinha) e com a combinação 1 − (1 − p60)(1 − p_nasce).
+    Aceite do PLANO para ligar no site: ≥20 casos de chuva sem aviso em ≥3 dias, BSS > 0 e a FAR (fração dos avisos
+    que erram) sem dobrar. Aqui só se mede."""
+    serie = {}
+    for r in radar_rows:
+        d = num(r.get('dbz_2km')) if r.get('dbz_2km') not in ('', None) else num(r.get('dbz'))
+        if d is not None:
+            serie.setdefault(r['ponto'], {})[parse_iso(r['quadro'])] = d
+    ult_r = {p: max(s) for p, s in serie.items()}
+    casos, vistos = {'radar': [], 'hora': []}, set()
+    for r in now_rows:
+        pn = num(r.get('p_nasce'))
+        k = (r['ponto'], r['emissao'])
+        if pn is None or k in vistos:
+            continue
+        vistos.add(k)
+        t0, te = parse_iso(r['quadro']), parse_iso(r['emissao'])
+        base = {'pn': pn, 'pl': num(r.get('p_nasce_lg')), 'p60': num(r.get('p60')) or 0.0, 'dia': r['emissao'][:10], 'ponto': r['ponto']}
+        s = serie.get(r['ponto'], {})
+        if r['ponto'] in ult_r and ult_r[r['ponto']] >= te + dt.timedelta(minutes=60):
+            casos['radar'].append({**base, 'ev': any(v >= 20 for t, v in s.items() if t0 < t <= te + dt.timedelta(minutes=60))})
+        ini = (te - dt.timedelta(minutes=10)).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+        v = verd.get((r['ponto'], ini + dt.timedelta(hours=1)))
+        if v is not None and v[1] != 'radar':
+            casos['hora'].append({**base, 'ev': v[0] >= LIMIAR})
+    def bs(xs, f):
+        return sum((f(c) - c['ev']) ** 2 for c in xs) / len(xs)
+    out = {'nota': 'chance de chuva sem aviso em 60 min (C2, sombra; o site ainda não usa): p_nasce = regra, p_nasce_lg = '
+                   'logística; comb = 1 − (1 − p60)(1 − p_nasce); bss contra a climatologia da amostra; '
+                   f'aviso = p ≥ {NASCE_LIMIAR}'}
+    for regua, xs in casos.items():
+        if not xs:
+            out[regua] = {'casos': 0}
+            continue
+        clim = sum(c['ev'] for c in xs) / len(xs)
+        ref = sum((clim - c['ev']) ** 2 for c in xs) / len(xs)
+        bss = lambda b: round(1 - b / ref, 3) if ref > 0 else None
+        m = {'casos': len(xs), 'eventos': sum(c['ev'] for c in xs), 'dias': len({c['dia'] for c in xs}),
+             'dias_com_evento': len({c['dia'] for c in xs if c['ev']}), 'freq_obs': round(clim, 3)}
+        for nome, f in (('p60', lambda c: c['p60']), ('p_nasce', lambda c: c['pn']),
+                        ('p_nasce_lg', lambda c: c['pl'] if c['pl'] is not None else c['pn']),
+                        ('comb', lambda c: 1 - (1 - c['p60']) * (1 - c['pn']))):
+            b = bs(xs, f)
+            av = [c for c in xs if f(c) >= NASCE_LIMIAR]
+            m[nome] = {'brier': round(b, 4), 'bss': bss(b), 'avisos': len(av), 'alarme_falso': sum(1 for c in av if not c['ev']),
+                       'far': round(sum(1 for c in av if not c['ev']) / len(av), 3) if av else None,
+                       'sem_aviso': sum(1 for c in xs if c['ev'] and f(c) < NASCE_LIMIAR)}
+        m['confiabilidade'] = [{'p': v, 'n': len(g), 'observada': round(sum(c['ev'] for c in g) / len(g), 3)}
+                               for v in sorted({c['pn'] for c in xs}) for g in [[c for c in xs if c['pn'] == v]]]
+        out[regua] = m
+    return out
+
+
 # ---------------------------------------------------------------- chegada em sombra (B1)
 ECO_NOVO_RAZAO = 2.0  # "eco novo": velocidade implícita (vel × previsto ÷ real) > 2× o vetor, ou seja, previsto > 2× real…
 ECO_NOVO_MIN = 20     # …e chegou ≥20 min antes do previsto (com quadros de 10 min, chegadas curtas têm ±10 min de ruído)
@@ -994,7 +1053,8 @@ def main(base):
         'janela_dias': JANELA, 'meia_vida_dias': MEIA_VIDA, 'limiar_mm': LIMIAR,
         'pesos': pesos, 'pesos_detalhe': pesos_det, 'calibracao': cal, 'fontes': fontes,
         'janelas': janelas(prev, verd, agora), 'tempo': tempo(prev_tempo, obs_tempo, det_nomes, agora),
-        'nowcast': nowcast(now_rows, radar_rows, raios_rows, agora, pluvio_rows), 'erros': erros_recentes(cs, nomes_ponto),
+        'nowcast': {**nowcast(now_rows, radar_rows, raios_rows, agora, pluvio_rows), 'nasce': chuva_nasce(now_rows, radar_rows, verd)},
+        'erros': erros_recentes(cs, nomes_ponto),
         'pontos': [{'id': p['id'], 'nome': p['nome'], 'tipo': p.get('tipo'), 'verdade': {f: n for (pid, f), n in verdade_por_ponto.items() if pid == p['id']}} for p in pontos],
         'nota': 'O placar só fica confiável depois de algumas semanas com chuva. Pesos por centro só valem com ≥30 horas de chuva em ≥3 dias diferentes; até lá o site usa a verificação de 2 h contra o radar, e a calibração não é aplicada.'
     }

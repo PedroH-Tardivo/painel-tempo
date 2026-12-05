@@ -1102,7 +1102,32 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     return { time: t0, age: Math.round((Date.now() - t0) / 60000), here, min25, min100, cooling: out.slice(0, 8), deep: min100 <= -65 };
   }
 
-  const API = { radar, satellite, sinais, SINAIS, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
+  /* ------------------- C2: CHANCE DE CHUVA SEM AVISO (só o robô, em sombra) -------------------
+     p_nasce = chance de chover no ponto nos próximos 60 min quando o nowcast NÃO avisa (não chove e não há chegada
+     em ≤60 min). S = sinais(N, …); nc = { chovendo, eta_min }: com aviso devolve null (não se aplica).
+     Regra v0 (05/12/2026, uma noite de chuva fraca, 128 casos, 32 com chuva; BSS +0,2 em 3 réguas, mas UM dia só):
+     eco perto = 10–19 dBZ em ≥20% do disco de 20 km ou algum pixel ≥20 dBZ; crescendo = fração de 10–19 dBZ subiu
+     >5 pontos ou a de ≥20 dBZ subiu em ~30 min; satélite = núcleo de topo esfriando a ≤30 km da borda.
+     pNasceLog = logística com os mesmos sinais, ajustada na mesma amostra. As duas só são gravadas e conferidas no
+     placar (nowcast.nasce); o site só usa depois do aceite do PLANO (≥20 casos em ≥3 dias, BSS > 0, sem dobrar a FAR). */
+  function semAviso(S, nc) {
+    if (!S) return false;
+    if (nc && (nc.chovendo || (nc.eta_min != null && nc.eta_min <= 60))) return false;
+    return S.eco_fraco20 != null && S.eco_chuva20 != null; // sem quadro do radar: não se aplica
+  }
+  function pNasce(S, nc) {
+    if (!semAviso(S, nc)) return null;
+    if (!(S.eco_fraco20 >= 0.2 || S.eco_chuva20 > 0)) return 0.07;
+    if (!((S.eco_dfraco || 0) > 0.05 || (S.eco_dchuva || 0) > 0)) return 0.25;
+    return (S.cresc30 || 0) > 0 ? 0.60 : 0.33; // cresc30 vazio (fora da caixa do satélite) = 0
+  }
+  function pNasceLog(S, nc) {
+    if (!semAviso(S, nc)) return null;
+    const z = -2.32 + 2.95 * S.eco_fraco20 + 0.90 * S.eco_chuva20 + 0.28 * Math.min(3, S.cresc30 || 0);
+    return Math.round(1000 / (1 + Math.exp(-z))) / 1000;
+  }
+
+  const API = { radar, satellite, sinais, SINAIS, pNasce, pNasceLog, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom };
   G.Nowcast = API;
 })(globalThis);
 

@@ -98,6 +98,8 @@ const { DET, ENSF } = Combina;
 // cenários que chegam) com a velocidade estabilizada pelos pares de quadros dos últimos ~60 min, o vetor estabilizado
 // no ponto (km/h e de onde vem), quantos campos de movimento entraram, e a chegada com a velocidade ×1,1 e ×1,2
 const SOMBRA = ['eta_estab', 'eta_estab_p10', 'eta_estab_p90', 'estab_p_chega', 'estab_vel_kmh', 'estab_dir_graus', 'estab_campos', 'eta_k11', 'eta_k12'];
+// C2 (sombra): chance de chuva sem aviso em 60 min (Nowcast.pNasce / pNasceLog), vazio quando o nowcast já avisa
+const NASCE = ['p_nasce', 'p_nasce_lg'];
 const JANELAS = [1, 3, 6, 12]; // horas das janelas do topo ("próximas 3h: 40%") — Combina.blend devolve p1/p3/p6/p12
 const COLS = ['emissao', 'alvo', 'prazo', 'ponto', ...DET.map(d => d[0] + '_mm'), ...ENSF.flatMap(([, f]) => [`ens_${f}_p`, `ens_${f}_mm`]), 'painel_p', 'painel_pb', 'painel_mm', 'painel_wradar',
   'painel_cal', ...JANELAS.map(k => 'painel_j' + k)];
@@ -182,8 +184,9 @@ for (const pt of pontos) {
     const sn = Nowcast.sinais(N, { raios, sat, topo, agora }); // sinais de chuva nascendo (colunas no fim; a C2 usa)
     const so = N.sombra || {}, se = so.estab; // chegada em sombra (B1): velocidade estabilizada e ×1,1/×1,2
     const sombra = [se ? se.med ?? '' : '', se ? se.p10 ?? '' : '', se ? se.p90 ?? '' : '', se ? r2(se.pChega) : '', so.vel ?? '', so.dir ?? '', so.campos ?? '', so.k11 ?? '', so.k12 ?? ''];
+    const nc = { chovendo: N.raining, eta_min: N.eta ?? null }, pn = Nowcast.pNasce(sn, nc), pl = Nowcast.pNasceLog(sn, nc);
     linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
-      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? ''), ...sombra].join(','));
+      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? ''), ...sombra, pn ?? '', pl ?? ''].join(','));
   }
 
   if (!jaEmitido && D && gravaTempo && pt.tipo === 'inmet') { // só onde há verdade (estação do INMET)
@@ -218,7 +221,7 @@ acrescentar(arquivoDoDia('previsoes_tempo', agora), COLS_TEMPO.join(','), linhas
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo,' + Nowcast.SINAIS.join(',') + ',' + SOMBRA.join(','), linhasNow);
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo,' + Nowcast.SINAIS.join(',') + ',' + SOMBRA.join(',') + ',' + NASCE.join(','), linhasNow);
 
 console.log(`tempo do nowcast em ${pontos.length} pontos: ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · temperatura/rajada: ${linhasTempo.length} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
