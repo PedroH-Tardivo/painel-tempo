@@ -7,6 +7,7 @@ const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : null
 const f1 = v => v == null || !Number.isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR');
 const f0 = v => v == null || !Number.isFinite(v) ? '—' : Math.round(v).toLocaleString('pt-BR');
 const pct = p => p == null || !Number.isFinite(p) ? '—' : Math.round(p * 100) + '%';
+const fx2 = w => '×' + w.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // pesos: ×1,36
 const tier = p => p == null ? ['—', 'mut'] : p < .15 ? ['improvável', 't0'] : p < .4 ? ['possível', 't1'] : p < .7 ? ['provável', 't2'] : ['muito provável', 't3'];
 const intens = d => d >= 55 ? 'muito forte, provável granizo' : d >= 45 ? 'forte' : d >= 35 ? 'moderada a forte' : d >= 28 ? 'moderada' : d >= 20 ? 'fraca' : 'garoa';
 const KT = 1.94384;
@@ -238,6 +239,7 @@ async function loadInmet() {
   } else { S.alerts = null; setStatus('Avisos INMET', false, String(av.reason)); }
   S.prev = pr.status === 'fulfilled' ? pr.value[LOC.geo] : null;
 }
+const dataAviso = t => String(t || '').replace(/^\d{4}-(\d\d)-(\d\d)[ T](\d\d:\d\d).*$/, '$2/$1 $3'); // "2026-12-06 00:01" → "06/12 00:01"
 const activeNow = a => { const n = Date.now(), i = Date.parse(String(a.ini).replace(' ', 'T') + ':00-03:00'), f = Date.parse(String(a.fim).replace(' ', 'T') + ':00-03:00'); return n >= i && n <= f; };
 
 /* ---------------- verificação e combinação ---------------- */
@@ -645,13 +647,13 @@ function dryWindow() {
 function renderVerif() {
   const V = S.verif; if (!V) { $('verif').innerHTML = '<p class="mut">Sem radar suficiente para comparar agora.</p>'; return; }
   $('verif').innerHTML = `<p class="sm" style="margin:0 0 6px">Últimos ${V.mins} min: o radar mediu <b>${f1(V.obs)} mm</b>.</p><table><thead><tr><th>Modelo</th><th>Previu</th><th>Resultado</th><th>Peso</th></tr></thead><tbody>` +
-    V.rows.sort((a, b) => b.skill - a.skill).map(r => `<tr><td>${r.label}</td><td>${f1(r.mod)} mm</td><td class="${r.verdict.startsWith('acertou') ? 't0' : 't3'}">${r.verdict}</td><td>${r.fam ? '×' + r.w.toFixed(2) : '—'}</td></tr>`).join('') + '</tbody></table><p class="mut xs">Comparação de poucas horas num ponto: serve para ajustar pesos com moderação (de ×0,5 a ×1,5), não para eleger um modelo.</p>';
+    V.rows.sort((a, b) => b.skill - a.skill).map(r => `<tr><td>${r.label}</td><td>${f1(r.mod)} mm</td><td class="${r.verdict.startsWith('acertou') ? 't0' : 't3'}">${r.verdict}</td><td>${r.fam ? fx2(r.w) : '—'}</td></tr>`).join('') + '</tbody></table><p class="mut xs">Comparação de poucas horas num ponto: serve para ajustar pesos com moderação (de ×0,5 a ×1,5), não para eleger um modelo.</p>';
 }
 function renderEnsFam() {
   const B = S.blend; if (!B) { $('ensfam').innerHTML = '<p class="err">Indisponível.</p>'; return; }
   const c = p => `<td class="${tier(p)[1]}">${pct(p)}</td>`;
   $('ensfam').innerHTML = '<table><thead><tr><th>Ensemble</th><th>0–3h</th><th>3–6h</th><th>6–12h</th><th>12–24h</th><th>24h (mediana)</th></tr></thead><tbody>' +
-    B.famTab.map(f => `<tr><td>${f.name} <span class="mut xs">${f.n} · ×${f.w.toFixed(2)}</span></td>${c(f.p03)}${c(f.p36)}${c(f.p612)}${c(f.p1224)}<td>${f1(f.med24)} mm</td></tr>`).join('') + '</tbody></table>';
+    B.famTab.map(f => `<tr><td>${f.name} <span class="mut xs">${f.n} · ${fx2(f.w)}</span></td>${c(f.p03)}${c(f.p36)}${c(f.p612)}${c(f.p1224)}<td>${f1(f.med24)} mm</td></tr>`).join('') + '</tbody></table>';
 }
 function renderModels() {
   const D = S.det; if (!D) { $('models').innerHTML = '<p class="err">Modelos indisponíveis.</p>'; return; }
@@ -739,9 +741,9 @@ function renderPlacar() {
   const bar = v => v == null ? '' : `<span class="plbar"><i style="width:${Math.max(2, Math.min(100, (v + 100) / 2))}%;background:${v >= 20 ? 'var(--ok)' : v >= 0 ? 'var(--y)' : 'var(--r)'}"></i></span>`;
   const linhas = fontes.map(({ f, m }) => `<tr${f.id === 'painel' ? ' class="wet"' : ''}><td>${esc(f.nome)}${f.tipo === 'ens' && !/^ensemble/i.test(f.nome) ? ' <span class="mut xs">ensemble</span>' : f.tipo === 'det' ? ' <span class="mut xs">modelo</span>' : ''}</td><td>${nota(m) == null ? '—' : (nota(m) > 0 ? '+' : '') + nota(m)} ${bar(nota(m))}</td><td>${pct(m.acerto)}</td><td>${pct(m.pod)}</td><td>${pct(m.far)}</td><td>${m.mae_mm == null ? '—' : f1(m.mae_mm) + ' mm'}</td><td class="wrap">${esc(f.tendencia || '—')}</td><td>${m.n.toLocaleString('pt-BR')}</td></tr>`).join('');
   const fams = Object.keys(P.pesos_detalhe || {}).sort();
-  const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
+  const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? fx2(w) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
-  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
+  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h.toLocaleString('pt-BR')} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
     + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): quanto antes avisou e quanto errou (entre parênteses, nº de casos).<ul>${porPrazo(N.chegada_por_prazo).split('; ').map(x => `<li>${x}</li>`).join('')}</ul></li>` : '')
     + `<li>Chegada conferida <b>no chão</b> (pluviômetros do CEMADEN a até 5 km do ponto): ${N.chao_casos ? `erro típico de <b>${f0(N.chao_erro_mediano_min)} min</b>, em média ${N.chao_vies_min >= 0 ? f0(N.chao_vies_min) + ' min depois' : f0(-N.chao_vies_min) + ' min antes'} do previsto${N.chao_na_faixa != null ? `, ${pct(N.chao_na_faixa)} dentro da faixa` : ''} (${N.chao_casos} casos, ${N.chao_falso_alarme} sem chuva no pluviômetro)${N.chao_por_prazo && N.chao_por_prazo.length > 1 ? `. Por prazo: ${porPrazo(N.chao_por_prazo)}` : ''}` : `ainda sem casos${N.chao_pontos ? ` (${N.chao_pontos} pontos com pluviômetro perto)` : ''}`}${N.chao_casos_sem_horario ? `. Choveu no pluviômetro em até 2 h sem o site dar horário: ${N.chao_chuva_sem_aviso} de ${N.chao_casos_sem_horario}` : ''}. <a class="comolink" href="#como-chao">como?</a></li>`
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
@@ -883,7 +885,7 @@ function drawHodo(el, A) {
 function renderOfficial() {
   const A = S.alerts, C = ['', 'var(--y)', 'var(--o)', 'var(--r)'];
   $('alerts').innerHTML = !LOC.geo ? '<p class="mut">Avisos do INMET só para locais no Brasil.</p>' : A == null ? '<p class="err">Avisos indisponíveis agora.</p>' : !A.length ? '<p>Nenhum aviso ativo.</p>' :
-    A.map(a => `<div class="alert" style="border-color:${C[a.lvl]}"><b>${esc(a.ev)} · ${esc(a.sev)}</b> <span class="mut sm">${activeNow(a) ? 'em vigor' : 'futuro'} · ${esc(a.ini)} → ${esc(a.fim)}</span><div class="sm">${esc(a.risco)}</div></div>`).join('');
+    A.map(a => `<div class="alert" style="border-color:${C[a.lvl]}"><b>${esc(a.ev)} · ${esc(a.sev)}</b> <span class="mut sm">${activeNow(a) ? 'em vigor' : 'futuro'} · ${esc(dataAviso(a.ini))} → ${esc(dataAviso(a.fim))}</span><div class="sm">${esc(a.risco)}</div></div>`).join('');
   const r = S.prev;
   if (!r) $('inmetprev').innerHTML = '<p class="mut">Indisponível para este local.</p>';
   else { const rows = []; for (const [d, v] of Object.entries(r).slice(0, 3)) { const parts = v.manha ? [['Manhã', v.manha], ['Tarde', v.tarde], ['Noite', v.noite]] : [['Dia', v]]; for (const [p, x] of parts) if (x) rows.push(`<tr><td>${esc(d.slice(0, 5))} ${p}</td><td class="wrap">${esc(x.resumo)}</td><td>${esc(x.temp_min)}–${esc(x.temp_max)} °C</td></tr>`); }
