@@ -88,6 +88,7 @@ CEMADEN (PED), o que vale saber (documentação: `sws.cemaden.gov.br/PED/api/ui/
 - Validação: `thermo.js` foi conferido contra o MetPy 1.7 num perfil do GFS (CAPE SB 3008 vs 2949 J/kg; LCL, EL, LI, K, TT iguais).
 
 ## Pendências
+- **Legendas (05/12/2026):** a versão do site de antes da revisão de legendas e explicações está guardada no ramo `legendas-antes` (commit `e5d5a70`). Na `main` ficou a revisão em duas camadas: "Como interpretar" (formal, para leigos, sempre visível) e "Legenda técnica" (texto técnico original, recolhido); a seção "Acertos e erros" (nowcast e erros do painel, que saíram do Placar); e na sondagem as etiquetas de faixa (indicativas, não conferidas). Para revisar de novo a partir da versão antiga: `git diff legendas-antes main -- index.html app.js`, ou comparar o site com `git checkout legendas-antes -- index.html app.js`.
 - Plano de implementação em fases: `PLANO.md`.
 - Ideias e análises das conversas com o Pedro (o que vale e o que não vale, com fontes): `IDEIAS.md`. Ler antes de propor melhorias.
 - Radares do DECEA (REDEMET `produtos/radar/{maxcappi|03km|...}`): esperando a `REDEMET_API_KEY`. O Paraná é coberto principalmente pelos radares do Simepar (não DECEA).

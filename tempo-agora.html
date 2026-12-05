@@ -59,6 +59,26 @@ input[type=search]{font-weight:500;font-size:16px;min-width:0;flex:1}
 .rh .rp{font-weight:700;font-size:14px;color:var(--mut)}.rh .rp.maybe{color:#9fd8ff}.rh .rp.wet{color:var(--rain)}.rh .rmm{font-size:12px;color:var(--rain);min-height:16px}
 .plbar{display:inline-block;width:60px;height:6px;background:#1a2a36;border-radius:3px;vertical-align:middle;margin-left:4px;overflow:hidden}.plbar i{display:block;height:100%}
 ul.erros li{margin:6px 0}
+.veredito{border:1px solid var(--line);border-left:4px solid currentColor;border-radius:8px;background:var(--panel2);padding:10px 12px;margin:8px 0 12px}.veredito p{margin:0;color:var(--ink);font-size:15px}.veredito p+p{margin-top:6px}
+th .exp{display:block;font-size:11.5px;font-weight:400;white-space:normal;line-height:1.3}
+tr.perto td{background:rgba(255,212,0,.14)}
+.kv em{display:inline-block;font-style:normal;font-weight:700;font-size:12.5px;margin-top:5px}
+.leitura{border-left:3px solid var(--rain);background:var(--panel2);border-radius:0 8px 8px 0;padding:9px 12px;margin:8px 0}.leitura b{font-size:12.5px;color:var(--rain);text-transform:uppercase;letter-spacing:.04em}.leitura p{margin:3px 0 0;font-size:15px;max-width:75ch}
+.tecnico{margin:0;padding:8px 0;border-top:1px solid var(--line);color:var(--mut)}
+.passos{margin:8px 0 12px;padding-left:20px;font-size:14.5px}.passos li{margin:5px 0}
+details.ajuda{margin:8px 0 12px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;font-size:14px}
+details.ajuda>summary{cursor:pointer;padding:9px 12px;font-weight:600;color:var(--rain)}
+details.ajuda>:not(summary){margin:0;padding:0 12px 10px}
+.ajuda dl>div{padding:7px 0;border-top:1px solid var(--line)}.ajuda dt{font-weight:700}.ajuda dd{margin:0;color:var(--mut)}
+.chaves{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;font-size:13px;color:var(--mut)}
+.chaves span{display:flex;align-items:center;gap:6px}
+.chaves i{width:14px;height:14px;border-radius:3px;background:var(--c);flex:none}
+.chaves i.linha{height:3px}.chaves i.trac{height:0;background:none;border-top:2px dashed var(--c)}.chaves i.bola{width:8px;height:8px;border-radius:50%}.chaves i.borda{background:none;border:2px solid var(--c)}
+.escala{display:flex;justify-content:space-between;max-width:420px;font-size:12px;color:var(--mut);margin-top:2px}
+.vlista{margin:10px 0 12px;padding-left:20px;font-size:16px;max-width:68ch}.vlista li{margin:5px 0}.vlista li::marker{color:var(--rain)}
+.rotulo{font-size:12.5px;color:var(--mut);margin:8px 0 3px;font-weight:600}
+.kv h4{grid-column:1/-1;margin:8px 0 0;font-size:15px}.kv small{display:block;font-size:12px;color:var(--mut);line-height:1.35;margin-top:3px}
+td .exp{display:block;font-size:11.5px;color:var(--mut);font-weight:400;white-space:normal;max-width:150px;line-height:1.3}
 .hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
 .verdict{background:linear-gradient(160deg,#12324a,#0d1c27 70%);border:1px solid var(--line);border-radius:14px;padding:20px}
 .kick{margin:0;color:var(--mut);font-weight:600}
@@ -139,7 +159,7 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div class="acts"><button id="btnLoc" type="button">Trocar local</button><button id="btnAlert" type="button">Alertas: desligados</button><button id="btnRefresh" type="button">Atualizar</button></div>
 </header>
 <nav class="jump" aria-label="Seções"><div>
-  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#como">Como calculamos</a><a href="#fontes">Fontes</a>
+  <a href="#resumo">Resumo</a><a href="#agora">Agora em detalhe</a><a href="#radar">Radar e satélite</a><a href="#celulas">Células</a><a href="#previsao">Previsão</a><a href="#placar">Placar</a><a href="#severo">Tempo severo</a><a href="#sondagem">Sondagem</a><a href="#oficial">Avisos e estações</a><a href="#mapas">Mais mapas</a><a href="#acertos">Acertos e erros</a><a href="#como">Como calculamos</a><a href="#fontes">Fontes</a>
 </div></nav>
 
 <section class="band" id="resumo" aria-live="polite">
@@ -166,11 +186,11 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="big" id="vbig">—</div>
     <p class="bigsub" id="vsub"></p>
     <p class="xs" style="margin:2px 0 0"><a class="comolink" href="#como-agora">como sabemos?</a></p>
-    <p class="lead" id="vtxt"></p>
+    <ul class="vlista" id="vtxt"></ul>
     <ul class="sm vnarr" id="vnarr" hidden></ul>
     <div class="chips" id="chips"></div>
   </div>
-  <div class="gauges" id="gauges"></div>
+  <div><div class="gauges" id="gauges"></div><div class="leitura"><b>Como interpretar</b><p>Para saber se vai chover, observe o destaque principal (chance na próxima hora ou horário previsto de chegada) e os quadros de 1, 3, 6 e 12 horas. Quanto maior a porcentagem, maior a probabilidade de chuva no período.</p></div><details class="ajuda"><summary>Legenda técnica</summary><dl><div><dt>Chance de chuva</dt><dd>Probabilidade de cair pelo menos 0,2 mm (um chuvisco que molha o chão) dentro do período.</dd></div><div><dt>mm (milímetros)</dt><dd>Quantidade de chuva: 1 mm = 1 litro de água em cada metro quadrado.</dd></div><div><dt>dBZ</dt><dd>Força do eco no radar. 20 = chuva fraca, 30 = moderada, 40 = forte, 50 ou mais = muito forte.</dd></div><div><dt>Cenários</dt><dd>O radar empurra a chuva para a frente de várias formas (um pouco mais rápido, mais devagar, mais para um lado). Cada forma é um cenário; quanto mais concordam, mais certeza.</dd></div><div><dt>Célula</dt><dd>Um núcleo isolado de chuva forte.</dd></div></dl></details></div>
 </section>
 
 <section class="band" id="radar">
@@ -178,56 +198,66 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
   <div id="map"></div>
   <div class="timeline"><button id="tplay" type="button">Pausar</button><input id="tslider" type="range" min="0" max="0" value="0" aria-label="Tempo da animação"><span id="tlab">—</span></div>
   <div class="mapctl" id="layers"></div>
-  <div class="legend" id="legend" aria-hidden="true"></div>
+  <p class="rotulo">Cores do radar no mapa (força da chuva)</p><div class="legend" id="legend" aria-hidden="true"></div><div class="escala" aria-hidden="true"><span>fraca</span><span>moderada</span><span>forte</span><span>muito forte</span></div>
   <div class="satleg" id="satleg"></div>
-  <p class="mut sm">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p>
+  <div class="leitura"><b>Como interpretar</b><p>Sua posição está no centro dos anéis. As manchas coloridas indicam chuva; as setas e os quadros com relógio amarelo mostram para onde ela tende a se deslocar. Manchas que avançam em direção ao centro podem atingir o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Quadros em amarelo no relógio são <b>projeção</b>: o radar atual empurrado pelo campo de movimento medido nos últimos 30 min. Setas: deslocamento em 1h. Anéis: 25, 50, 100 e 150 km. Satélite GOES-19 com ~30 min de atraso: GeoColor (cor real) ou infravermelho (topos frios = nuvens altas e fortes); a detecção de nuvens crescendo usa sempre o infravermelho.</p><dl><div><dt>Relógio branco ou amarelo</dt><dd>Branco: o que o radar mediu. Amarelo: projeção, ou seja, o radar atual empurrado pelo movimento medido nos últimos 30 min.</dd></div><div><dt>Setas</dt><dd>Quanto a chuva se desloca em 1 hora.</dd></div><div><dt>Anéis</dt><dd>Distância até você: 25, 50, 100 e 150 km.</dd></div><div><dt>Satélite</dt><dd>Imagem do GOES-19, com ~30 min de atraso. GeoColor mostra a cor real; infravermelho mostra a temperatura do topo das nuvens (topos frios = nuvens altas e fortes). A detecção de nuvens crescendo usa sempre o infravermelho.</dd></div></dl></details>
   <h3>Em cima de você: medido e projetado</h3>
-  <div class="strip" id="strip"></div>
+  <p class="rotulo">Força da chuva sobre você</p><div class="strip" id="strip"></div><p class="rotulo">Chance de chover</p>
   <div class="prow" id="prow" title="Probabilidade de chuva por vizinhança"></div>
   <div class="saxis" id="saxis"></div>
-  <p class="mut xs" id="nowmeta"></p>
+  <div class="chaves"><span><i class="" style="--c:#16242f"></i>sem chuva</span><span><i class="" style="--c:repeating-linear-gradient(45deg,#2b4252 0 3px,#0f1a22 3px 6px)"></i>sem estimativa</span><span><i class="borda" style="--c:#fff"></i>agora (contorno)</span><span><i class="" style="--c:rgb(255,200,0)"></i>chance: quanto mais forte o amarelo/laranja, maior</span></div><p class="mut sm" id="nowmeta"></p>
 </section>
 
 <section class="band grid2" id="celulas">
-  <div class="card"><h2>Células de tempestade (≥40 dBZ) <a class="comolink" href="#como-celulas">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
-  <div class="card"><h2>Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><div id="satbox"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2>Células de tempestade (≥40 dBZ) <a class="comolink" href="#como-celulas">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><div class="leitura"><b>Como interpretar</b><p>Células são núcleos de chuva forte. Verifique a coluna “Chega?”: ela indica se algum deles tem trajetória prevista sobre o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><dl><div><dt>Célula</dt><dd>Núcleo de chuva forte visto pelo radar.</dd></div><div><dt>dBZ</dt><dd>Força do eco: 40 = forte, 50 ou mais = muito forte (pode ter granizo).</dd></div></dl></details><div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
+  <div class="card"><h2>Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a></h2><p class="mut sm" style="margin:0 0 8px">Indica nuvens em rápido desenvolvimento, possível início de temporal.</p><div class="leitura"><b>Como interpretar</b><p>Observe a situação atual e a distância. Núcleos a até 50 km (linhas destacadas) são os mais relevantes para o local.</p></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Critério: topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><dl><div><dt>Topo</dt><dd>Temperatura do alto da nuvem. Quanto mais negativa, mais alta a nuvem.</dd></div><div><dt>Esfriou</dt><dd>Quanto o topo esfriou em 20 min. Esfriar rápido significa que a nuvem está subindo depressa.</dd></div><div><dt>Distância e área</dt><dd>Onde ela está em relação a você (N, S, L, O) e o tamanho.</dd></div></dl></details><div id="satbox"><p class="mut">Carregando…</p></div></div>
 </section>
 
 <section class="band" id="previsao">
   <h2>Previsão hora a hora (radar + 6 ensembles)</h2>
   <p class="mut sm" style="margin:0 0 8px" id="blendnote">Primeiras horas: radar projetado. Depois: 212 rodadas de ensemble (ECMWF, AIFS, GFS, ICON, UKMO, GEM), com mais peso para os modelos que estão acertando hoje.</p>
-  <div class="fig" id="hourly"></div>
+  <div class="leitura"><b>Como interpretar</b><p>Cada barra representa uma hora: quanto mais alta, maior a chance de chuva. A “janela seca”, abaixo do gráfico, indica o período mais favorável para atividades ao ar livre.</p></div><div class="fig" id="hourly"></div><div class="chaves"><span><i class="" style="--c:#2b6a55"></i>barra: chance abaixo de 15%</span><span><i class="" style="--c:#3b7fb0"></i>15 a 40%</span><span><i class="" style="--c:#d9b400"></i>40 a 70%</span><span><i class="" style="--c:#ff8a00"></i>70% ou mais</span><span><i class="linha" style="--c:#9fdcff"></i>linha azul: chuva esperada (mm, escala da direita)</span><span><i class="bola" style="--c:#fff"></i>ponto branco: se vier o cenário chuvoso (mm)</span><span><i class="borda" style="--c:#fff"></i>contorno branco: o radar entrou na conta</span><span><i class="trac" style="--c:#8aa2b2"></i>tracejado: 50%</span></div><p class="mut xs">Toque ou passe o mouse numa barra para ver os números da hora.</p>
   <p class="lead" id="drywin" style="font-size:16px"></p>
   <div class="grid2">
-    <div class="card"><h3 style="margin-top:0">Quem está acertando hoje</h3><p class="mut sm" style="margin:0 0 8px">Chuva prevista por cada modelo × chuva medida pelo radar num raio de 15 km, no mesmo intervalo.</p><div class="scroll" id="verif"><p class="mut">Carregando…</p></div></div>
-    <div class="card"><h3 style="margin-top:0">Ensembles por centro</h3><p class="mut sm" style="margin:0 0 8px">Chance de chover (≥0,2 mm) em cada janela, por família de modelos.</p><div class="scroll" id="ensfam"><p class="mut">Carregando…</p></div></div>
+    <div class="card"><h3 style="margin-top:0">Quem está acertando hoje</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Previu</dt><dd>Quanto o modelo disse que ia chover nas últimas horas.</dd></div><div><dt>Resultado</dt><dd>Comparação com o que o radar mediu.</dd></div><div><dt>Peso</dt><dd>Quanto o modelo conta na previsão do painel: ×1 é o normal, acima conta mais, abaixo conta menos. Um traço indica que não há peso ajustado.</dd></div></dl></details><p class="mut sm" style="margin:0 0 8px">Chuva prevista por cada modelo × chuva medida pelo radar num raio de 15 km, no mesmo intervalo.</p><div class="scroll" id="verif"><p class="mut">Carregando…</p></div></div>
+    <div class="card"><h3 style="margin-top:0">Ensembles por centro</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Ensemble</dt><dd>O mesmo modelo rodado várias vezes com pequenas diferenças. Se muitas rodadas trazem chuva, a chance é alta.</dd></div><div><dt>Número ao lado do nome</dt><dd>Quantidade de rodadas e, depois do ×, o peso na previsão.</dd></div><div><dt>0–3h, 3–6h…</dt><dd>Chance de chover em cada intervalo a partir de agora.</dd></div><div><dt>24h (mediana)</dt><dd>Total de chuva do cenário do meio em 24 horas.</dd></div></dl></details><p class="mut sm" style="margin:0 0 8px">Chance de chover (≥0,2 mm) em cada janela, por família de modelos.</p><div class="scroll" id="ensfam"><p class="mut">Carregando…</p></div></div>
   </div>
-  <h3>Cada modelo, hora a hora (mm)</h3>
+  <h3>Cada modelo, hora a hora (mm)</h3><details class="ajuda"><summary>Como ler</summary><dl><div><dt>Linhas</dt><dd>Cada linha é um modelo de previsão (um programa de um centro meteorológico). IA = modelo feito com inteligência artificial.</dd></div><div><dt>Cores</dt><dd>Quanto mais azul, mais chuva naquela hora.</dd></div><div><dt>12h e 24h</dt><dd>Total somado no período.</dd></div><div><dt>Trovoada?</dt><dd>Se o modelo indica trovoada nas próximas 12 horas.</dd></div></dl></details>
   <div class="scroll" id="models"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="placar">
   <h2>Placar: quem acerta e quem erra</h2>
   <p class="mut sm" style="margin:0 0 8px">Um robô (GitHub Actions, de hora em hora) guarda o que cada fonte previu, compara com a chuva que caiu de verdade em <b>Campo Mourão/PR e arredores</b> (estações do INMET, pluviômetros do CEMADEN quando disponíveis e radar) e ajusta sozinho o peso de cada modelo e a calibração das chances deste painel.</p>
-  <div id="placarbox"><p class="mut">Carregando…</p></div>
+  <div class="leitura"><b>Como interpretar</b><p>Esta seção mede a confiabilidade das previsões. Não é necessária para saber se vai chover; na tabela, quanto maior a nota, melhor o desempenho da fonte.</p></div><details class="ajuda"><summary>Legenda técnica</summary><dl><div><dt>Nota</dt><dd>Compara a fonte com um chute baseado só na frequência média de chuva. 0 = igual ao chute; 100 = perfeito; negativa = pior que o chute.</dd></div><div><dt>Acertou chove/não</dt><dd>De todas as horas, em quantas acertou se chovia ou não. Como a maioria das horas é seca, esse número costuma ser alto.</dd></div><div><dt>Viu a chuva</dt><dd>Das horas em que choveu, quantas foram previstas. Quanto maior, melhor.</dd></div><div><dt>Alarme falso</dt><dd>Das vezes em que disse que ia chover, quantas não choveu. Quanto menor, melhor.</dd></div><div><dt>Erro (mm)</dt><dd>Diferença média entre a chuva prevista e a que caiu.</dd></div><div><dt>Tendência</dt><dd>Se a fonte costuma errar para mais ou para menos.</dd></div><div><dt>Casos</dt><dd>Quantas horas entraram na conta.</dd></div><div><dt>Prazo (0-6 h…)</dt><dd>Com quanta antecedência a previsão foi feita.</dd></div><div><dt>Calibração</dt><dd>Correção aplicada às chances para que 30% signifique chover em cerca de 30% das vezes.</dd></div></dl></details><div id="placarbox"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="severo">
   <h2>Risco de tempo severo (indicativo) <a class="comolink" href="#como-severo">como calculamos</a></h2>
   <div class="grid3" id="risks"></div>
   <h3>Parâmetros nas próximas 24h (GFS, calculados aqui)</h3>
-  <p class="mut sm" style="margin:0 0 8px">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p>
+  <p class="mut sm" style="margin:0 0 8px">Os quadros acima resumem cada risco como baixo, moderado ou alto. A tabela abaixo detalha os parâmetros por horário: cores mais próximas do vermelho indicam condição mais favorável.</p><div class="chaves"><span><i class="" style="--c:rgba(255,212,0,.5)"></i>pouco favorável</span><span><i class="" style="--c:rgba(255,138,0,.7)"></i>favorável</span><span><i class="" style="--c:rgba(255,59,59,.8)"></i>muito favorável</span></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">CAPE em J/kg (energia), CIN (tampa), cisalhamento 0–6 km em nós, SRH 0–3 km do movimento left-mover de Bunkers (Hemisfério Sul: quanto mais negativa, mais favorável a supercélula), SCP e SHIP (granizo ≥5 cm se &gt;1), água precipitável e altura da isoterma de 0 °C.</p><dl><div><dt>CAPE (MLCAPE, MUCAPE), em J/kg</dt><dd>Energia disponível para a nuvem subir. ML usa o ar perto do chão misturado; MU usa a camada mais instável.</dd></div><div><dt>CIN (MLCIN)</dt><dd>Inibição convectiva: energia que dificulta o início das nuvens. Quanto mais negativo, maior a inibição.</dd></div><div><dt>LI</dt><dd>Índice de instabilidade: quanto mais negativo, mais instável.</dd></div><div><dt>Cisalhamento 0–6 km, em nós (kt)</dt><dd>Mudança do vento com a altura. Alto = tempestades mais organizadas e duradouras.</dd></div><div><dt>SRH 0–3 km (LM)</dt><dd>Giro disponível para a tempestade, calculado para o movimento left-mover de Bunkers (Hemisfério Sul). Quanto mais negativo, mais favorável a supercélula (tempestade que gira).</dd></div><div><dt>SCP</dt><dd>Índice combinado de supercélula.</dd></div><div><dt>SHIP</dt><dd>Índice de granizo grande: acima de 1 favorece pedras de 5 cm ou mais.</dd></div><div><dt>Água precipitável (mm)</dt><dd>Toda a umidade acima de você: quanto mais, maior o potencial de chuva volumosa.</dd></div><div><dt>Isoterma 0 °C (m)</dt><dd>Altura onde o ar chega a 0 °C. Mais baixa, o granizo derrete menos até o chão.</dd></div><div><dt>K</dt><dd>Índice de potencial para temporais.</dd></div></dl></details>
   <div class="scroll" id="sevtab"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="sondagem">
   <h2>Sondagem prevista (Skew-T)</h2>
+  <div class="leitura"><b>Como interpretar</b><p>Perfil previsto da atmosfera sobre o local, do solo à alta altitude. Para uma conclusão rápida, basta a avaliação abaixo, que indica se há condições para tempestades. Os gráficos e valores são o detalhamento técnico.</p></div>
+  <div id="sresumo"></div>
+  <details class="ajuda"><summary>Como ler os gráficos</summary><div><ol class="passos">
+    <li><b>Skew-T:</b> o eixo vertical é a altitude, expressa em pressão (hPa): 500 hPa fica a cerca de 5,5 km e 200 hPa a cerca de 12 km. As linhas inclinadas indicam a temperatura.</li>
+    <li><b>Temperatura e ponto de orvalho:</b> linhas próximas indicam ar úmido, favorável a nuvens; linhas afastadas, ar seco.</li>
+    <li><b>Parcela e CAPE:</b> a linha tracejada representa uma porção de ar em ascensão. A área laranja é a energia disponível: quanto maior, mais intensa pode ser a convecção.</li>
+    <li><b>LCL, LFC e EL:</b> base da nuvem, nível a partir do qual o ar sobe livremente e nível onde a ascensão cessa.</li>
+    <li><b>Hodógrafo:</b> a distância ao centro é a velocidade do vento, em nós (1 nó ≈ 1,85 km/h); os rótulos indicam a altura. Traçados longos e curvos indicam forte variação do vento, que favorece tempestades organizadas.</li>
+  </ol></div></details>
+  <p class="rotulo">Escolha o modelo e arraste a barra para ver outra hora</p>
   <div class="ctl"><select id="smodel" aria-label="Modelo da sondagem"><option value="gfs">GFS (21 níveis)</option><option value="ecmwf">ECMWF (12 níveis)</option></select><input type="range" id="shour" min="0" max="24" value="0" aria-label="Hora da sondagem"><span id="shlab" class="num" style="font-size:20px;font-weight:700">—</span></div>
   <div class="sound">
     <div class="card" style="padding:8px"><div class="fig" id="skewt"></div></div>
     <div><div class="card" style="padding:8px"><div class="fig" id="hodo"></div></div><div class="kv" id="sparams" style="margin-top:12px"></div></div>
   </div>
-  <p class="mut xs">Vermelho: temperatura. Verde: ponto de orvalho. Branco tracejado: parcela de camada misturada (100 hPa); amarelo: parcela mais instável; área laranja: CAPE. Hodógrafo: vento de 0 a 10 km (vermelho 0–1, laranja 1–3, verde 3–6, azul 6–10 km); LM = movimento de supercélula favorecido no Hemisfério Sul.</p>
+  <p class="rotulo">Skew-T</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>temperatura</span><span><i class="linha" style="--c:#3ddc97"></i>ponto de orvalho (umidade)</span><span><i class="trac" style="--c:#fff"></i>parcela de camada misturada, 100 hPa</span><span><i class="linha" style="--c:#ffd400"></i>parcela mais instável</span><span><i class="" style="--c:#ff8a00"></i>área laranja: CAPE (energia)</span></div><p class="rotulo">Hodógrafo (vento de 0 a 10 km)</p><div class="chaves"><span><i class="linha" style="--c:#ff3b3b"></i>0–1 km</span><span><i class="linha" style="--c:#ff8a00"></i>1–3 km</span><span><i class="linha" style="--c:#3ddc97"></i>3–6 km</span><span><i class="linha" style="--c:#38a8ff"></i>6–10 km</span></div><details class="ajuda"><summary>Legenda técnica</summary><p class="tecnico">Vermelho: temperatura. Verde: ponto de orvalho. Branco tracejado: parcela de camada misturada (100 hPa); amarelo: parcela mais instável; área laranja: CAPE. Hodógrafo: vento de 0 a 10 km (vermelho 0–1, laranja 1–3, verde 3–6, azul 6–10 km); LM = movimento de supercélula favorecido no Hemisfério Sul.</p><dl><div><dt>Para que serve</dt><dd>Mostra como estão a temperatura, a umidade e o vento em cada altura. Quando as linhas vermelha e verde ficam juntas, o ar está úmido ali.</dd></div><div><dt>LM</dt><dd>Movimento de supercélula favorecido no Hemisfério Sul.</dd></div></dl></details>
 </section>
 
 <section class="band grid2" id="oficial">
@@ -244,6 +274,11 @@ footer{padding:22px max(4vw,14px) 40px;color:var(--mut);font-size:13px;max-width
     <div class="card"><h3 style="margin-top:0">Mosaico Simepar (Paraná)</h3><div class="anim" id="simepar"></div><p class="mut xs">Se o radar de Cascavel estiver fora do ar, o oeste do PR fica mal coberto. Status no <a href="https://www.simepar.br/simepar/radar_msc" target="_blank" rel="noopener">site do Simepar</a>.</p></div>
     <div class="card"><h3 style="margin-top:0">GOES-19 infravermelho (Sul da América do Sul)</h3><div class="sat" id="goesimg" role="img" aria-label="Satélite infravermelho"></div><p class="mut xs"><a href="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ssa/13/GOES19-SSA-13-900x540.gif" target="_blank" rel="noopener">Animação</a> · <a href="https://slider.cira.colostate.edu/?sat=goes-19&sec=full_disk" target="_blank" rel="noopener">RAMMB SLIDER (todos os canais + raios GLM)</a></p></div>
   </div>
+</section>
+
+<section class="band" id="acertos">
+  <h2>Radar: acertos e erros do painel</h2>
+  <div id="nowbox"><p class="mut">Carregando…</p></div>
 </section>
 
 <section class="band" id="como">
@@ -1793,7 +1828,7 @@ function renderHero() {
   if (S.verif && N && N.raining) { const miss = S.verif.rows.filter(r => r.verdict === 'não viu a chuva').map(r => r.label); if (miss.length >= 3) L.push(`Modelos que não previram esta chuva: ${miss.join(', ')}. Para as próximas 1–2h, vale o radar.`); }
   if (B) L.push(`Próximas 3h: ${pct(B.p3)} · 12h: ${pct(B.p12)}.`);
   if (S.dry) L.push(S.dry);
-  $('vtxt').textContent = L.join(' ');
+  $('vtxt').innerHTML = L.map(t => `<li>${esc(t)}</li>`).join('');
   const DN = detalheNarrativa(S.narr || narra()); $('vnarr').innerHTML = DN.map(t => `<li>${esc(t)}</li>`).join(''); $('vnarr').hidden = !DN.length;
   $('drywin').textContent = S.dry || '';
   const chips = [];
@@ -1824,7 +1859,7 @@ function renderStrip() {
   $('prow').innerHTML = cells.map(c => `<i style="background:${c.p == null ? 'transparent' : `rgba(255,${Math.round(212 - 120 * c.p)},0,${.15 + .85 * c.p})`}" title="${c.p == null ? '' : 'Chance ' + pct(c.p)}"></i>`).join('');
   const nowI = past.length;
   $('saxis').innerHTML = cells.map((c, i) => `<span>${(i - nowI) % 3 === 0 ? (i === nowI ? 'agora' : fmtT(c.t)) : ''}</span>`).join('');
-  $('nowmeta').textContent = `Linha de cima: intensidade (dBZ). Linha de baixo: chance de chuva por vizinhança (o raio cresce com o prazo). ` + (N.mv ? `Movimento: para ${N.dirTo} a ~${N.spd} km/h. Chuva projetada nas próximas 3h: ~${f1(N.accNext)} mm.` : 'Sem chuva suficiente na região para medir o movimento.');
+  $('nowmeta').textContent = (N.mv ? `Movimento: para ${N.dirTo} a ~${N.spd} km/h. Chuva projetada nas próximas 3h: ~${f1(N.accNext)} mm.` : 'Sem chuva suficiente na região para medir o movimento.');
 }
 
 /* ---------------- mapa ---------------- */
@@ -1952,7 +1987,13 @@ function renderSat() {
     const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
     robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
   }
-  $('satbox').innerHTML = head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr><th>Distância</th><th>Topo</th><th>Esfriou (20 min)</th><th>Área</th></tr></thead><tbody>' + s.cooling.map(c => `<tr><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div>' : '<p>Nenhuma nuvem crescendo rápido num raio de 150 km.</p>');
+  const p1 = s.cooling.length ? s.cooling.reduce((a, b) => b.km < a.km ? b : a) : null;
+  const [vc, vt] = !p1 ? ['t0', 'Sem nuvens em rápido desenvolvimento num raio de 150 km.']
+    : p1.km <= 30 ? ['t3', `Nuvem em rápido desenvolvimento próxima, a ${p1.km} km (${p1.dir}). Há possibilidade de pancada de chuva em curto prazo.`]
+    : p1.km <= 80 ? ['t2', `Acompanhamento recomendado: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}). O impacto depende do deslocamento.`]
+    : ['t1', `Sem impacto imediato: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}).`];
+  const th = (t, x) => `<th>${t}<span class="exp">${x}</span></th>`;
+  $('satbox').innerHTML = `<div class="veredito ${vc}"><p><b>Situação atual:</b> ${esc(vt)}</p></div>` + head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr>' + th('Onde', 'distância e direção') + th('Topo', 'mais negativo = mais alta') + th('Esfriou', 'em 20 min; mais = sobe mais rápido') + th('Área', 'tamanho') + '</tr></thead><tbody>' + s.cooling.map(c => `<tr${c.km <= 50 ? ' class="perto"' : ''}><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div><p class="mut xs">Linhas destacadas: a até 50 km. Direções: N norte, S sul, L leste, O oeste (NE = nordeste e assim por diante).</p>' : '');
 }
 
 /* ---------------- previsão ---------------- */
@@ -2007,12 +2048,15 @@ function renderModels() {
 
 /* ---------------- placar do robô ---------------- */
 const PL = { jan: '30d', banda: 'todas' };
+const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais estavam abertos
+const dobra = (k, titulo, html) => `<details class="ajuda" ${ABERTO[k] ? 'open' : ''} ontoggle="ABERTO['${k}']=this.open"><summary>${titulo}</summary><div>${html}</div></details>`;
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
     : d <= ROBO.raio ? `<p class="sm">📍 O placar é medido em <b>${ROBO.nome}</b>, nas estações do INMET até 150 km e em cidades com pluviômetro até 200 km de lá (o local escolhido fica a ${f0(d)} km). Os pesos aprendidos são usados aqui porque o clima é parecido, mas não foram conferidos neste ponto.</p>`
     : `<p class="sm b-orange" style="padding:8px 10px;border:1px solid;border-radius:8px">📍 Este placar é de <b>${ROBO.nome}/PR</b> e arredores, a ${f0(d)} km do local escolhido. Por isso os pesos e a calibração do robô <b>não</b> estão sendo usados aqui: a previsão deste local usa a verificação das últimas 2 h contra o radar daqui.</p>`;
   if (!P || !P.casos) {
+    $('nowbox').innerHTML = '<p class="mut">Ainda sem casos verificados.</p>';
     el.innerHTML = aviso + `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
   }
   // pontos principais um a um; as cidades do CEMADEN (só para o placar) resumidas numa linha
@@ -2030,26 +2074,27 @@ function renderPlacar() {
   const fams = Object.keys(P.pesos_detalhe || {}).sort();
   const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
-  const nc = `<ul class="sm"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
-    + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): ${porPrazo(N.chegada_por_prazo)}.</li>` : '')
+  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
+    + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): quanto antes avisou e quanto errou (entre parênteses, nº de casos).<ul>${porPrazo(N.chegada_por_prazo).split('; ').map(x => `<li>${x}</li>`).join('')}</ul></li>` : '')
     + `<li>Chegada conferida <b>no chão</b> (pluviômetros do CEMADEN a até 5 km do ponto): ${N.chao_casos ? `erro típico de <b>${f0(N.chao_erro_mediano_min)} min</b>, em média ${N.chao_vies_min >= 0 ? f0(N.chao_vies_min) + ' min depois' : f0(-N.chao_vies_min) + ' min antes'} do previsto${N.chao_na_faixa != null ? `, ${pct(N.chao_na_faixa)} dentro da faixa` : ''} (${N.chao_casos} casos, ${N.chao_falso_alarme} sem chuva no pluviômetro)${N.chao_por_prazo && N.chao_por_prazo.length > 1 ? `. Por prazo: ${porPrazo(N.chao_por_prazo)}` : ''}` : `ainda sem casos${N.chao_pontos ? ` (${N.chao_pontos} pontos com pluviômetro perto)` : ''}`}${N.chao_casos_sem_horario ? `. Choveu no pluviômetro em até 2 h sem o site dar horário: ${N.chao_chuva_sem_aviso} de ${N.chao_casos_sem_horario}` : ''}. <a class="comolink" href="#como-chao">como?</a></li>`
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
     + `<li>Chuva que veio sem aviso (o site não deu horário e choveu em até 2 h): ${N.casos_sem_horario ? `${N.chuva_sem_aviso} de ${N.casos_sem_horario} casos` : 'ainda sem casos'}.</li>`
     + `<li>"Deve parar por volta das…": ${N.fim_casos_faixa ? `parou dentro da faixa <b>${pct(N.fim_na_faixa)}</b> das vezes (${N.fim_casos_faixa} casos; meta ~80%)` + (N.fim_casos_erro ? `; erro típico de ${f0(N.fim_erro_mediano_min)} min, em média ${N.fim_vies_min >= 0 ? f0(N.fim_vies_min) + ' min depois' : f0(-N.fim_vies_min) + ' min antes'} do previsto` : '') : 'ainda sem casos'}${N.fim_mais3h_casos ? `. "Mais de 3 horas": certo em ${pct(N.fim_mais3h_acerto)} (${N.fim_mais3h_casos} casos)` : ''}.</li>`
     + `<li>Força da chuva (fraca, moderada, forte, muito forte) no momento mais forte: ${N.forca_casos ? `acertou a classe em <b>${pct(N.forca_acerto)}</b> e errou por no máximo uma classe em ${pct(N.forca_ate1classe)} (${N.forca_casos} casos)` : 'ainda sem casos'}.</li>`
     + `<li>"Esta chuva tem raios": ${N.raios_casos_aviso ? `houve raio a até 15 km em <b>${pct(N.raios_aviso_certo)}</b> das vezes (${N.raios_casos_aviso} avisos)` : 'ainda sem casos'}${N.raios_casos_sem_aviso ? `. Trovoada sem aviso (chovia ou a chuva vinha, o site não falou de raios e houve raio a até 15 km): ${N.raios_trovoada_sem_aviso} de ${N.raios_casos_sem_aviso} casos` : ''}${N.raios_trovoadas ? `; ${pct(N.raios_trovoadas_avisadas)} das ${N.raios_trovoadas} trovoadas foram avisadas` : ''}. <a class="comolink" href="#como-tipo">como?</a></li></ul>`;
-  const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
+  nc = nc.replace(/<li>((?:[^<]|<\/?b>)+?):(?= )/g, '<li><b>$1</b>:');
+  const liErro = e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`, lista = (P.erros || []).slice(0, 15);
+  const erros = lista.length ? `<ul class="sm erros">${lista.slice(0, 3).map(liErro).join('')}</ul>` + (lista.length > 3 ? dobra('erros', `Ver mais ${lista.length - 3} erros`, `<ul class="sm erros">${lista.slice(3).map(liErro).join('')}</ul>`) : '') : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
   el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="grid2" style="margin-top:14px">
       <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
-      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div></div>
+      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div></div>
     </div>
-    <h3>Nowcast (radar)</h3>${nc}
-    <h3>Quando o painel errou feio</h3>${erros}
-    <p class="mut xs">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`;
+    ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
+  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}<h3>Quando o painel errou feio</h3>${erros}`;
   drawCal($('calfig'), P.calibracao);
 }
 function drawCal(el, C) {
@@ -2059,7 +2104,9 @@ function drawCal(el, C) {
   for (const v of [0, .25, .5, .75, 1]) g += `<text x="${X(v)}" y="${H - 8}" fill="#8aa2b2" font-size="11" text-anchor="${v === 1 ? 'end' : v === 0 ? 'start' : 'middle'}">${v * 100}%</text><text x="${pl - 4}" y="${Y(v) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${v * 100}%</text>`;
   for (const f of C.faixas || []) g += `<circle cx="${X(f.prevista)}" cy="${Y(f.observada)}" r="${3 + 6 * Math.sqrt(f.n / mx)}" fill="#38a8ff" fill-opacity=".75"><title>Painel disse ~${Math.round(f.prevista * 100)}%: choveu em ${Math.round(f.observada * 100)}% (${f.n} casos)</title></circle>`;
   if ((C.pontos || []).length) g += `<polyline fill="none" stroke="#ffd400" stroke-width="2" points="${[[0, 0], ...C.pontos.map(p => [p.prevista, p.corrigida]), [1, 1]].map(([a, b]) => X(a) + ',' + Y(b)).join(' ')}"><title>Correção aplicada</title></polyline>`;
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confiabilidade: chance dita × frequência observada">${g}<text x="${X(.5)}" y="${pt + 10}" fill="#8aa2b2" font-size="11" text-anchor="middle">bolinhas: chuva observada · amarelo: correção</text></svg>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confiabilidade: chance dita × frequência observada">${g}<text x="${X(.03)}" y="${pt + 11}" fill="#8aa2b2" font-size="11">↑ quanto choveu de verdade</text><text x="${X(.97)}" y="${Y(.17)}" fill="#8aa2b2" font-size="11" text-anchor="end">chance que o painel deu →</text></svg>`;
+  const t = $('caltab'); if (!t) return;
+  t.innerHTML = (C.faixas || []).length ? `<table><thead><tr><th>Previsão do painel</th><th>Frequência observada</th><th>Avaliação</th><th>Casos</th></tr></thead><tbody>${C.faixas.map(f => { const d = f.observada - f.prevista; return `<tr><td>~${Math.round(f.prevista * 100)}%</td><td>${Math.round(f.observada * 100)}%</td><td class="${Math.abs(d) <= .1 ? 't0' : 't3'}">${Math.abs(d) <= .1 ? 'adequada' : d < 0 ? 'superestimou' : 'subestimou'}</td><td>${f.n.toLocaleString('pt-BR')}</td></tr>`; }).join('')}</tbody></table>` : '';
 }
 
 /* ---------------- severo: render ---------------- */
@@ -2090,13 +2137,36 @@ async function renderSounding() {
   $('shlab').textContent = fmtT(Lv.T[i]) + (i === 0 ? ' (agora)' : ` (+${i}h)`);
   if (A.error) { $('skewt').innerHTML = `<p class="err" style="padding:12px">${esc(A.error)}</p>`; return; }
   drawSkewT($('skewt'), A); drawHodo($('hodo'), A);
-  const kv = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`, lm = A.bunk && A.bunk.lm;
+  // faixas só para leitura rápida: [limite, palavra, cor]; vale a primeira em que o valor fica abaixo do limite
+  const faixa = (v, F) => Number.isFinite(v) ? F.find(f => v < f[0]) || F[F.length - 1] : null;
+  const CAPE = [[300, 'desprezível', 't0'], [1000, 'fraca', 't1'], [2500, 'moderada', 't2'], [Infinity, 'elevada', 't4']];
+  const CIN = [[-150, 'inibição forte', 't0'], [-75, 'inibição moderada', 't1'], [-25, 'inibição fraca', 't2'], [Infinity, 'inibição desprezível', 't2']];
+  const LI = [[-6, 'muito instável', 't4'], [-4, 'bem instável', 't3'], [-2, 'instável', 't2'], [0, 'pouco instável', 't1'], [Infinity, 'estável', 't0']];
+  const KI = [[20, 'baixo', 't0'], [30, 'médio', 't1'], [Infinity, 'alto', 't2']], TOT = [[44, 'baixo', 't0'], [50, 'médio', 't1'], [Infinity, 'alto', 't2']];
+  const LR = [[6, 'fraco', 't0'], [7, 'médio', 't1'], [Infinity, 'forte', 't2']];
+  const PW = [[30, 'pouca umidade', 't0'], [40, 'umidade média', 't1'], [50, 'muita umidade', 't2'], [Infinity, 'umidade altíssima', 't3']];
+  const CIS = [[20, 'fraco', 't0'], [40, 'moderado', 't2'], [Infinity, 'forte', 't3']];
+  const SRH = [[-150, 'giro alto', 't3'], [-75, 'giro moderado', 't2'], [Infinity, 'pouco giro', 't0']];
+  const SCPf = [[.5, 'sem sinal', 't0'], [1, 'pequeno', 't1'], [4, 'possível', 't2'], [Infinity, 'favorável', 't4']];
+  const EHIf = [[1, 'baixo', 't0'], [2, 'moderado', 't2'], [Infinity, 'alto', 't4']], SHIPf = [[.5, 'baixo', 't0'], [1, 'pequeno', 't2'], [Infinity, 'favorável', 't4']];
+  const cape = faixa(A.mu.cape, CAPE), cin = faixa(A.ml.cin, CIN), cis = faixa(A.bwd06 * KT, CIS);
+  if (cape && cis) { const pouca = A.mu.cape < 300, forte = A.mu.cape >= 1000;
+    const concl = pouca ? 'condições pouco favoráveis a tempestades, por falta de energia na atmosfera. Isso não exclui chuva.' : !forte ? 'há energia disponível; pancadas e trovoadas isoladas são possíveis.' : A.bwd06 * KT >= 40 ? 'energia e variação do vento elevadas; ambiente favorável a tempestades fortes e organizadas.' : 'energia significativa; tempestades fortes são possíveis, em geral de curta duração.';
+    $('sresumo').innerHTML = `<div class="veredito ${pouca ? 't0' : !forte ? 't1' : A.bwd06 * KT >= 40 ? 't4' : 't2'}"><p><b>Avaliação para o horário selecionado:</b> ${concl}</p><p class="sm">Energia: <b>${cape[1]}</b> · Inibição: <b>${cin ? cin[1].replace('inibição ', '') : 'sem dado'}</b> · Variação do vento com a altura: <b>${cis[1]}</b>. Estimativa indicativa, que não substitui os avisos oficiais do INMET.</p></div>`; }
+  else $('sresumo').innerHTML = '';
+  const kv = (v, l, x, n, F) => { const f = F && faixa(n, F); return `<div><b>${v}</b><span>${l}</span>${x ? `<small>${x}</small>` : ''}${f ? `<em class="${f[2]}">${f[1]}</em>` : ''}</div>`; }, gr = t => `<h4>${t}</h4>`, lm = A.bunk && A.bunk.lm;
   const lmDir = lm ? COMP[Math.round(((Math.atan2(lm[0], lm[1]) * 180 / Math.PI) + 360) % 360 / 45) % 8] : '—';
-  $('sparams').innerHTML = [kv(f0(A.sb.cape), 'SBCAPE J/kg'), kv(f0(A.ml.cape), 'MLCAPE J/kg'), kv(f0(A.mu.cape), 'MUCAPE J/kg'), kv(f0(A.ml.cin), 'MLCIN J/kg'), kv(f1(A.ml.li), 'LI (ML)'),
-    kv(f0(A.ml.lclH), 'LCL (ML) m'), kv(f0(A.ml.lfcH), 'LFC (ML) m'), kv(f0(A.ml.elH), 'EL (ML) m'), kv(f0(A.K), 'K'), kv(f0(A.TT), 'Total Totals'), kv(f0(A.pw) + ' mm', 'Água precipitável'),
-    kv(f0(A.fzl), 'Isoterma 0 °C m'), kv(f0(A.wbz), 'Bulbo úmido 0 °C m'), kv(f0(A.h20), 'Isoterma −20 °C m'), kv(f1(A.lr75), 'Gradiente 700–500 °C/km'), kv(f1(A.lr03), 'Gradiente 0–3 km °C/km'),
-    kv(f0(A.bwd01 * KT) + ' / ' + f0(A.bwd06 * KT), 'Cisalh. 0–1 / 0–6 km kt'), kv(f0(A.srh01) + ' / ' + f0(A.srh03), 'SRH 0–1 / 0–3 (LM)'), kv(lm ? `para ${lmDir} ${f0(Math.hypot(...lm) * KT)} kt` : '—', 'Bunkers LM'),
-    kv(f1(A.scp), 'SCP (HS)'), kv(f1(A.ehi), 'EHI 0–3'), kv(f1(A.ship), 'SHIP')].join('');
+  $('sparams').innerHTML = [gr('Energia para tempestade'),
+    kv(f0(A.sb.cape), 'SBCAPE J/kg', 'CAPE da parcela de superfície', A.sb.cape, CAPE), kv(f0(A.ml.cape), 'MLCAPE J/kg', 'CAPE da camada misturada', A.ml.cape, CAPE), kv(f0(A.mu.cape), 'MUCAPE J/kg', 'CAPE da parcela mais instável', A.mu.cape, CAPE), kv(f0(A.ml.cin), 'MLCIN J/kg', 'inibição convectiva', A.ml.cin, CIN),
+    kv(f1(A.ml.li), 'LI (ML)', 'índice de levantamento: negativo indica instabilidade', A.ml.li, LI), kv(f0(A.K), 'K', 'potencial de temporais', A.K, KI), kv(f0(A.TT), 'Total Totals', 'potencial de temporais', A.TT, TOT),
+    kv(f1(A.lr75), 'Gradiente 700–500 °C/km', 'taxa de resfriamento com a altura', A.lr75, LR), kv(f1(A.lr03), 'Gradiente 0–3 km °C/km', 'taxa de resfriamento em baixos níveis', A.lr03, LR),
+    gr('Alturas e umidade'),
+    kv(f0(A.ml.lclH), 'LCL (ML) m', 'base da nuvem'), kv(f0(A.ml.lfcH), 'LFC (ML) m', 'nível de convecção livre'), kv(f0(A.ml.elH), 'EL (ML) m', 'nível de equilíbrio (topo aproximado)'),
+    kv(f0(A.pw) + ' mm', 'Água precipitável', 'umidade total acima de você', A.pw, PW), kv(f0(A.fzl), 'Isoterma 0 °C m', 'altura do 0 °C'), kv(f0(A.wbz), 'Bulbo úmido 0 °C m', 'onde o granizo começa a derreter'), kv(f0(A.h20), 'Isoterma −20 °C m', 'região onde o granizo cresce'),
+    gr('Vento e rotação'),
+    kv(f0(A.bwd01 * KT) + ' / ' + f0(A.bwd06 * KT), 'Cisalh. 0–1 / 0–6 km kt', 'mudança do vento com a altura', A.bwd06 * KT, CIS), kv(f0(A.srh01) + ' / ' + f0(A.srh03), 'SRH 0–1 / 0–3 (LM)', 'giro: mais negativo favorece rotação', A.srh03, SRH), kv(lm ? `para ${lmDir} ${f0(Math.hypot(...lm) * KT)} kt` : '—', 'Bunkers LM', 'deslocamento esperado de supercélula'),
+    gr('Índices combinados'),
+    kv(f1(A.scp), 'SCP (HS)', 'supercélula', A.scp, SCPf), kv(f1(A.ehi), 'EHI 0–3', 'energia + rotação (tornado)', A.ehi, EHIf), kv(f1(A.ship), 'SHIP', 'granizo grande se > 1', A.ship, SHIPf)].join('');
 }
 function drawSkewT(el, A) {
   const W = el.clientWidth, H = el.clientHeight, l = 40, r = 84, t = 10, b = 24, pw = W - l - r, ph = H - t - b, pT = 100, pB = 1050;

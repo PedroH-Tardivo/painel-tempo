@@ -411,7 +411,7 @@ function renderHero() {
   if (S.verif && N && N.raining) { const miss = S.verif.rows.filter(r => r.verdict === 'não viu a chuva').map(r => r.label); if (miss.length >= 3) L.push(`Modelos que não previram esta chuva: ${miss.join(', ')}. Para as próximas 1–2h, vale o radar.`); }
   if (B) L.push(`Próximas 3h: ${pct(B.p3)} · 12h: ${pct(B.p12)}.`);
   if (S.dry) L.push(S.dry);
-  $('vtxt').textContent = L.join(' ');
+  $('vtxt').innerHTML = L.map(t => `<li>${esc(t)}</li>`).join('');
   const DN = detalheNarrativa(S.narr || narra()); $('vnarr').innerHTML = DN.map(t => `<li>${esc(t)}</li>`).join(''); $('vnarr').hidden = !DN.length;
   $('drywin').textContent = S.dry || '';
   const chips = [];
@@ -442,7 +442,7 @@ function renderStrip() {
   $('prow').innerHTML = cells.map(c => `<i style="background:${c.p == null ? 'transparent' : `rgba(255,${Math.round(212 - 120 * c.p)},0,${.15 + .85 * c.p})`}" title="${c.p == null ? '' : 'Chance ' + pct(c.p)}"></i>`).join('');
   const nowI = past.length;
   $('saxis').innerHTML = cells.map((c, i) => `<span>${(i - nowI) % 3 === 0 ? (i === nowI ? 'agora' : fmtT(c.t)) : ''}</span>`).join('');
-  $('nowmeta').textContent = `Linha de cima: intensidade (dBZ). Linha de baixo: chance de chuva por vizinhança (o raio cresce com o prazo). ` + (N.mv ? `Movimento: para ${N.dirTo} a ~${N.spd} km/h. Chuva projetada nas próximas 3h: ~${f1(N.accNext)} mm.` : 'Sem chuva suficiente na região para medir o movimento.');
+  $('nowmeta').textContent = (N.mv ? `Movimento: para ${N.dirTo} a ~${N.spd} km/h. Chuva projetada nas próximas 3h: ~${f1(N.accNext)} mm.` : 'Sem chuva suficiente na região para medir o movimento.');
 }
 
 /* ---------------- mapa ---------------- */
@@ -570,7 +570,13 @@ function renderSat() {
     const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
     robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
   }
-  $('satbox').innerHTML = head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr><th>Distância</th><th>Topo</th><th>Esfriou (20 min)</th><th>Área</th></tr></thead><tbody>' + s.cooling.map(c => `<tr><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div>' : '<p>Nenhuma nuvem crescendo rápido num raio de 150 km.</p>');
+  const p1 = s.cooling.length ? s.cooling.reduce((a, b) => b.km < a.km ? b : a) : null;
+  const [vc, vt] = !p1 ? ['t0', 'Sem nuvens em rápido desenvolvimento num raio de 150 km.']
+    : p1.km <= 30 ? ['t3', `Nuvem em rápido desenvolvimento próxima, a ${p1.km} km (${p1.dir}). Há possibilidade de pancada de chuva em curto prazo.`]
+    : p1.km <= 80 ? ['t2', `Acompanhamento recomendado: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}). O impacto depende do deslocamento.`]
+    : ['t1', `Sem impacto imediato: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}).`];
+  const th = (t, x) => `<th>${t}<span class="exp">${x}</span></th>`;
+  $('satbox').innerHTML = `<div class="veredito ${vc}"><p><b>Situação atual:</b> ${esc(vt)}</p></div>` + head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr>' + th('Onde', 'distância e direção') + th('Topo', 'mais negativo = mais alta') + th('Esfriou', 'em 20 min; mais = sobe mais rápido') + th('Área', 'tamanho') + '</tr></thead><tbody>' + s.cooling.map(c => `<tr${c.km <= 50 ? ' class="perto"' : ''}><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div><p class="mut xs">Linhas destacadas: a até 50 km. Direções: N norte, S sul, L leste, O oeste (NE = nordeste e assim por diante).</p>' : '');
 }
 
 /* ---------------- previsão ---------------- */
@@ -625,12 +631,15 @@ function renderModels() {
 
 /* ---------------- placar do robô ---------------- */
 const PL = { jan: '30d', banda: 'todas' };
+const ABERTO = {}; // blocos dobráveis que são redesenhados: lembra quais estavam abertos
+const dobra = (k, titulo, html) => `<details class="ajuda" ${ABERTO[k] ? 'open' : ''} ontoggle="ABERTO['${k}']=this.open"><summary>${titulo}</summary><div>${html}</div></details>`;
 function renderPlacar() {
   const P = S.placar, el = $('placarbox'); if (!el) return;
   const d = roboKm(), aviso = d <= 15 ? ''
     : d <= ROBO.raio ? `<p class="sm">📍 O placar é medido em <b>${ROBO.nome}</b>, nas estações do INMET até 150 km e em cidades com pluviômetro até 200 km de lá (o local escolhido fica a ${f0(d)} km). Os pesos aprendidos são usados aqui porque o clima é parecido, mas não foram conferidos neste ponto.</p>`
     : `<p class="sm b-orange" style="padding:8px 10px;border:1px solid;border-radius:8px">📍 Este placar é de <b>${ROBO.nome}/PR</b> e arredores, a ${f0(d)} km do local escolhido. Por isso os pesos e a calibração do robô <b>não</b> estão sendo usados aqui: a previsão deste local usa a verificação das últimas 2 h contra o radar daqui.</p>`;
   if (!P || !P.casos) {
+    $('nowbox').innerHTML = '<p class="mut">Ainda sem casos verificados.</p>';
     el.innerHTML = aviso + `<p>O robô já está guardando as previsões e medindo a chuva${P ? ` (atualizado às ${fmtT(Date.parse(P.gerado))})` : ''}. O primeiro placar aparece depois que as horas previstas passarem; ele só fica confiável depois de algumas semanas com chuva.</p>`; return;
   }
   // pontos principais um a um; as cidades do CEMADEN (só para o placar) resumidas numa linha
@@ -648,26 +657,27 @@ function renderPlacar() {
   const fams = Object.keys(P.pesos_detalhe || {}).sort();
   const pesos = fams.length ? `<table><thead><tr><th>Família</th>${Combina.BANDAS.map(b => `<th>${b} h</th>`).join('')}</tr></thead><tbody>${fams.map(f => `<tr><td>${esc(f)}</td>${Combina.BANDAS.map(b => { const w = P.pesos[f] && P.pesos[f][b], d = P.pesos_detalhe[f][b]; return `<td>${w ? '×' + w.toFixed(2) : '<span class="mut">×1 (poucos casos)</span>'}${d ? ` <span class="mut xs">${Math.round(d.confianca * 100)}%</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>` : '<p class="mut">Ainda sem casos suficientes: o painel usa a verificação das últimas 2 h contra o radar.</p>';
   const N = P.nowcast || {};
-  const nc = `<ul class="sm"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
-    + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): ${porPrazo(N.chegada_por_prazo)}.</li>` : '')
+  let nc = `<ul class="sm erros"><li>Chove ou não na próxima 1 h: ${N.casos_1h ? `acertou <b>${pct(N.acerto_1h)}</b> (${N.casos_1h} casos)` : 'ainda sem casos'}.</li><li>Horário de chegada da chuva: ${N.casos_chegada ? `erro típico de <b>${f0(N.chegada_erro_mediano_min)} min</b>; em média a chuva chega ${N.chegada_vies_min >= 0 ? f0(N.chegada_vies_min) + ' min depois' : f0(-N.chegada_vies_min) + ' min antes'} do previsto (${N.casos_chegada} casos, ${N.chegada_falso_alarme} alarme(s) falso(s))` : 'ainda sem casos'}.</li>`
+    + (N.chegada_por_prazo && N.chegada_por_prazo.length ? `<li>Chegada por prazo (radar): quanto antes avisou e quanto errou (entre parênteses, nº de casos).<ul>${porPrazo(N.chegada_por_prazo).split('; ').map(x => `<li>${x}</li>`).join('')}</ul></li>` : '')
     + `<li>Chegada conferida <b>no chão</b> (pluviômetros do CEMADEN a até 5 km do ponto): ${N.chao_casos ? `erro típico de <b>${f0(N.chao_erro_mediano_min)} min</b>, em média ${N.chao_vies_min >= 0 ? f0(N.chao_vies_min) + ' min depois' : f0(-N.chao_vies_min) + ' min antes'} do previsto${N.chao_na_faixa != null ? `, ${pct(N.chao_na_faixa)} dentro da faixa` : ''} (${N.chao_casos} casos, ${N.chao_falso_alarme} sem chuva no pluviômetro)${N.chao_por_prazo && N.chao_por_prazo.length > 1 ? `. Por prazo: ${porPrazo(N.chao_por_prazo)}` : ''}` : `ainda sem casos${N.chao_pontos ? ` (${N.chao_pontos} pontos com pluviômetro perto)` : ''}`}${N.chao_casos_sem_horario ? `. Choveu no pluviômetro em até 2 h sem o site dar horário: ${N.chao_chuva_sem_aviso} de ${N.chao_casos_sem_horario}` : ''}. <a class="comolink" href="#como-chao">como?</a></li>`
     + `<li>A chuva caiu dentro da faixa mostrada ("entre 12:00 e 12:40"): ${N.chegada_casos_faixa ? `<b>${pct(N.chegada_na_faixa)}</b> das vezes (${N.chegada_casos_faixa} casos; a meta é ~80%)` : 'ainda sem casos'}.</li>`
     + `<li>Chuva que veio sem aviso (o site não deu horário e choveu em até 2 h): ${N.casos_sem_horario ? `${N.chuva_sem_aviso} de ${N.casos_sem_horario} casos` : 'ainda sem casos'}.</li>`
     + `<li>"Deve parar por volta das…": ${N.fim_casos_faixa ? `parou dentro da faixa <b>${pct(N.fim_na_faixa)}</b> das vezes (${N.fim_casos_faixa} casos; meta ~80%)` + (N.fim_casos_erro ? `; erro típico de ${f0(N.fim_erro_mediano_min)} min, em média ${N.fim_vies_min >= 0 ? f0(N.fim_vies_min) + ' min depois' : f0(-N.fim_vies_min) + ' min antes'} do previsto` : '') : 'ainda sem casos'}${N.fim_mais3h_casos ? `. "Mais de 3 horas": certo em ${pct(N.fim_mais3h_acerto)} (${N.fim_mais3h_casos} casos)` : ''}.</li>`
     + `<li>Força da chuva (fraca, moderada, forte, muito forte) no momento mais forte: ${N.forca_casos ? `acertou a classe em <b>${pct(N.forca_acerto)}</b> e errou por no máximo uma classe em ${pct(N.forca_ate1classe)} (${N.forca_casos} casos)` : 'ainda sem casos'}.</li>`
     + `<li>"Esta chuva tem raios": ${N.raios_casos_aviso ? `houve raio a até 15 km em <b>${pct(N.raios_aviso_certo)}</b> das vezes (${N.raios_casos_aviso} avisos)` : 'ainda sem casos'}${N.raios_casos_sem_aviso ? `. Trovoada sem aviso (chovia ou a chuva vinha, o site não falou de raios e houve raio a até 15 km): ${N.raios_trovoada_sem_aviso} de ${N.raios_casos_sem_aviso} casos` : ''}${N.raios_trovoadas ? `; ${pct(N.raios_trovoadas_avisadas)} das ${N.raios_trovoadas} trovoadas foram avisadas` : ''}. <a class="comolink" href="#como-tipo">como?</a></li></ul>`;
-  const erros = (P.erros || []).length ? '<ul class="sm erros">' + P.erros.slice(0, 15).map(e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`).join('') + '</ul>' : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
+  nc = nc.replace(/<li>((?:[^<]|<\/?b>)+?):(?= )/g, '<li><b>$1</b>:');
+  const liErro = e => `<li><span class="${e.tipo.startsWith('não') ? 't3' : 't1'}">${esc(e.tipo)}</span> — ${esc(e.texto)}</li>`, lista = (P.erros || []).slice(0, 15);
+  const erros = lista.length ? `<ul class="sm erros">${lista.slice(0, 3).map(liErro).join('')}</ul>` + (lista.length > 3 ? dobra('erros', `Ver mais ${lista.length - 3} erros`, `<ul class="sm erros">${lista.slice(3).map(liErro).join('')}</ul>`) : '') : '<p class="mut sm">Nenhum erro grande registrado na janela.</p>';
   el.innerHTML = aviso + `<p class="sm">${P.casos.toLocaleString('pt-BR')} horas verificadas (${(P.casos_chuva || 0).toLocaleString('pt-BR')} com chuva) nos últimos ${P.janela_dias} dias${P.horas_sem_eco ? ` (${P.horas_sem_eco} horas de pluviômetro ficaram de fora: marcaram chuva fraca sem nenhum eco no radar, provável defeito do aparelho)` : ''}. Atualizado às ${fmtT(Date.parse(P.gerado))}. Pesos e calibração em uso agora: <b>${S.blend && S.blend.fontePeso === 'placar' ? 'aprendidos pelo robô' : 'verificação de 2 h contra o radar'}</b>${P.calibracao && P.calibracao.aplicar ? ', com calibração das probabilidades' : ''}.</p>
     <div class="tabs">${bt('jan', '7d', '7 dias')}${bt('jan', '30d', '30 dias')} <span style="width:12px"></span>${bt('banda', 'todas', 'Todos os prazos')}${Combina.BANDAS.map(b => bt('banda', b, b + ' h')).join('')}</div>
     <div class="scroll"><table><thead><tr><th>Fonte</th><th title="Brier skill score × 100: 0 = igual a chutar a frequência média; 100 = perfeito">Nota</th><th>Acertou chove/não</th><th title="Das horas que choveram, quantas foram previstas">Viu a chuva</th><th title="Das vezes que disse que ia chover, quantas não choveu">Alarme falso</th><th>Erro (mm)</th><th>Tendência</th><th>Casos</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="mut">Sem casos nesta seleção.</td></tr>'}</tbody></table></div>
     <div class="grid2" style="margin-top:14px">
       <div class="card"><h3 style="margin-top:0">Peso de cada família agora</h3><p class="mut xs" style="margin:0 0 8px">De ×0,5 a ×1,5 conforme o acerto (casos recentes valem mais; meia-vida de ${P.meia_vida_dias} dias). O % é a confiança no peso, que cresce com o nº de casos.</p><div class="scroll">${pesos}</div></div>
-      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div></div>
+      <div class="card"><h3 style="margin-top:0">O painel está calibrado?</h3><p class="mut xs" style="margin:0 0 8px">Se o painel diz 30%, deveria chover em ~30% dessas horas (linha tracejada). ${P.calibracao && P.calibracao.aplicar ? 'A correção já está ligada.' : 'A correção só é ligada com casos suficientes (' + esc((P.calibracao || {}).regra || '') + ').'}</p><div class="fig" id="calfig" style="height:240px"></div><div class="chaves"><span><i class="bola" style="--c:#38a8ff"></i>frequência observada (ponto maior = mais casos)</span><span><i class="trac" style="--c:#8aa2b2"></i>calibração ideal</span><span><i class="linha" style="--c:#ffd400"></i>correção calculada pelo robô</span></div><p class="mut xs">Pontos <b>abaixo</b> da linha tracejada indicam que a chance foi superestimada; <b>acima</b>, subestimada.</p><div class="scroll" id="caltab"></div></div>
     </div>
-    <h3>Nowcast (radar)</h3>${nc}
-    <h3>Quando o painel errou feio</h3>${erros}
-    <p class="mut xs">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`;
+    ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
+  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}<h3>Quando o painel errou feio</h3>${erros}`;
   drawCal($('calfig'), P.calibracao);
 }
 function drawCal(el, C) {
@@ -677,7 +687,9 @@ function drawCal(el, C) {
   for (const v of [0, .25, .5, .75, 1]) g += `<text x="${X(v)}" y="${H - 8}" fill="#8aa2b2" font-size="11" text-anchor="${v === 1 ? 'end' : v === 0 ? 'start' : 'middle'}">${v * 100}%</text><text x="${pl - 4}" y="${Y(v) + 4}" fill="#8aa2b2" font-size="11" text-anchor="end">${v * 100}%</text>`;
   for (const f of C.faixas || []) g += `<circle cx="${X(f.prevista)}" cy="${Y(f.observada)}" r="${3 + 6 * Math.sqrt(f.n / mx)}" fill="#38a8ff" fill-opacity=".75"><title>Painel disse ~${Math.round(f.prevista * 100)}%: choveu em ${Math.round(f.observada * 100)}% (${f.n} casos)</title></circle>`;
   if ((C.pontos || []).length) g += `<polyline fill="none" stroke="#ffd400" stroke-width="2" points="${[[0, 0], ...C.pontos.map(p => [p.prevista, p.corrigida]), [1, 1]].map(([a, b]) => X(a) + ',' + Y(b)).join(' ')}"><title>Correção aplicada</title></polyline>`;
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confiabilidade: chance dita × frequência observada">${g}<text x="${X(.5)}" y="${pt + 10}" fill="#8aa2b2" font-size="11" text-anchor="middle">bolinhas: chuva observada · amarelo: correção</text></svg>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confiabilidade: chance dita × frequência observada">${g}<text x="${X(.03)}" y="${pt + 11}" fill="#8aa2b2" font-size="11">↑ quanto choveu de verdade</text><text x="${X(.97)}" y="${Y(.17)}" fill="#8aa2b2" font-size="11" text-anchor="end">chance que o painel deu →</text></svg>`;
+  const t = $('caltab'); if (!t) return;
+  t.innerHTML = (C.faixas || []).length ? `<table><thead><tr><th>Previsão do painel</th><th>Frequência observada</th><th>Avaliação</th><th>Casos</th></tr></thead><tbody>${C.faixas.map(f => { const d = f.observada - f.prevista; return `<tr><td>~${Math.round(f.prevista * 100)}%</td><td>${Math.round(f.observada * 100)}%</td><td class="${Math.abs(d) <= .1 ? 't0' : 't3'}">${Math.abs(d) <= .1 ? 'adequada' : d < 0 ? 'superestimou' : 'subestimou'}</td><td>${f.n.toLocaleString('pt-BR')}</td></tr>`; }).join('')}</tbody></table>` : '';
 }
 
 /* ---------------- severo: render ---------------- */
@@ -708,13 +720,36 @@ async function renderSounding() {
   $('shlab').textContent = fmtT(Lv.T[i]) + (i === 0 ? ' (agora)' : ` (+${i}h)`);
   if (A.error) { $('skewt').innerHTML = `<p class="err" style="padding:12px">${esc(A.error)}</p>`; return; }
   drawSkewT($('skewt'), A); drawHodo($('hodo'), A);
-  const kv = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`, lm = A.bunk && A.bunk.lm;
+  // faixas só para leitura rápida: [limite, palavra, cor]; vale a primeira em que o valor fica abaixo do limite
+  const faixa = (v, F) => Number.isFinite(v) ? F.find(f => v < f[0]) || F[F.length - 1] : null;
+  const CAPE = [[300, 'desprezível', 't0'], [1000, 'fraca', 't1'], [2500, 'moderada', 't2'], [Infinity, 'elevada', 't4']];
+  const CIN = [[-150, 'inibição forte', 't0'], [-75, 'inibição moderada', 't1'], [-25, 'inibição fraca', 't2'], [Infinity, 'inibição desprezível', 't2']];
+  const LI = [[-6, 'muito instável', 't4'], [-4, 'bem instável', 't3'], [-2, 'instável', 't2'], [0, 'pouco instável', 't1'], [Infinity, 'estável', 't0']];
+  const KI = [[20, 'baixo', 't0'], [30, 'médio', 't1'], [Infinity, 'alto', 't2']], TOT = [[44, 'baixo', 't0'], [50, 'médio', 't1'], [Infinity, 'alto', 't2']];
+  const LR = [[6, 'fraco', 't0'], [7, 'médio', 't1'], [Infinity, 'forte', 't2']];
+  const PW = [[30, 'pouca umidade', 't0'], [40, 'umidade média', 't1'], [50, 'muita umidade', 't2'], [Infinity, 'umidade altíssima', 't3']];
+  const CIS = [[20, 'fraco', 't0'], [40, 'moderado', 't2'], [Infinity, 'forte', 't3']];
+  const SRH = [[-150, 'giro alto', 't3'], [-75, 'giro moderado', 't2'], [Infinity, 'pouco giro', 't0']];
+  const SCPf = [[.5, 'sem sinal', 't0'], [1, 'pequeno', 't1'], [4, 'possível', 't2'], [Infinity, 'favorável', 't4']];
+  const EHIf = [[1, 'baixo', 't0'], [2, 'moderado', 't2'], [Infinity, 'alto', 't4']], SHIPf = [[.5, 'baixo', 't0'], [1, 'pequeno', 't2'], [Infinity, 'favorável', 't4']];
+  const cape = faixa(A.mu.cape, CAPE), cin = faixa(A.ml.cin, CIN), cis = faixa(A.bwd06 * KT, CIS);
+  if (cape && cis) { const pouca = A.mu.cape < 300, forte = A.mu.cape >= 1000;
+    const concl = pouca ? 'condições pouco favoráveis a tempestades, por falta de energia na atmosfera. Isso não exclui chuva.' : !forte ? 'há energia disponível; pancadas e trovoadas isoladas são possíveis.' : A.bwd06 * KT >= 40 ? 'energia e variação do vento elevadas; ambiente favorável a tempestades fortes e organizadas.' : 'energia significativa; tempestades fortes são possíveis, em geral de curta duração.';
+    $('sresumo').innerHTML = `<div class="veredito ${pouca ? 't0' : !forte ? 't1' : A.bwd06 * KT >= 40 ? 't4' : 't2'}"><p><b>Avaliação para o horário selecionado:</b> ${concl}</p><p class="sm">Energia: <b>${cape[1]}</b> · Inibição: <b>${cin ? cin[1].replace('inibição ', '') : 'sem dado'}</b> · Variação do vento com a altura: <b>${cis[1]}</b>. Estimativa indicativa, que não substitui os avisos oficiais do INMET.</p></div>`; }
+  else $('sresumo').innerHTML = '';
+  const kv = (v, l, x, n, F) => { const f = F && faixa(n, F); return `<div><b>${v}</b><span>${l}</span>${x ? `<small>${x}</small>` : ''}${f ? `<em class="${f[2]}">${f[1]}</em>` : ''}</div>`; }, gr = t => `<h4>${t}</h4>`, lm = A.bunk && A.bunk.lm;
   const lmDir = lm ? COMP[Math.round(((Math.atan2(lm[0], lm[1]) * 180 / Math.PI) + 360) % 360 / 45) % 8] : '—';
-  $('sparams').innerHTML = [kv(f0(A.sb.cape), 'SBCAPE J/kg'), kv(f0(A.ml.cape), 'MLCAPE J/kg'), kv(f0(A.mu.cape), 'MUCAPE J/kg'), kv(f0(A.ml.cin), 'MLCIN J/kg'), kv(f1(A.ml.li), 'LI (ML)'),
-    kv(f0(A.ml.lclH), 'LCL (ML) m'), kv(f0(A.ml.lfcH), 'LFC (ML) m'), kv(f0(A.ml.elH), 'EL (ML) m'), kv(f0(A.K), 'K'), kv(f0(A.TT), 'Total Totals'), kv(f0(A.pw) + ' mm', 'Água precipitável'),
-    kv(f0(A.fzl), 'Isoterma 0 °C m'), kv(f0(A.wbz), 'Bulbo úmido 0 °C m'), kv(f0(A.h20), 'Isoterma −20 °C m'), kv(f1(A.lr75), 'Gradiente 700–500 °C/km'), kv(f1(A.lr03), 'Gradiente 0–3 km °C/km'),
-    kv(f0(A.bwd01 * KT) + ' / ' + f0(A.bwd06 * KT), 'Cisalh. 0–1 / 0–6 km kt'), kv(f0(A.srh01) + ' / ' + f0(A.srh03), 'SRH 0–1 / 0–3 (LM)'), kv(lm ? `para ${lmDir} ${f0(Math.hypot(...lm) * KT)} kt` : '—', 'Bunkers LM'),
-    kv(f1(A.scp), 'SCP (HS)'), kv(f1(A.ehi), 'EHI 0–3'), kv(f1(A.ship), 'SHIP')].join('');
+  $('sparams').innerHTML = [gr('Energia para tempestade'),
+    kv(f0(A.sb.cape), 'SBCAPE J/kg', 'CAPE da parcela de superfície', A.sb.cape, CAPE), kv(f0(A.ml.cape), 'MLCAPE J/kg', 'CAPE da camada misturada', A.ml.cape, CAPE), kv(f0(A.mu.cape), 'MUCAPE J/kg', 'CAPE da parcela mais instável', A.mu.cape, CAPE), kv(f0(A.ml.cin), 'MLCIN J/kg', 'inibição convectiva', A.ml.cin, CIN),
+    kv(f1(A.ml.li), 'LI (ML)', 'índice de levantamento: negativo indica instabilidade', A.ml.li, LI), kv(f0(A.K), 'K', 'potencial de temporais', A.K, KI), kv(f0(A.TT), 'Total Totals', 'potencial de temporais', A.TT, TOT),
+    kv(f1(A.lr75), 'Gradiente 700–500 °C/km', 'taxa de resfriamento com a altura', A.lr75, LR), kv(f1(A.lr03), 'Gradiente 0–3 km °C/km', 'taxa de resfriamento em baixos níveis', A.lr03, LR),
+    gr('Alturas e umidade'),
+    kv(f0(A.ml.lclH), 'LCL (ML) m', 'base da nuvem'), kv(f0(A.ml.lfcH), 'LFC (ML) m', 'nível de convecção livre'), kv(f0(A.ml.elH), 'EL (ML) m', 'nível de equilíbrio (topo aproximado)'),
+    kv(f0(A.pw) + ' mm', 'Água precipitável', 'umidade total acima de você', A.pw, PW), kv(f0(A.fzl), 'Isoterma 0 °C m', 'altura do 0 °C'), kv(f0(A.wbz), 'Bulbo úmido 0 °C m', 'onde o granizo começa a derreter'), kv(f0(A.h20), 'Isoterma −20 °C m', 'região onde o granizo cresce'),
+    gr('Vento e rotação'),
+    kv(f0(A.bwd01 * KT) + ' / ' + f0(A.bwd06 * KT), 'Cisalh. 0–1 / 0–6 km kt', 'mudança do vento com a altura', A.bwd06 * KT, CIS), kv(f0(A.srh01) + ' / ' + f0(A.srh03), 'SRH 0–1 / 0–3 (LM)', 'giro: mais negativo favorece rotação', A.srh03, SRH), kv(lm ? `para ${lmDir} ${f0(Math.hypot(...lm) * KT)} kt` : '—', 'Bunkers LM', 'deslocamento esperado de supercélula'),
+    gr('Índices combinados'),
+    kv(f1(A.scp), 'SCP (HS)', 'supercélula', A.scp, SCPf), kv(f1(A.ehi), 'EHI 0–3', 'energia + rotação (tornado)', A.ehi, EHIf), kv(f1(A.ship), 'SHIP', 'granizo grande se > 1', A.ship, SHIPf)].join('');
 }
 function drawSkewT(el, A) {
   const W = el.clientWidth, H = el.clientHeight, l = 40, r = 84, t = 10, b = 24, pw = W - l - r, ph = H - t - b, pT = 100, pB = 1050;
