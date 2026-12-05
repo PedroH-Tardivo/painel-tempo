@@ -96,6 +96,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <ul>
       <li><b>Chegada com velocidade estabilizada:</b> em vez de usar só os 4 campos de movimento de agora, junta também os de ~30 e ~60 min atrás (até 108 cenários). Ajuda quando o movimento muda de um quadro para outro.</li>
       <li><b>Velocidade ×1,1 e ×1,2:</b> testa se a chuva costuma andar mais rápido que o medido (no Paraná, em 02/12, chegou antes do previsto nos prazos longos).</li>
+      <li><b>Células crescendo ou enfraquecendo:</b> quando uma célula de tempestade no caminho está ficando mais forte (ou mais fraca), os cenários aumentam (ou diminuem) a chuva dela enquanto ela anda, até ±3 dBZ a cada 10 min, com o efeito caindo pela metade a cada 30 min. Uma variante faz também a chuva fraca ir se desfazendo.</li>
       <li><b>Chuva nascendo:</b> quando o radar não mostra chuva vindo, uma chance de chover em 60 min pelo eco fraco perto do ponto, pelo eco crescendo e pela nuvem esfriando no satélite. Regra tirada de uma noite de chuva (05/12/2026).</li>
     </ul>
     <p><b>Quando passa a valer:</b> com casos em pelo menos 3 dias de chuva, o método precisa errar menos que o atual (ou avisar mais chuvas) sem dobrar o alarme falso. Só então ele é ligado no site, e este texto muda.</p>

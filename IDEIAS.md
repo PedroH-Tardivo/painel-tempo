@@ -5,6 +5,21 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 05/12/2026 — C3: tendência das células nos cenários, em sombra
+
+**O que foi feito:** duas chegadas a mais, nos mesmos 36 cenários da atual (só muda o dBZ lido em cada passo): `cel` (célula ≥40 dBZ crescendo/enfraquecendo ganha/perde até 3 dBZ/10 min, taxa caindo pela metade a cada 30 min, só na célula e a ≤2 px dela) e `dec` (eco <35 dBZ perde 1 dBZ/10 min, para comparar). Robô grava `eta_cel*`/`eta_dec*`; o placar confere em `nowcast.sombra.c3`, pareado, e à parte nas rodadas em que os cenários passam por célula com tendência. Método no `CLAUDE.md`.
+
+**Primeiras rodadas (05/12 07:10 e 12:20 UTC, chuva fraca estratiforme vinda de oeste a ~25 km/h, 40 pontos):**
+- `N.eta`/`N.etaEns` e a sombra da B1 deram exatamente o mesmo de antes nos 40 pontos (teste antes × depois com os mesmos quadros).
+- A `cel` não mudou nenhuma chegada: as células com tendência estavam a 80–280 km e nenhum cenário passou por elas (`cel_toca` = 0). Esperado: a origem da chuva era eco de 24–33 dBZ, sem célula.
+- A `dec` derrubou quase todas as chegadas (ex.: 65 min → nenhuma; 120 → nenhuma; só as de ≤15 min ficaram): com eco de 24–33 dBZ, −1 dBZ/10 min apaga a chuva em ~1 h. Na chuva fraca de 05/12 isso tende a dar muita "chuva sem aviso"; fica para o placar dizer.
+
+**Por que a `cel` mexe pouco (limite do método):** o núcleo ≥40 dBZ continua ≥27 dBZ mesmo com −13, então a chegada só muda pela borda da célula (o halo) cruzando os 20 dBZ. É de propósito (conservador), mas pode ser pouco. Se nos dias de convecção `difere` ficar perto de zero, testar halo de 4–8 px (`celHalo` no `Nowcast.radar`, só o robô).
+
+Custo: +0,5% no nowcast dos 40 pontos (38 s com chuva na área toda), sem casamento de blocos novo.
+
+---
+
 ## 05/12/2026 — B1: velocidade estabilizada e fator de velocidade, em sombra (✅ 431606d, 483b153)
 
 **O que foi feito:** o robô grava, ao lado da chegada atual, três chegadas em sombra (`eta_estab` com faixa, `eta_k11`, `eta_k12`), e o `verifica.py` confere as quatro com a mesma régua (`nowcast.sombra` no placar). O site não muda.

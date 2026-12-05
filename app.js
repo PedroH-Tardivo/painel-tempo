@@ -815,6 +815,9 @@ function placarSombra(N) {
     };
     h += `<p class="mut xs" style="margin:0 0 6px">Horário de chegada da chuva por outros métodos, conferido nas mesmas rodadas (${f0(Sb.rodadas)} rodada${Sb.rodadas === 1 ? '' : 's'}${Sb.desde ? ` desde ${fmtT(Date.parse(Sb.desde))} de ${new Date(Date.parse(Sb.desde)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : ''}).</p>`
       + tab('Conferido no radar', Sb.radar) + tab('Conferido no chão (pluviômetros a até 5 km)', Sb.chao);
+    const C3 = Sb.c3; // células crescendo/enfraquecendo: começou depois, então tem a sua própria comparação com o atual
+    if (C3 && (C3.radar || C3.chao)) h += `<p class="mut xs" style="margin:14px 0 6px">Chegada levando em conta células de tempestade crescendo ou enfraquecendo no caminho (${f0(C3.rodadas)} rodada${C3.rodadas === 1 ? '' : 's'}; em ${f0(C3.difere)} o horário mudou).</p>`
+      + tab('Conferido no radar', C3.radar) + tab('Conferido no chão (pluviômetros a até 5 km)', C3.chao);
   }
   if (Nc && (Nc.radar || Nc.hora)) {
     const NN = { p60: 'Atual (chance do radar em 60 min)', p_nasce: 'Chuva nascendo (regra)', p_nasce_lg: 'Chuva nascendo (logística)', comb: 'Atual + chuva nascendo' };
