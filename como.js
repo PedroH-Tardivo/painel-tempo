@@ -90,6 +90,18 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     ${comoAgora('Agora', `<ul class="sm"><li>Radar: ${NP.casos_chegada ? `${NP.casos_chegada} chegadas conferidas` : 'ainda sem casos'}.</li><li>Chão: ${NP.chao_casos ? `${NP.chao_casos} chegadas conferidas` : 'ainda sem casos'}${NP.chao_pontos ? `, ${NP.chao_pontos} pontos com pluviômetro perto` : ''}${NP.chao_aparelhos ? `; ${NP.chao_aparelhos} pluviômetros, ${NP.chao_aparelhos_finos || 0} já vistos mandando dado de 10 em 10 min na chuva` : ''}${NP.chao_descartados ? `; ${NP.chao_descartados} casos descartados porque não dava para saber quando a chuva começou` : ''}.</li></ul>`)}
     ${comoConf('media', 'O pluviômetro só marca a partir de 0,2 mm; com chuva fraca isso leva alguns minutos, então no chão a chuva tende a "chegar" um pouco depois do radar. E o pluviômetro é um ponto: uma chuva que passou a 2 km (o radar conta) pode não cair nele, então o "alarme falso" no chão sai maior que no radar. Por isso os dois são mostrados lado a lado.')}`]);
 
+  const SB = NP.sombra || {}, NC = NP.nasce || {};
+  itens.push(['sombra', 'Métodos em teste: como um método novo entra no site', `
+    <p>Um método novo não vai direto para a tela. Primeiro ele roda em <b>modo sombra</b>: o robô calcula e grava a previsão nova junto com a do site, nas mesmas rodadas e nos mesmos pontos, e o placar confere as duas contra a mesma chuva medida (radar e pluviômetros). Como é a mesma rodada, a comparação é justa: os dois viram a mesma chuva.</p>
+    <ul>
+      <li><b>Chegada com velocidade estabilizada:</b> em vez de usar só os 4 campos de movimento de agora, junta também os de ~30 e ~60 min atrás (até 108 cenários). Ajuda quando o movimento muda de um quadro para outro.</li>
+      <li><b>Velocidade ×1,1 e ×1,2:</b> testa se a chuva costuma andar mais rápido que o medido (no Paraná, em 02/12, chegou antes do previsto nos prazos longos).</li>
+      <li><b>Chuva nascendo:</b> quando o radar não mostra chuva vindo, uma chance de chover em 60 min pelo eco fraco perto do ponto, pelo eco crescendo e pela nuvem esfriando no satélite. Regra tirada de uma noite de chuva (05/12/2026).</li>
+    </ul>
+    <p><b>Quando passa a valer:</b> com casos em pelo menos 3 dias de chuva, o método precisa errar menos que o atual (ou avisar mais chuvas) sem dobrar o alarme falso. Só então ele é ligado no site, e este texto muda.</p>
+    ${comoAgora('Agora', `<ul class="sm"><li>Chegadas em teste: ${SB.rodadas ? `${SB.rodadas} rodada(s) gravadas` : 'ainda sem rodadas conferidas'}.</li><li>Chuva nascendo: ${NC.radar && NC.radar.casos ? `${NC.radar.casos} casos sem aviso do radar, choveu em ${NC.radar.eventos}` : 'ainda sem casos'}.</li></ul>`)}
+    ${comoConf('baixa', 'São testes: com poucos dias de chuva, um método pode parecer melhor por sorte. Por isso o placar exige vários dias diferentes antes de trocar.')}`]);
+
   /* 2. Chance de chuva */
   const H = B ? B.hours.slice(0, 12) : [];
   const nMem = S.ens ? S.ens.fam.reduce((a, f) => a + f.mem.length, 0) : 0;

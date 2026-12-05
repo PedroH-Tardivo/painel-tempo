@@ -778,8 +778,34 @@ function renderPlacar() {
     </div>
     ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
-  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}<h3>Quando o painel errou feio</h3>${erros}`;
+  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarSombra(N)}<h3>Quando o painel errou feio</h3>${erros}`;
   drawCal($('calfig'), P.calibracao);
+}
+// Métodos em teste (modo sombra): o robô grava junto com o atual e o placar compara nas mesmas rodadas.
+// O site só passa a usar um método depois do aceite do PLANO.md. Chaves novas aparecem sozinhas (nome genérico).
+const SOMBRA_NOMES = { atual: 'Atual (o que o site mostra)', estab: 'Velocidade estabilizada (últimos 60 min)', k11: 'Velocidade ×1,1', k12: 'Velocidade ×1,2', cel: 'Células crescendo/enfraquecendo', dec: 'Eco fraco se desfazendo' };
+function placarSombra(N) {
+  const Sb = N && N.sombra, Nc = N && N.nasce; if (!Sb && !Nc) return '';
+  const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR'), pc = v => v == null ? '—' : Math.round(v * 100) + '%';
+  const vies = v => v == null ? '—' : v >= 0 ? `${f0(v)} min depois` : `${f0(-v)} min antes`;
+  let h = '';
+  if (Sb) {
+    const tab = (titulo, R) => {
+      const ks = Object.keys(R || {}).filter(k => R[k] && typeof R[k] === 'object');
+      if (!ks.some(k => R[k].casos || R[k].casos_sem_horario)) return `<p class="mut sm">${titulo}: ainda sem casos conferidos.</p>`;
+      return `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b></p><div class="scroll"><table><thead><tr><th>Método</th><th title="Erro mediano do horário de chegada">Erro típico</th><th>Em média chega</th><th title="A chuva caiu dentro da faixa mostrada (meta ~80%)">Na faixa</th><th title="Disse que chegava e não choveu">Alarme falso</th><th title="Começos de chuva que nenhuma rodada avisou / começos conferidos">Sem aviso</th><th>Casos</th></tr></thead><tbody>${ks.map(k => { const m = R[k]; return `<tr${k === 'atual' ? ' class="wet"' : ''}><td>${esc(SOMBRA_NOMES[k] || k)}</td><td>${m.erro_mediano_min == null ? '—' : f0(m.erro_mediano_min) + ' min'}</td><td>${vies(m.vies_min)}</td><td>${m.casos_faixa ? pc(m.na_faixa) : '—'}</td><td>${f0(m.falso_alarme)}</td><td>${m.eventos ? `${f0(m.sem_aviso_eventos_nenhum)} de ${f0(m.eventos)}` : '—'}</td><td>${f0(m.casos)}</td></tr>`; }).join('')}</tbody></table></div>`;
+    };
+    h += `<p class="mut xs" style="margin:0 0 6px">Horário de chegada da chuva por outros métodos, conferido nas mesmas rodadas (${f0(Sb.rodadas)} rodada${Sb.rodadas === 1 ? '' : 's'}${Sb.desde ? ` desde ${fmtT(Date.parse(Sb.desde))} de ${new Date(Date.parse(Sb.desde)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : ''}).</p>`
+      + tab('Conferido no radar', Sb.radar) + tab('Conferido no chão (pluviômetros a até 5 km)', Sb.chao);
+  }
+  if (Nc && (Nc.radar || Nc.hora)) {
+    const NN = { p60: 'Atual (chance do radar em 60 min)', p_nasce: 'Chuva nascendo (regra)', p_nasce_lg: 'Chuva nascendo (logística)', comb: 'Atual + chuva nascendo' };
+    const tab = (titulo, R) => !R || !R.casos ? `<p class="mut sm">${titulo}: ainda sem casos.</p>`
+      : `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b> — ${f0(R.casos)} casos sem aviso do radar, choveu em ${f0(R.eventos)} (${pc(R.freq_obs)}), em ${f0(R.dias)} dia(s)</p><div class="scroll"><table><thead><tr><th>Chance usada</th><th title="Brier skill score × 100 contra a frequência da amostra">Nota</th><th title="Vezes com chance ≥50%">Avisos</th><th>Alarme falso</th><th title="Choveu e a chance ficou abaixo de 50%">Choveu sem aviso</th></tr></thead><tbody>${Object.keys(NN).filter(k => R[k]).map(k => { const m = R[k]; return `<tr${k === 'p60' ? ' class="wet"' : ''}><td>${NN[k]}</td><td>${m.bss == null ? '—' : (m.bss > 0 ? '+' : '') + Math.round(m.bss * 100)}</td><td>${f0(m.avisos)}</td><td>${f0(m.alarme_falso)}</td><td>${f0(m.sem_aviso)}</td></tr>`; }).join('')}</tbody></table></div>`;
+    h += `<p class="mut xs" style="margin:14px 0 6px">Chuva que nasce perto sem o radar avisar: quando o radar não mostra chuva vindo, qual a chance de chover em 60 min (eco fraco perto, eco crescendo, nuvem esfriando no satélite).</p>`
+      + tab('Choveu no radar (≥20 dBZ a ~2 km)', Nc.radar) + tab('Choveu na hora seguinte (pluviômetro ou estação)', Nc.hora);
+  }
+  return dobra('sombra', 'Métodos em teste (o site ainda não usa)', `<p class="mut sm" style="margin-top:0">O robô grava estas previsões junto com as do site e o placar compara. Um método só passa a valer no site quando acerta mais, em vários dias de chuva, sem aumentar o alarme falso. <a class="comolink" href="#como-sombra">como?</a></p>` + h);
 }
 function drawCal(el, C) {
   if (!el || !C) return; const W = el.clientWidth || 320, H = el.clientHeight || 240, pl = 34, pb = 26, pt = 8, pr = 8;
