@@ -5,6 +5,20 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 04/12/2026 — Achado: pluviômetros que "chovem" com o céu limpo ligaram a calibração por engano
+
+Conferindo o 1º dia com as 34 cidades: de 03 a 05/12, das 40 horas com chuva do placar só 24 eram do evento real de 02/12. As outras eram viradas soltas de 0,2–0,8 mm **sem nenhum eco no radar a 15 km**, quase todas de Ibiporã (`410980701A`, 106 viradas em 2 dias) e Mundo Novo. Com isso a regra dos "≥3 dias com chuva" foi cumprida e a calibração ligou com dado falso. Também apareceu um aparelho em Goioerê (`64802150`) que manda **um valor por dia** (~22 mm, o acumulado).
+
+O que foi feito:
+- A hora de pluviômetro com <2 mm e sem eco ≥15 dBZ no radar a ~4 km fica fora do placar. Ela não conta nem como chuva nem como seca. Nos dados reais a separação foi limpa: as horas reais tiveram 18–51 dBZ e as falsas, nenhum eco.
+- Na soma da hora só entra o aparelho que estava mandando dado antes dela.
+- Na chegada no chão, a chuva do pluviômetro só conta com eco confirmado pelo radar na mesma meia hora; o horário continua sendo o do pluviômetro.
+- O resultado nos dados de 02–05/12: 30 horas tiradas, e a calibração volta a desligar (25 horas de chuva em 2 dias). As "chuvas sem aviso" no chão caem de 72 para 5.
+
+**Lição para os próximos passos:** antes de um dado entrar no aprendizado, ele tem que passar por um controle de qualidade cruzado com outra fonte. Mais cidades trazem mais casos e também mais aparelhos com defeito.
+
+---
+
 ## 04/12/2026 — Diagnóstico do viés da chegada (B0)
 
 **Resposta direta:** o "−39 min a 120–180 min" é **um evento só** (02/12, 12:50–14:40 UTC, 6 pontos) e **8 dos 9 casos são do método antigo** (antes dos 36 cenários, c3b109a). Dentro dele:
