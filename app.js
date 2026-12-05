@@ -796,8 +796,15 @@ function renderPlacar() {
     </div>
     ${dobra('verdade', 'Detalhes técnicos: de onde vem a chuva “de verdade”', `<p class="mut sm">Verdade usada em cada ponto: ${pts}. "Nota" é o Brier skill score: acima de 0 a fonte é melhor que chutar a frequência média de chuva; perto de 100 é quase perfeita. ${esc(P.nota || '')}</p>`)}`;
   el.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { PL[b.dataset.pl] = b.dataset.v; renderPlacar(); }));
-  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarSombra(N)}<h3>Quando o painel errou feio</h3>${erros}`;
+  $('nowbox').innerHTML = `<h3>Previsão de curtíssimo prazo pelo radar (nowcast)</h3><p class="mut sm">Quanto o painel acerta quando diz, olhando o radar, o que vai acontecer nas próximas horas.</p>${nc}${placarRadarMm(P.radar_mm)}${placarSombra(N)}<h3>Quando o painel errou feio</h3>${erros}`;
   drawCal($('calfig'), P.calibracao);
+}
+// Milímetros do radar × pluviômetros (Fase 3, só conferência): o site ainda usa a média a ~4 km ("~X mm até agora").
+function placarRadarMm(R) {
+  const M = R && R.metodos; if (!M || !M.media || !M.media.n) return '';
+  const nome = { media: 'Radar como o site usa (média a ~4 km)', maximo: 'Radar pelo ponto mais forte a ~4 km', ajustado: 'Radar corrigido pelos pluviômetros das últimas 6 h' };
+  const lin = Object.keys(nome).filter(k => M[k] && M[k].n).map(k => { const m = M[k]; return `<tr${k === 'media' ? ' class="wet"' : ''}><td>${nome[k]}</td><td>${f1(m.mae)} mm</td><td>${m.vies >= 0 ? '+' : '−'}${f1(Math.abs(m.vies))} mm</td><td>${m.horas_fortes ? `${m.fortes_vistas} de ${m.horas_fortes}` : '—'}</td></tr>`; }).join('');
+  return `<h3>Milímetros: o radar acerta quanto choveu?</h3><p class="mut sm">Chuva estimada pelo radar em cada hora comparada com os pluviômetros e estações no mesmo ponto (${M.media.n.toLocaleString('pt-BR')} horas com chuva, ${M.media.dias} dia(s); as mesmas horas para as três contas). O site ainda usa a primeira; as outras estão em teste. <a class="comolink" href="#como-mm">como?</a></p><div class="scroll"><table><thead><tr><th>Conta</th><th title="Erro médio por hora">Erro médio</th><th title="Em média o radar dá a mais (+) ou a menos (−)">Desvio médio</th><th title="Horas com 5 mm ou mais no pluviômetro em que o radar também deu 5 mm ou mais">Chuva forte vista</th></tr></thead><tbody>${lin}</tbody></table></div>`;
 }
 // Métodos em teste (modo sombra): o robô grava junto com o atual e o placar compara nas mesmas rodadas.
 // O site só passa a usar um método depois do aceite do PLANO.md. Chaves novas aparecem sozinhas (nome genérico).

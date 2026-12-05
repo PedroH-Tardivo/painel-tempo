@@ -1231,6 +1231,84 @@ def combinacao(prev_rows, verd, agora, fontes, pesos):
 
 
 # ---------------------------------------------------------------- histórico diário (cresce devagar)
+# ---------------------------------------------------------------- Fase 3: milímetros do radar × pluviômetros
+# Só conferência (o site ainda usa a média a ~4 km para "~X mm até agora"). Três contas por hora × ponto:
+#   media    = média da taxa num disco de ~4 km (`mm_h_4km`, a do site; Z = 200·R^1,6, dBZ limitado a 55)
+#   maximo   = taxa do dBZ máximo a ~4 km (`dbz`), mesma Z-R — a média dilui os núcleos dos temporais
+#   ajustado = media × fator recente (ajuste "mean field bias"): soma dos pluviômetros ÷ soma do radar nas horas com
+#              chuva nos dois, em todos os pontos, nas RADAR_MM_H horas ANTES desta (só o que já se sabia na hora),
+#              encolhido para 1 por n/(n+RADAR_MM_K) e limitado a ×1/3…×3.
+# Análise de 02–05/12 no IDEIAS.md: o fator variou de 0,4 a 2,7 entre dias, por isso um fator fixo não serve.
+RADAR_MM_H, RADAR_MM_K, RADAR_MM_MIN = 6, 10, 0.2
+
+
+def _taxa_dbz(d):
+    return 0.0 if d is None or d < 15 else (10 ** (min(d, 55) / 10) / 200) ** (1 / 1.6)
+
+
+def _horas_radar(radar_rows):
+    """(ponto, fim) -> {'media': mm, 'maximo': mm}; mesma regra de hora completa da chuva_radar."""
+    por = collections.defaultdict(dict)
+    for r in radar_rows:
+        m, d = num(r.get('mm_h_4km')), num(r.get('dbz'))
+        if m is None and d is None:
+            continue
+        por[r['ponto']][parse_iso(r['quadro'])] = (m, d)
+    out = {}
+    for ponto, serie in por.items():
+        for fim in {(t + dt.timedelta(minutes=59)).replace(minute=0) for t in serie}:
+            q = [v for t, v in serie.items() if fim - dt.timedelta(minutes=60) < t <= fim]
+            if len(q) < 5 or fim not in serie:
+                continue
+            med = [m for m, _ in q if m is not None]
+            out[(ponto, fim)] = {'media': sum(med) / len(med) if med else None,
+                                 'maximo': sum(_taxa_dbz(d) for _, d in q) / len(q)}
+    return out
+
+
+def radar_mm(radar_rows, verd, agora, janela_d=30):
+    hr = _horas_radar(radar_rows)
+    pares = []  # (fim, ponto, G, {metodo: R})
+    for (ponto, fim), v in verd.items():
+        if v[1] == 'radar' or (ponto, fim) not in hr or (agora - fim).days > janela_d:
+            continue
+        pares.append((fim, ponto, v[0], dict(hr[(ponto, fim)])))
+    pares.sort()
+    # fator recente (só horas anteriores): soma G / soma R da média, pares com chuva nos dois
+    molhados = [(f, g, r['media']) for f, _, g, r in pares if r['media'] is not None and g >= RADAR_MM_MIN and r['media'] >= RADAR_MM_MIN]
+    for f, _, g, r in pares:
+        ant = [(gg, rr) for ff, gg, rr in molhados if f - dt.timedelta(hours=RADAR_MM_H) <= ff < f]
+        n, sg, sr = len(ant), sum(x[0] for x in ant), sum(x[1] for x in ant)
+        fat = 1.0 if not n or sr <= 0 else 1 + (min(3, max(1 / 3, sg / sr)) - 1) * n / (n + RADAR_MM_K)
+        r['fator'] = fat
+        r['ajustado'] = None if r['media'] is None else r['media'] * fat
+    # mesmas horas para as três contas (comparação pareada): todas existem e alguma delas ou o pluviômetro tem chuva
+    comuns = [(f, g, r) for f, _, g, r in pares if r['media'] is not None
+              and max(g, r['media'], r['maximo'], r['ajustado']) >= RADAR_MM_MIN]
+    def met(nome):
+        xs = [(f, g, r[nome]) for f, g, r in comuns]
+        if not xs:
+            return {'n': 0}
+        ambos = [(g, rr) for _, g, rr in xs if g >= RADAR_MM_MIN and rr >= RADAR_MM_MIN]
+        fortes = [(g, rr) for _, g, rr in xs if g >= 5]
+        sr = sum(rr for _, rr in ambos)
+        return {'n': len(xs), 'mae': round(sum(abs(rr - g) for _, g, rr in xs) / len(xs), 2),
+                'vies': round(sum(rr - g for _, g, rr in xs) / len(xs), 2),
+                'razao_g_r': round(sum(g for g, _ in ambos) / sr, 2) if sr > 0 else None, 'n_ambos': len(ambos),
+                'horas_fortes': len(fortes), 'fortes_vistas': sum(1 for _, rr in fortes if rr >= 5),
+                'dias': len({f.date() for f, g, _ in xs if g >= RADAR_MM_MIN})}
+    por_dia = collections.defaultdict(lambda: [0.0, 0.0, 0])
+    for f, _, g, r in pares:
+        if r['media'] is not None and g >= RADAR_MM_MIN and r['media'] >= RADAR_MM_MIN:
+            d = por_dia[f.date().isoformat()]; d[0] += g; d[1] += r['media']; d[2] += 1
+    return {'nota': 'milímetros do radar por hora × pluviômetros (CEMADEN, ANA) e estações do INMET no mesmo ponto; só horas com '
+                    f'≥{RADAR_MM_MIN} mm no pluviômetro ou em alguma das contas (as mesmas horas para as três); media = a do site (média a ~4 km), maximo = dBZ máximo a ~4 km, '
+                    f'ajustado = media × fator das {RADAR_MM_H} h anteriores (pluviômetros ÷ radar, encolhido por n/(n+{RADAR_MM_K})); '
+                    'vies = radar − pluviômetro (mm); razao_g_r = soma dos pluviômetros ÷ soma do radar nas horas com chuva nos dois',
+            'janela_dias': janela_d, 'metodos': {k: met(k) for k in ('media', 'maximo', 'ajustado')},
+            'por_dia': {d: {'razao_g_r': round(v[0] / v[1], 2) if v[1] else None, 'horas': v[2]} for d, v in sorted(por_dia.items())}}
+
+
 def historico_diario(base, cs, agora):
     arq = pathlib.Path(base) / 'historico' / 'diario.csv'
     ontem = (agora - dt.timedelta(days=1)).date()
@@ -1326,6 +1404,10 @@ def main(base):
     except Exception:
         traceback.print_exc()
         placar['combinacao'] = {'nota': 'falhou nesta rodada', 'casos_sombra': 0, 'w_radar': {}, 'retro_d2': {}}
+    try:  # Fase 3 (só conferência): falha aqui não derruba o placar
+        placar['radar_mm'] = radar_mm(radar_rows, verd, agora)
+    except Exception:
+        traceback.print_exc()
     salvar_json(pathlib.Path(base) / 'placar.json', placar)
     historico_diario(base, cs, agora)
     print(f"placar: {len(fontes)} fontes · pesos: {json.dumps(pesos)} · calibração aplicada: {cal['aplicar']} "
@@ -1336,6 +1418,8 @@ def main(base):
     print(f"combinação (sombra): {cb.get('casos_sombra')} casos · w_radar publicado: {cb.get('w_radar') or 'nenhum'} · retro D2:",
           ' · '.join(f"{b} k3 bss={cb['retro_d2'][b].get('k3', {}).get('bss')} (painel_pb {cb['retro_d2'][b].get('k3', {}).get('painel_pb', {}).get('bss')})"
                      for b in BANDAS if b in cb.get('retro_d2', {})) or 'sem casos')
+    rm = placar.get('radar_mm', {}).get('metodos', {})
+    print('mm do radar × pluviômetros:', ' · '.join(f"{k} MAE={v.get('mae')} viés={v.get('vies')} G/R={v.get('razao_g_r')} (n={v.get('n')})" for k, v in rm.items()) or 'sem casos')
     print('temperatura/rajada:', ' · '.join(f"{v} {len(placar['tempo'][v])} fontes" for v, _, _ in TEMPO_VARS), f"· {placar['tempo']['horas_obs']} horas observadas")
 
 

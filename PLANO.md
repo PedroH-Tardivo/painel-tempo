@@ -97,7 +97,7 @@ O erro visto em 02/12: a chegada foi adiantando de 12:35 para 12:00 numa hora, p
 - [ ] pySTEPS no robô (precisa do robô a cada 5–10 min): ensemble de nowcasts com decaimento por escala → mapa de chance e chegada. Comparar com o nowcast do site no placar antes de trocar.
 
 ## Fase 3 — Acertar os milímetros (depois da Fase 2)
-- [ ] Correção radar × pluviômetro: em cada hora, comparar a chuva do radar com os pluviômetros do CEMADEN onde choveu (Campo Mourão e vizinhos) e calcular o fator médio (média móvel de alguns dias, só com chuva). Aplicar no mm/h do radar.
+- [~] Correção radar × pluviômetro (05/12: conferida no placar, `radar_mm`, sem mudar o site; ajustado pelas 6 h anteriores MAE 0,69 × 0,79 mm da conta atual, 3 dias; ligar com ≥10 dias de chuva). Ideia original: em cada hora, comparar a chuva do radar com os pluviômetros do CEMADEN onde choveu (Campo Mourão e vizinhos) e calcular o fator médio (média móvel de alguns dias, só com chuva). Aplicar no mm/h do radar.
 - [ ] Verificar limiares de chuva forte (≥5 mm/h, ≥20 mm/dia), temperatura e rajada.
 
 ## Fase 4 — Nível profissional (com 1–2 meses de dados)
