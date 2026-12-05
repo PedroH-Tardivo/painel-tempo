@@ -5,6 +5,44 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 05/12/2026 — B1: velocidade estabilizada e fator de velocidade, em sombra (✅ 431606d, 483b153)
+
+**O que foi feito:** o robô grava, ao lado da chegada atual, três chegadas em sombra (`eta_estab` com faixa, `eta_k11`, `eta_k12`), e o `verifica.py` confere as quatro com a mesma régua (`nowcast.sombra` no placar). O site não muda.
+
+**Teste do B0 reproduzido antes de decidir** (dados da `dados` até 05/12 06h UTC; chegada suavizada ≈ previsto × vel. da rodada ÷ vel. média das rodadas dos últimos 60 min no ponto; script em `/private/tmp/claude-501/s/417071827700/scratchpad/b1/teste_vel.py`):
+| Grupo | n | Hoje | Média 60 min | Mediana 60 min | Mediana 30 min | ×1,1 | ×1,2 |
+|---|---|---|---|---|---|---|---|
+| 02/12, frente andando de oeste, sem eco novo | 28 | **18,9** (viés −5,7) | **15,0** (−5,0) | 14,8 (−4,3) | 14,8 (−2,3) | 17,5 (+1,4) | 16,8 (+7,3) |
+| 02/12, todos | 30 | 25,5 (−13,2) | 21,7 (−12,4) | 21,3 | 21,3 | 23,4 | 22,1 |
+| 05/12 madrugada, pancadas lentas (10–16 km/h), todos | 21 | 55,5 (−4,5) | 67,0 (−16,8) | 66,1 | 52,0 | 54,5 | 53,8 |
+| 05/12, sem eco novo | 13 | 43,5 (+38,8) | 49,2 (+32,0) | 47,4 | 43,6 | 47,4 | 50,7 |
+| Todos os dias, sem eco novo | 41 | 26,7 (+8,4) | 25,9 (+6,7) | 25,1 | 23,9 | 27,0 | 27,6 |
+
+(erro médio absoluto em minutos; "eco novo" = previsto > 2× o real, a régua nova do `verifica.py`)
+
+- **O número do B0 se reproduz:** 18,9 → 15,0 min na frente de 02/12.
+- **Mas só vale para chuva andando.** Na madrugada de 05/12 (chuva lenta, ~10–16 km/h) a suavização piorou (43,5 → 49,2 sem eco novo). Ali o erro não é a velocidade oscilando: a chuva chegou bem **depois** do previsto (viés +39 min), e quase 40% das chegadas foram eco novo (8 de 21: previsto 80–135 min, choveu em 10–20 min).
+- Os fatores ×1,1 e ×1,2 só ajudam a 120–180 min em 02/12 e pioram o resto. Ficam em sombra, como o B0 sugeriu, para o placar dizer com mais eventos.
+
+**Como ficou (escolha):** em vez de guardar o vetor de cada rodada e ler as rodadas anteriores do CSV, a mesma rodada calcula os pares de quadros que terminam ~30 e ~60 min atrás. São exatamente os campos que as rodadas de 30 e 60 min atrás viram, com os quadros que já estão na memória (os 13 quadros cobrem 2 h). Vantagens:
+- não depende do robô ter rodado no horário (o teste pelo CSV tinha mediana de 2–3 rodadas na janela);
+- o site pode usar igual se um dia ligar, porque não precisa de estado.
+
+Os 12 campos (4 pares × 3 horários) entram todos nos cenários (108 em vez de 36). Então a faixa 10–90% também carrega a oscilação entre rodadas.
+
+**Primeira rodada real** (05/12 06:50 UTC, chuva vindo de oeste a ~25 km/h, 40 pontos):
+- a estabilizada mudou a chegada de −20 a +10 min (95 → 75; 100 → 90; 115 → 125);
+- o ×1,2 adiantou 5–15 min.
+
+Custo: 8 casamentos de blocos a mais por ponto, ~0,5 s. O nowcast dos 40 pontos foi de 14 para 35 s com chuva em toda a área.
+
+**Riscos e o que olhar no placar:**
+- A estabilizada pode piorar chuva lenta ou que muda de rumo. Antes de ligar, separar o placar por velocidade (≥20 km/h) ou por `tipo`.
+- Aceite como no PLANO: ≥15 chegadas por faixa em ≥3 dias de chuva **andando**, erro mediano menor e viés |≤5| min.
+- O eco novo (11 das 52 chegadas conferidas até agora) não se resolve com nenhuma das três. É a C2/C3.
+
+---
+
 ## 04/12/2026 — Achado: pluviômetros que "chovem" com o céu limpo ligaram a calibração por engano
 
 Conferindo o 1º dia com as 34 cidades: de 03 a 05/12, das 40 horas com chuva do placar só 24 eram do evento real de 02/12. As outras eram viradas soltas de 0,2–0,8 mm **sem nenhum eco no radar a 15 km**, quase todas de Ibiporã (`410980701A`, 106 viradas em 2 dias) e Mundo Novo. Com isso a regra dos "≥3 dias com chuva" foi cumprida e a calibração ligou com dado falso. Também apareceu um aparelho em Goioerê (`64802150`) que manda **um valor por dia** (~22 mm, o acumulado).
