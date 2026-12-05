@@ -199,6 +199,12 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
 
   el.innerHTML = itens.map(([id, tit, html]) => `<details class="como" id="como-${id}"${aberto.has('como-' + id) ? ' open' : ''}><summary>${tit}</summary><div class="comobody">${html}</div></details>`).join('')
     + `<p class="mut xs">Placar de acertos e os pesos aprendidos: <a href="#placar">seção Placar</a>. Estado de cada fonte agora: <a href="#fontes">Fontes</a>.</p>`;
+  // Link aberto direto (ex.: página recarregada em …#como-chance): os itens só existem agora, então abre e rola uma vez.
+  if (!renderComo.hashFeito) {
+    renderComo.hashFeito = true;
+    const d = /^#como-[\w-]+$/.test(location.hash) && document.getElementById(location.hash.slice(1));
+    if (d && d.tagName === 'DETAILS') { d.open = true; d.scrollIntoView({ block: 'start' }); }
+  }
 }
 
 // Links "como?": abrem o item certo e rolam até ele.
