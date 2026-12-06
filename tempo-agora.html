@@ -102,6 +102,7 @@ td .exp{display:block;font-size:11.5px;color:var(--mut);font-weight:400;white-sp
 .lead{font-size:17px;margin:8px 0 12px;max-width:68ch}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border-radius:14px;padding:5px 12px;font-weight:500;font-size:14px;background:var(--glass2)}
+.pluvmk i{display:block;width:9px;height:9px;margin:1px;border:2px solid #0a1218;transform:rotate(45deg)}
 .gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}
 .g{background:var(--glass);border:1px solid var(--gline);border-radius:var(--rad);padding:14px}
 .g .num{font:300 38px Barlow,sans-serif;letter-spacing:-.03em;line-height:1.05;overflow-wrap:anywhere}.g p{margin:2px 0 0;font-size:13.5px;color:var(--mut)}.g b{color:var(--ink)}
@@ -1927,6 +1928,7 @@ function topoGrade(sat) {
    "(x)" = fora da mediana por parecer travado em zero). Uma hora pode ser regravada quando chega um aparelho atrasado:
    vale a última linha. Nomes das estações da ANA vêm do pontos.json (`ana`). Vale para o ponto do robô a até 15 km daqui. */
 const NOME_PLUV = { '24075240': 'Simepar' };
+const POS_PLUV = { '24075240': [-24.073, -52.404] }; // estação do Simepar em Campo Mourão (pelo PED do CEMADEN)
 async function loadPluv() {
   S.pluv = null; S.pluvPts = null; const K = 'Pluviômetros CEMADEN e ANA (pelo robô)';
   const pts = (await getJ(DADOS + 'pontos.json?t=' + Math.floor(Date.now() / 3600000), 20000, 1)).pontos || [];
@@ -1937,13 +1939,17 @@ async function loadPluv() {
   const linhas = txts.join('\n').split('\n');
   /* Cidades com pluviômetro (Campo Mourão e as do CEMADEN; nas do INMET a estação já entra por S.stations): a última hora
      de cada uma vai para a frase "por onde essa chuva passou" (narrativa.js). Fica de fora a cidade daqui (já tem a linha própria). */
-  const ultC = new Map(), cid = new Map(pts.filter(x => x.tipo !== 'inmet' && !(aqui && x.id === p.id)).map(x => [x.id, x]));
+  const ultC = new Map(), cid = new Map(pts.filter(x => x.tipo !== 'inmet').map(x => [x.id, x]));
   for (const l of linhas) {
     const c = l.split(','); if (c[2] !== 'cemaden' || !cid.has(c[1])) continue;
     const t = Date.parse(c[0].replace('Z', ':00Z')), mm = num(c[3]); if (!Number.isFinite(t) || mm == null) continue;
-    const u = ultC.get(c[1]); if (!u || t >= u.t) ultC.set(c[1], { t, mm, n: String(c[4] || '').split(' ').filter(Boolean).length });
+    const u = ultC.get(c[1]); if (!u || t >= u.t) ultC.set(c[1], { t, mm, n: String(c[4] || '').split(' ').filter(Boolean).filter(x => !/\(x\)$/.test(x)).length });
   }
-  S.pluvPts = [...ultC].map(([id, u]) => { const x = cid.get(id); return { nome: x.nome, la: x.lat, lo: x.lon, t: u.t, rain: u.mm, gust: NaN, fonte: 'pluv', n: u.n }; });
+  // todas as cidades com pluviômetro (mapa e "com chuva agora"); a frase "por onde passou" não usa a cidade daqui
+  S.pluvCid = [...ultC].map(([id, u]) => { const x = cid.get(id); return { id, nome: x.nome, la: x.lat, lo: x.lon, d: kmBetween(LOC.lat, LOC.lon, x.lat, x.lon), t: u.t, rain: u.mm, gust: NaN, fonte: 'pluv', n: u.n }; });
+  S.pluvPts = S.pluvCid.filter(x => !(aqui && x.id === p.id));
+  // posição de cada aparelho (mapa): ANA pelo pontos.json (robô, desde a versão 5), Simepar conhecida
+  for (const x of pts) for (const a of x.ana || []) if (a && a.cod && Number.isFinite(a.lat) && Number.isFinite(a.lon)) POS_PLUV[a.cod] = [a.lat, a.lon];
   if (!aqui) { setStatus(K, true, 'só perto dos pontos do robô (Campo Mourão, estações do INMET até 150 km e cidades com pluviômetro do CEMADEN até 200 km)'); return; }
   for (const a of p.ana || []) if (a && a.cod && !NOME_PLUV[a.cod]) NOME_PLUV[a.cod] = 'ANA ' + String(a.nome || '').replace(/\s+/g, ' ').trim();
   const porT = new Map();
@@ -1961,6 +1967,16 @@ async function loadPluv() {
   setStatus(K, Date.now() - t < 3 * 3600000, `${p.nome}: hora até ${fmtT(t)} (${ult[ult.length - 1].est.length} pluviômetro(s))`, t);
 }
 const nomePluv = c => NOME_PLUV[c] ? `${NOME_PLUV[c]} (${c})` : c;
+// Frase do topo (HTML já escapado): "Pluviômetros de Campo Mourão: 12,6 mm entre 14h e 15h (o do Simepar marcou 10 mm)".
+function frasePluv() {
+  const PV = S.pluv, uh = PV && PV.horas[PV.horas.length - 1];
+  if (!uh || Date.now() - uh.t > 3 * 3600000) return '';
+  const ok = uh.est.filter(e => !e.fora), sim = ok.find(e => e.cod === '24075240');
+  const quando = `entre ${fmtHH(uh.t - 3600000)} e ${fmtHH(uh.t)}`;
+  const quem = ok.length > 1 ? `${ok.length} pluviômetros de ${esc(PV.ponto.nome)}` : `Pluviômetro de ${esc(PV.ponto.nome)}`;
+  const txt = uh.mm > 0 ? `${quem[0].toUpperCase() + quem.slice(1)}: <b>${f1(uh.mm)} mm</b> de chuva ${quando}${ok.length > 1 ? ' (valor do meio)' : ''}` : `${quem[0].toUpperCase() + quem.slice(1)}: <b>sem chuva</b> ${quando}`;
+  return txt + (sim && ok.length > 1 && uh.mm > 0 ? `; o do Simepar marcou ${f1(sim.mm)} mm` : '') + '.';
+}
 async function loadPlacar() {
   try { S.placar = await getJ(DADOS + 'placar.json?t=' + Math.floor(Date.now() / 300000), 20000, 1); }
   catch (e) { S.placar = null; setStatus('Placar do robô', true, 'ainda sem dados (o robô precisa de algumas horas)'); return; }
@@ -2115,7 +2131,9 @@ function renderResumo() {
   document.documentElement.dataset.ceu = ceu;
   const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = { dia: '#174f86', nublado: '#34485b', chuva: '#2a4054', temporal: '#3a3156', noite: '#13254a', noitechuva: '#1b2a3c' }[ceu];
   S.narr = narra(); const PA = placarAqui(), fr = S.narr ? Narrativa.frases(S.narr, { fmtT, talvez: PA && PA.nowcast && PA.nowcast.talvez && PA.nowcast.talvez.talvez }) : [];
-  $('rnarr').innerHTML = fr.map(f => `<li data-id="${esc(f.id)}">${esc(f.texto)} <span class="grau">${esc(GRAU[f.grau] || '')}</span></li>`).join(''); $('rnarr').hidden = !fr.length;
+  // 1ª linha: o que os pluviômetros da cidade mediram na última hora fechada (até 3 h), quando há
+  const fp = frasePluv();
+  $('rnarr').innerHTML = (fp ? `<li data-id="pluv">${fp} <span class="grau">${GRAU.medido}</span></li>` : '') + fr.map(f => `<li data-id="${esc(f.id)}">${esc(f.texto)} <span class="grau">${esc(GRAU[f.grau] || '')}</span></li>`).join(''); $('rnarr').hidden = !fr.length && !fp;
   renderGrafico(N);
   $('rtemp').innerHTML = tNow == null ? '' : `<b>${f0(tNow)}°</b><span>próximas 24h: máx ${f0(tMax)}° · mín ${f0(tMin)}°</span>`;
   // conselhos em linguagem simples
@@ -2155,7 +2173,6 @@ function renderResumo() {
       : m30 && m30.n >= 200 && m30.acerto != null ? ` Nos últimos 30 dias${onde} o painel acertou se ia chover ou não em <b>${pct(m30.acerto)}</b> das horas (${m30.n.toLocaleString('pt-BR')} horas, a maioria sem chuva: por isso o número é alto). <a href="#placar">Ver placar</a>.` : ` <a href="#placar">Placar de acertos</a> (ainda juntando dados).`);
   }
   if (H.length) curto.push(`Confiança: <b>${$('rconf').querySelector('b').textContent}</b>`);
-  if (!$('rpluv').hidden) curto.push(`Pluviômetros: <b>${f1(uh.mm)} mm</b> entre ${fmtHH(uh.t - 3600000)} e ${fmtHH(uh.t)}`);
   $('rcurto').innerHTML = curto.length ? curto.join(' · ') : 'Por que dizemos isso e como cada número é calculado';
 }
 
@@ -2242,8 +2259,9 @@ function renderHero() {
   const chips = [];
   for (const a of (S.alerts || []).filter(activeNow)) chips.push(`<span class="chip" style="background:${['', 'var(--y)', 'var(--o)', 'var(--r)'][a.lvl]};color:#111">INMET: ${esc(a.ev)} · ${esc(a.sev)}</span>`);
   if (sat && sat.deep) chips.push(`<span class="chip" style="background:#5a1640">Topos ≤ −65 °C a até 100 km (convecção profunda)</span>`);
-  const wet = (S.stations || []).filter(s => s.rain > 0 && s.d <= 150);
-  if (wet.length) chips.push(`<span class="chip" style="background:#123a57">Estações com chuva: ${wet.slice(0, 3).map(s => esc(s.nome) + ' ' + f1(s.rain) + ' mm').join(', ')}</span>`);
+  // estações do INMET e cidades com pluviômetro (última hora fechada, até 3 h) com chuva, da mais perto para a mais longe
+  const wet = (S.stations || []).filter(s => s.rain > 0 && s.d <= 150).concat((S.pluvCid || []).filter(s => s.rain > 0 && s.d <= 150 && Date.now() - s.t <= 3 * 3600000)).sort((a, b) => a.d - b.d);
+  if (wet.length) chips.push(`<span class="chip" style="background:#123a57">Com chuva na última hora: ${wet.slice(0, 4).map(s => esc(s.nome) + ' ' + f1(s.rain) + ' mm').join(', ')}${wet.length > 4 ? ` e mais ${wet.length - 4}` : ''}</span>`);
   if (S.raios && S.raios.maisPerto && S.raios.maisPerto.d <= 100) { const r = S.raios.maisPerto; chips.push(`<span class="chip" style="background:#4a3a08">⚡ Raio mais próximo: ${f0(r.d)} km, há ${Math.max(0, Math.round((Date.now() - r.t) / 60000))} min · ${S.raios.n50} a até 50 km em 30 min</span>`); }
   if (LOC.geoApprox) chips.push('<span class="chip">Avisos pelo município da estação mais próxima</span>');
   $('chips').innerHTML = chips.join('');
@@ -2350,7 +2368,26 @@ function renderMap() {
     return L.circleMarker([r.la, r.lo], { radius: min <= 5 ? 3.5 : 2.5, stroke: false, fillColor: c, fillOpacity: .9, pane: 'vec', interactive: false, renderer: M.canvas || (M.canvas = L.canvas({ pane: 'vec' })) }); });
   M.layers.st = (S.stations || []).map(s => L.circleMarker([s.la, s.lo], { radius: 5, weight: 2, color: '#0a1218', fillColor: s.rain > 0 ? '#38a8ff' : '#b9c7d1', fillOpacity: .95 })
     .bindTooltip(`${esc(s.nome)}: ${f1(s.temp)}°, orvalho ${f1(s.dew)}°, rajada ${f0(s.gust)} km/h, chuva ${f1(s.rain)} mm (${fmtT(s.t)})`));
+  M.layers.st = M.layers.st.concat(marcasPluv());
   buildTimeline(); applyLayers();
+}
+/* Pluviômetros no mapa (camada "Estações"): losango. Cidade daqui: um por aparelho com posição conhecida (Simepar e ANA),
+   com a última hora que cada um mandou; as outras cidades do CEMADEN: um por cidade, com o valor usado (mediana).
+   Azul = choveu na última hora medida; cinza = seco; vazado = dado com mais de 3 h. */
+function marcasPluv() {
+  const mk = (la, lo, mm, t, tip) => { const velho = Date.now() - t > 3 * 3600000, cor = mm > 0 ? '#38a8ff' : '#b9c7d1';
+    return L.marker([la, lo], { icon: L.divIcon({ className: 'pluvmk', html: `<i style="background:${velho ? 'transparent' : cor};border-color:${velho ? cor : '#0a1218'}"></i>`, iconSize: [12, 12], iconAnchor: [6, 6] }) })
+      .bindTooltip(tip + ` (${velho ? 'dado antigo, ' : ''}hora até ${fmtT(t)})`); };
+  const out = [], PV = S.pluv, aqui = PV && PV.ponto.id, ja = new Set();
+  if (PV) for (const h of [...PV.horas].reverse()) for (const e of h.est) {
+    if (ja.has(e.cod) || !POS_PLUV[e.cod]) continue; ja.add(e.cod);
+    out.push(mk(POS_PLUV[e.cod][0], POS_PLUV[e.cod][1], e.mm, h.t, `Pluviômetro ${esc(nomePluv(e.cod))}, ${esc(PV.ponto.nome)}: ${f1(e.mm)} mm na hora${e.fora ? ' (fora da conta: parece travado em zero)' : ''}`));
+  }
+  for (const c of S.pluvCid || []) {
+    if (c.id === aqui && ja.size) continue; // a cidade daqui já está aparelho por aparelho
+    out.push(mk(c.la, c.lo, c.rain, c.t, `Pluviômetro${c.n > 1 ? 's' : ''} de ${esc(c.nome)}${c.n > 1 ? ` (valor do meio de ${c.n})` : ''}: ${f1(c.rain)} mm na hora`));
+  }
+  return out;
 }
 function buildTimeline() {
   M.items = [...(M.radar || []).map((r, k, a) => ({ ...r, kind: 'r', now: k === a.length - 1 })), ...(on('proj') ? (M.fut || []).map(f => ({ ...f, kind: 'f' })) : [])];
@@ -3127,6 +3164,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <ol>
       <li><b>Valor usado</b> = o do meio (mediana) entre os aparelhos da cidade; com 2, a média. Assim um aparelho que marca demais ou de menos não puxa o número sozinho.</li>
       <li><b>(x)</b> = aparelho fora da conta: nos últimos 14 dias marcou 0 em pelo menos 2 horas em que os outros marcaram 2 mm ou mais (parece entupido ou travado).</li>
+      <li><b>Onde aparecem:</b> no topo, a 1ª linha do Resumo ("medido") traz a última hora fechada da cidade, se tiver até 3 h. No mapa (camada "Estações") cada pluviômetro é um <b>losango</b>: azul = choveu na última hora que ele mandou, cinza = seco, vazado = dado com mais de 3 h. Na cidade daqui aparece um por aparelho (Simepar e ANA, onde se sabe a posição); nas outras cidades do robô, um por cidade, com o valor usado. As cidades com chuva também entram no aviso "Com chuva na última hora", junto com as estações do INMET.</li>
       <li>O Campo Mourão <b>não tem estação do INMET</b>; vento, temperatura e pressão vêm das estações vizinhas (a mais próxima é Nova Tebas, a ~60 km).</li>
     </ol>
     ${uPV ? comoAgora('Agora', `<p class="sm">${esc(PV.ponto.nome)}: hora até ${fmtT(uPV.t)} com ${uPV.est.length} aparelho(s): ${uPV.est.map(e => `${esc(nomePluv(e.cod))} ${f1(e.mm)} mm${e.fora ? ' (x)' : ''}`).join(' · ')} → valor usado <b>${f1(uPV.mm)} mm</b>.</p>`) : comoAgora('Agora', '<p class="sm">Sem pluviômetros do robô para este local (ou o robô ainda não gravou as últimas horas).</p>')}

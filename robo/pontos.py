@@ -27,7 +27,7 @@ from comum import CAMPO_MOURAO, agora_utc, get, get_json, km, salvar_json
 
 RAIO_KM = 150          # estações do INMET
 RAIO_CEMADEN_KM = 200  # cidades com pluviômetro do CEMADEN
-VERSAO = 4             # muda quando a regra da lista muda: força refazer no mesmo dia (3: pluviômetros da ANA; 4: 17 km em Campo Mourão)
+VERSAO = 5             # muda quando a regra da lista muda: força refazer no mesmo dia (3: pluviômetros da ANA; 4: 17 km em Campo Mourão; 5: posição dos da ANA, para o mapa)
 URL_CEMADEN = 'https://resources.cemaden.gov.br/dados/311_24.json'
 URL_ANA = 'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/'
 ANA_KM = {'cidade': 17, 'cemaden': 10}  # raio dos pluviômetros da ANA por tipo de ponto (o do CEMADEN fica em cima de um pluviômetro)
@@ -123,9 +123,9 @@ def ana(pts):
     for p in pts:
         lim = ANA_KM.get(p.get('tipo'))
         if lim:
-            p['_ana'] = sorted({(round(km(p['lat'], p['lon'], la, lo), 1), c, n) for c, n, la, lo in est
+            p['_ana'] = sorted({(round(km(p['lat'], p['lon'], la, lo), 1), c, n, round(la, 4), round(lo, 4)) for c, n, la, lo in est
                                 if km(p['lat'], p['lon'], la, lo) <= lim})
-            cand.update({c: n for _, c, n in p['_ana']})
+            cand.update({c: n for _, c, n, _, _ in p['_ana']})
 
     def tem_chuva(c):
         try:
@@ -136,7 +136,7 @@ def ana(pts):
         ok = {c for c, b in ex.map(tem_chuva, cand) if b}
     for p in pts:
         if '_ana' in p:
-            lst = [{'cod': c, 'nome': _nome_ana(n), 'km': d} for d, c, n in p.pop('_ana') if c in ok]
+            lst = [{'cod': c, 'nome': _nome_ana(n), 'km': d, 'lat': la, 'lon': lo} for d, c, n, la, lo in p.pop('_ana') if c in ok]
             if lst:
                 p['ana'] = lst
     print(f'ANA: {len(est)} estações telemétricas, {len(cand)} perto dos pontos, {len(ok)} mandando chuva')

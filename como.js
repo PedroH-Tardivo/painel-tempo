@@ -151,6 +151,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <ol>
       <li><b>Valor usado</b> = o do meio (mediana) entre os aparelhos da cidade; com 2, a média. Assim um aparelho que marca demais ou de menos não puxa o número sozinho.</li>
       <li><b>(x)</b> = aparelho fora da conta: nos últimos 14 dias marcou 0 em pelo menos 2 horas em que os outros marcaram 2 mm ou mais (parece entupido ou travado).</li>
+      <li><b>Onde aparecem:</b> no topo, a 1ª linha do Resumo ("medido") traz a última hora fechada da cidade, se tiver até 3 h. No mapa (camada "Estações") cada pluviômetro é um <b>losango</b>: azul = choveu na última hora que ele mandou, cinza = seco, vazado = dado com mais de 3 h. Na cidade daqui aparece um por aparelho (Simepar e ANA, onde se sabe a posição); nas outras cidades do robô, um por cidade, com o valor usado. As cidades com chuva também entram no aviso "Com chuva na última hora", junto com as estações do INMET.</li>
       <li>O Campo Mourão <b>não tem estação do INMET</b>; vento, temperatura e pressão vêm das estações vizinhas (a mais próxima é Nova Tebas, a ~60 km).</li>
     </ol>
     ${uPV ? comoAgora('Agora', `<p class="sm">${esc(PV.ponto.nome)}: hora até ${fmtT(uPV.t)} com ${uPV.est.length} aparelho(s): ${uPV.est.map(e => `${esc(nomePluv(e.cod))} ${f1(e.mm)} mm${e.fora ? ' (x)' : ''}`).join(' · ')} → valor usado <b>${f1(uPV.mm)} mm</b>.</p>`) : comoAgora('Agora', '<p class="sm">Sem pluviômetros do robô para este local (ou o robô ainda não gravou as últimas horas).</p>')}
