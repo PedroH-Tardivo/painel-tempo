@@ -494,18 +494,23 @@
        vento  sem chuva no radar da região (sem campo): o vento médio de 850, 700, 500 e 300 hPa (o vento que "carrega"
               a tempestade comum; ventoGuia), { ve, vn } em km/h para leste e para o norte.
      9 cenários, como os do radar: velocidade ×0,85/1/1,15 × direção −15°/0/+15°. Em cada um, o núcleo "passa por aqui"
-     quando a borda dele (centro − raio de um círculo de mesma área, até 15 km) chega a ≤15 km do ponto em até 3 h; o
-     minuto é o da entrada nesse círculo. Classes:
+     quando a borda dele (centro − raio de um círculo de mesma área, até 15 km) passa a ≤15 km do ponto e isso acontece
+     em até 3 h. O minuto (eta) é o da CHEGADA AQUI, não o da entrada nos 15 km: quando o caminho passa em cima (centro a
+     ≤ raio do ponto), o minuto em que a borda chega ao ponto; quando passa de lado (borda a 1–15 km), o minuto da maior
+     aproximação. (Até 07/12 era a entrada nos 15 km: ~20–30 min cedo demais a 30 km/h.) Classes:
        perto   a borda já está a ≤15 km
        parado  anda < 5 km/h (vale só a distância)
        vem     ≥5 dos 9 cenários passam por aqui; eta = mediana do minuto dos que passam (faixa p10–p90)
        talvez  1 a 4 dos 9
-       passa   nenhum, mas ainda se aproxima: passa a `passa` km (borda) ao `lado` (direção daqui até o ponto de
-               maior aproximação, no cenário do meio)
-       afasta  já está se afastando (cenário do meio)
+       Nenhum cenário passa (pelo cenário do meio):
+       afasta  já está se afastando
+       longe   ainda se aproxima, mas o ponto mais perto do caminho fica a mais de 3 h (antes dizia "passa a 0 km")
+       passa   passa de lado em até 3 h: a `passa` km (borda; sempre >15) ao `lado` (direção daqui até o ponto de
+               maior aproximação)
      Limites conhecidos: tempestade nova não anda só com o vento (células novas nascem de um lado, e o conjunto anda
      diferente da 1ª nuvem); vale bem na 1ª hora. "Passa a 25 km" ainda pode trazer vento e chuva da bigorna. */
-  const RUMO_LIM = 15, RUMO_PARADO = 5, RUMO_ORDEM = ['perto', 'vem', 'talvez', 'parado', 'passa', 'afasta'];
+  const RUMO_V = 2; // versão da conta (1 = 06/12, hora da entrada nos 15 km; 2 = 07/12, hora da chegada aqui e classe longe)
+  const RUMO_LIM = 15, RUMO_PARADO = 5, RUMO_ORDEM = ['perto', 'vem', 'talvez', 'parado', 'passa', 'longe', 'afasta'];
   // vento médio (u, v) de pares [velocidade, direção de onde vem (graus)]; mesma unidade da entrada
   function ventoGuia(pares) {
     const ok = (pares || []).filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1])); if (ok.length < 3) return null;
@@ -532,8 +537,14 @@
       for (const f of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
         const cs = Math.cos(a * RAD), sn = Math.sin(a * RAD), ue = (ve * cs - vn * sn) * f, un = (ve * sn + vn * cs) * f; // gira a no sentido anti-horário
         const vv = ue * ue + un * un, ts = -(e * ue + n * un) / vv, dmin = Math.hypot(e + ue * ts, n + un * ts);
-        if (ts > 0 && dmin <= lim) { const t1 = ts - Math.sqrt(lim * lim - dmin * dmin) / Math.sqrt(vv); if (t1 <= 180) etas.push(Math.max(0, t1)); }
-        if (f === 1 && a === 0) { if (ts <= 0) R.classe = 'afasta'; else { R.passa = Math.round(Math.max(0, dmin - raio)); R.lado = compass(e + ue * ts, n + un * ts); } }
+        // chegada aqui: borda no ponto (passa em cima) ou maior aproximação (passa de lado a ≤15 km da borda)
+        const tc = dmin <= raio ? ts - Math.sqrt(raio * raio - dmin * dmin) / Math.sqrt(vv) : ts;
+        if (ts > 0 && dmin <= lim && tc <= 180) etas.push(Math.max(0, tc));
+        if (f === 1 && a === 0) {
+          if (ts <= 0) R.classe = 'afasta';
+          else if (ts > 180) R.classe = 'longe';
+          else { R.passa = Math.round(Math.max(0, dmin - raio)); R.lado = compass(e + ue * ts, n + un * ts); }
+        }
       }
       R.pVem = etas.length / 9;
       if (etas.length) { etas.sort((a, b) => a - b); R.eta = Math.round(quantil(etas, 0.5)); R.p10 = Math.round(quantil(etas, 0.1)); R.p90 = Math.round(quantil(etas, 0.9)); }
@@ -589,6 +600,7 @@
                      parado/passa/afasta com a borda a ≤50 km; "nenhum" = nenhum conta; "sem_rumo" = conta, mas sem vetor
        cresc_vem     núcleos vem + perto · cresc_vem_min = 1ª chegada (perto = 0) · cresc_vem_km = borda dele agora
        cresc_talvez  núcleos talvez · cresc_vai50 = passa + afasta a ≤50 km · cresc_parado50 = parados a ≤50 km
+                     (longe = chegaria perto só depois de 3 h: não entra no vai50; conta no cresc30_vem, como o parado)
        cresc30_vem   o cresc30 (mesma borda) sem os que passam de lado ou se afastam, mais os que vêm em ≤60 min de mais
                      longe: é o que a pNasceVem usa no lugar do cresc30. Sem vetor = cresc30. */
   const SINAIS_VEM = ['vem_fonte', 'cresc_rumo', 'cresc_vem', 'cresc_vem_min', 'cresc_vem_km', 'cresc_talvez', 'cresc_vai50', 'cresc_parado50', 'cresc30_vem'];
@@ -772,7 +784,7 @@
     return Math.round(1000 / (1 + Math.exp(-z))) / 1000;
   }
 
-  const API = { radar, satellite, sinais, SINAIS, SINAIS_VEM, pNasce, pNasceLog, pNasceVem, pNasceLogVem, rumo, rumoPrincipal, ventoGuia, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
+  const API = { radar, satellite, sinais, SINAIS, SINAIS_VEM, pNasce, pNasceLog, pNasceVem, pNasceLogVem, rumo, rumoPrincipal, ventoGuia, RUMO_V, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
     _c3: { chegadaTendencia, chegadaConjunto, taxaCelula, ganhoCel, W } }; // _c3: só para o teste da sombra C3
   G.Nowcast = API;
 })(globalThis);

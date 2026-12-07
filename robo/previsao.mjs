@@ -104,7 +104,7 @@ const SOMBRA = ['eta_estab', 'eta_estab_p10', 'eta_estab_p90', 'estab_p_chega', 
 const NASCE = ['p_nasce', 'p_nasce_lg'];
 // Rumo das nuvens crescendo (06/12/2026; Nowcast.SINAIS_VEM, no fim do nowcast/*.csv): vem para cá, talvez, passa de lado,
 // se afasta; e a C2 em sombra contando só a nuvem que não passa de lado nem vai embora (Nowcast.pNasceVem / pNasceLogVem)
-const NASCE_VEM = ['p_nasce_vem', 'p_nasce_lg_vem'];
+const NASCE_VEM = ['p_nasce_vem', 'p_nasce_lg_vem', 'rumo_v']; // rumo_v = versão da conta do rumo (Nowcast.RUMO_V; o placar só usa a atual)
 // Frente D (sombra; Combina.variantes): mix_ens_p = média das famílias de ensemble antes de entrar o radar, radar_p = chance
 // do radar na hora antes da mistura (vazia sem radar), d1_p = peso do radar aprendido por prazo, d2_p = só as melhores
 // famílias por banda; todas ANTES da calibração (comparar com painel_pb). O site não usa.
@@ -223,7 +223,7 @@ for (const pt of pontos) {
       sd3 ? sd3.med ?? '' : '', sd3 ? sd3.p10 ?? '' : '', sd3 ? sd3.p90 ?? '' : '', sd3 ? r2(sd3.pChega) : '']; // C3 (sombra)
     linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
       fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? ''), ...sombra, pn ?? '', pl ?? '', ...c3,
-      ...Nowcast.SINAIS_VEM.map(k => sn[k] ?? ''), Nowcast.pNasceVem(sn, nc) ?? '', Nowcast.pNasceLogVem(sn, nc) ?? ''].join(','));
+      ...Nowcast.SINAIS_VEM.map(k => sn[k] ?? ''), Nowcast.pNasceVem(sn, nc) ?? '', Nowcast.pNasceLogVem(sn, nc) ?? '', Nowcast.RUMO_V].join(','));
   }
 
   if (!jaEmitido && D && gravaTempo && pt.tipo === 'inmet') { // só onde há verdade (estação do INMET)

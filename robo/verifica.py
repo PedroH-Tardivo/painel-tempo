@@ -598,7 +598,7 @@ def chuva_nasce(now_rows, radar_rows, verd):
         vistos.add(k)
         t0, te = parse_iso(r['quadro']), parse_iso(r['emissao'])
         base = {'pn': pn, 'pl': num(r.get('p_nasce_lg')), 'p60': num(r.get('p60')) or 0.0, 'dia': r['emissao'][:10], 'ponto': r['ponto'],
-                'pv': num(r.get('p_nasce_vem')), 'plv': num(r.get('p_nasce_lg_vem'))}
+                'pv': num(r.get('p_nasce_vem')), 'plv': num(r.get('p_nasce_lg_vem')), 'rv': num(r.get('rumo_v')) or 0}
         s = serie.get(r['ponto'], {})
         if r['ponto'] in ult_r and ult_r[r['ponto']] >= te + dt.timedelta(minutes=60):
             casos['radar'].append({**base, 'ev': any(v >= 20 for t, v in s.items() if t0 < t <= te + dt.timedelta(minutes=60))})
@@ -632,7 +632,7 @@ def chuva_nasce(now_rows, radar_rows, verd):
         m = metricas(xs, (('p60', lambda c: c['p60']), ('p_nasce', lambda c: c['pn']), ('p_nasce_lg', lg),
                           ('comb', lambda c: 1 - (1 - c['p60']) * (1 - c['pn']))))
         # variante "vem" (06/12): só a nuvem crescendo que não passa de lado nem vai embora; pareada, nas rodadas que a gravaram
-        xv = [c for c in xs if c['pv'] is not None]
+        xv = [c for c in xs if c['pv'] is not None and c['rv'] >= RUMO_V]
         if xv:
             m['vem'] = metricas(xv, (('p_nasce', lambda c: c['pn']), ('p_nasce_vem', lambda c: c['pv']), ('p_nasce_lg', lg),
                                      ('p_nasce_lg_vem', lambda c: c['plv'] if c['plv'] is not None else c['pv'])))
@@ -644,12 +644,14 @@ def chuva_nasce(now_rows, radar_rows, verd):
 
 
 # ---------------------------------------------------------------- rumo das nuvens crescendo
-RUMO_GRUPO = {'perto': 'perto', 'vem': 'vem', 'talvez': 'talvez', 'parado': 'parado', 'passa': 'vai', 'afasta': 'vai',
+RUMO_V = 2  # só linhas com rumo_v ≥ 2 (07/12: hora da chegada aqui e classe longe; as de 06/12 tinham a hora da entrada nos 15 km)
+RUMO_GRUPO = {'perto': 'perto', 'vem': 'vem', 'talvez': 'talvez', 'parado': 'parado', 'passa': 'vai', 'afasta': 'vai', 'longe': 'longe',
               'nenhum': 'nenhum', 'sem_rumo': 'sem_rumo'}
 def cresc_rumo(now_rows, radar_rows):
     """A pergunta do Pedro (06/12): nuvem crescendo vindo para cá chove mais aqui do que a que passa de lado? Rodadas sem
     chuva no ponto, agrupadas pela coluna cresc_rumo (Nowcast.SINAIS_VEM: a classe da nuvem crescendo que mais importa;
-    vai = passa de lado ou se afasta; nenhum = nenhuma nuvem crescendo conta). Choveu = algum quadro do radar com ≥20 dBZ a
+    vai = passa de lado ou se afasta; longe = chegaria perto só depois de 3 h; nenhum = nenhuma nuvem crescendo conta;
+    só linhas com rumo_v ≥ RUMO_V). Choveu = algum quadro do radar com ≥20 dBZ a
     ~2 km em (quadro, emissão + 1 h] e (quadro, emissão + 2 h]. sem_aviso = só as rodadas em que o radar não previa chegada
     em até 2 h (eta_min vazio ou > 120): o que o satélite acrescenta. O site cita a frequência com ≥30 casos em ≥3 dias."""
     serie = {}
@@ -663,6 +665,8 @@ def cresc_rumo(now_rows, radar_rows):
     for r in now_rows:
         g = RUMO_GRUPO.get(r.get('cresc_rumo') or '')
         k = (r['ponto'], r['emissao'])
+        if (num(r.get('rumo_v')) or 0) < RUMO_V:
+            continue
         if not g or r.get('chovendo') == '1' or k in vistos:
             continue
         vistos.add(k)
@@ -680,7 +684,8 @@ def cresc_rumo(now_rows, radar_rows):
                 'choveu_2h': sum(b for _, _, b in xs), 'freq_1h': round(sum(a for _, a, _ in xs) / len(xs), 3),
                 'freq_2h': round(sum(b for _, _, b in xs) / len(xs), 3)}
     return {'nota': 'rumo das nuvens crescendo (satélite) e chuva no radar a ~2 km em até 1 h e 2 h, rodadas sem chuva no '
-                    'ponto; vai = passa de lado ou se afasta; sem_aviso = o radar não previa chegada em 2 h',
+                    'ponto; vai = passa de lado ou se afasta; longe = chegaria perto só depois de 3 h; sem_aviso = o radar não previa chegada em 2 h; '
+                    f'só rodadas com rumo_v ≥ {RUMO_V}',
             **{nome: {g: resumo(xs) for g, xs in grupos.items()} for nome, grupos in tab.items()}}
 
 

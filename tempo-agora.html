@@ -330,7 +330,7 @@ details.dobra2{margin-top:12px}
     <div class="explica" id="ex-celulas" hidden><div class="leitura"><b>Como interpretar</b><p>Células são núcleos de chuva forte. Verifique a coluna “Chega?”: ela indica se algum deles tem trajetória prevista sobre o local.</p></div><div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Até ~250 km. Chegada estimada quando a trajetória passa a menos de 15 km de você.</p><dl><div><dt>Célula</dt><dd>Núcleo de chuva forte visto pelo radar.</dd></div><div><dt>dBZ</dt><dd>Força do eco: 40 = forte, 50 ou mais = muito forte (pode ter granizo).</dd></div></dl></div></div>
     <div class="scroll" id="cells"><p class="mut">Carregando…</p></div></div>
   <div class="card"><h2 class="tit">Nuvens crescendo rápido (satélite) <a class="comolink" href="#como-satelite">como?</a> <button class="qbtn" type="button" aria-expanded="false" aria-controls="ex-satcresce" aria-label="Explicação das nuvens crescendo rápido">?</button></h2>
-    <div class="explica" id="ex-satcresce" hidden><p class="mut sm" style="margin:0 0 8px">Indica nuvens em rápido desenvolvimento, possível início de temporal.</p><div class="leitura"><b>Como interpretar</b><p>Veja a coluna “Vem para cá?”: ela diz se o caminho de cada nuvem passa por aqui. Uma nuvem crescendo que passa de lado ou se afasta pesa pouco, mesmo perto; uma que vem para cá merece atenção, mesmo longe. As linhas destacadas são as que vêm, talvez venham ou já estão perto.</p></div><div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Critério: topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><dl><div><dt>Topo</dt><dd>Temperatura do alto da nuvem. Quanto mais negativa, mais alta a nuvem.</dd></div><div><dt>Esfriou</dt><dd>Quanto o topo esfriou em 20 min. Esfriar rápido significa que a nuvem está subindo depressa.</dd></div><div><dt>Distância e área</dt><dd>Onde ela está em relação a você (N, S, L, O) e o tamanho.</dd></div><div><dt>Indo para / Vem para cá?</dt><dd>Deslocamento pelo movimento da chuva no radar no lugar da nuvem; sem chuva no radar da região, pelo vento médio de 850 a 300 hPa (~1,5 a 9 km) do GFS. São 9 trajetórias (velocidade ±15%, direção ±15°): “vem” = 5 ou mais passam com a borda a até 15 km daqui em até 3 h (hora = mediana, contada da imagem do satélite); “talvez” = 1 a 4; “passa a X km” = nenhuma, mas ainda se aproxima; “quase parada” = menos de 5 km/h.</dd></div></dl></div></div>
+    <div class="explica" id="ex-satcresce" hidden><p class="mut sm" style="margin:0 0 8px">Indica nuvens em rápido desenvolvimento, possível início de temporal.</p><div class="leitura"><b>Como interpretar</b><p>Veja a coluna “Vem para cá?”: ela diz se o caminho de cada nuvem passa por aqui. Uma nuvem crescendo que passa de lado ou se afasta pesa pouco, mesmo perto; uma que vem para cá merece atenção, mesmo longe. As linhas destacadas são as que vêm, talvez venham ou já estão perto.</p></div><div class="tecbox"><b class="tecrot">Legenda técnica</b><p class="tecnico">Critério: topo ≤ −30 °C que esfriou ≥6 °C em 20 min: tempestade nascendo, muitas vezes antes de aparecer no radar.</p><dl><div><dt>Topo</dt><dd>Temperatura do alto da nuvem. Quanto mais negativa, mais alta a nuvem.</dd></div><div><dt>Esfriou</dt><dd>Quanto o topo esfriou em 20 min. Esfriar rápido significa que a nuvem está subindo depressa.</dd></div><div><dt>Distância e área</dt><dd>Onde ela está em relação a você (N, S, L, O) e o tamanho.</dd></div><div><dt>Indo para / Vem para cá?</dt><dd>Deslocamento pelo movimento da chuva no radar no lugar da nuvem; sem chuva no radar da região, pelo vento médio de 850 a 300 hPa (~1,5 a 9 km) do GFS. São 9 trajetórias (velocidade ±15%, direção ±15°): “vem” = 5 ou mais passam com a borda a até 15 km daqui e chegam em até 3 h (hora = mediana da chegada aqui: a borda sobre você, ou o ponto mais perto se passa de lado; contada da imagem do satélite); “talvez” = 1 a 4; “passa a X km” = nenhuma, passa de lado; “longe” = só chegaria perto depois de 3 h; “quase parada” = menos de 5 km/h.</dd></div></dl></div></div>
     <div id="satbox"><p class="mut">Carregando…</p></div></div>
 </section>
 
@@ -1165,18 +1165,23 @@ details.dobra2{margin-top:12px}
        vento  sem chuva no radar da região (sem campo): o vento médio de 850, 700, 500 e 300 hPa (o vento que "carrega"
               a tempestade comum; ventoGuia), { ve, vn } em km/h para leste e para o norte.
      9 cenários, como os do radar: velocidade ×0,85/1/1,15 × direção −15°/0/+15°. Em cada um, o núcleo "passa por aqui"
-     quando a borda dele (centro − raio de um círculo de mesma área, até 15 km) chega a ≤15 km do ponto em até 3 h; o
-     minuto é o da entrada nesse círculo. Classes:
+     quando a borda dele (centro − raio de um círculo de mesma área, até 15 km) passa a ≤15 km do ponto e isso acontece
+     em até 3 h. O minuto (eta) é o da CHEGADA AQUI, não o da entrada nos 15 km: quando o caminho passa em cima (centro a
+     ≤ raio do ponto), o minuto em que a borda chega ao ponto; quando passa de lado (borda a 1–15 km), o minuto da maior
+     aproximação. (Até 07/12 era a entrada nos 15 km: ~20–30 min cedo demais a 30 km/h.) Classes:
        perto   a borda já está a ≤15 km
        parado  anda < 5 km/h (vale só a distância)
        vem     ≥5 dos 9 cenários passam por aqui; eta = mediana do minuto dos que passam (faixa p10–p90)
        talvez  1 a 4 dos 9
-       passa   nenhum, mas ainda se aproxima: passa a `passa` km (borda) ao `lado` (direção daqui até o ponto de
-               maior aproximação, no cenário do meio)
-       afasta  já está se afastando (cenário do meio)
+       Nenhum cenário passa (pelo cenário do meio):
+       afasta  já está se afastando
+       longe   ainda se aproxima, mas o ponto mais perto do caminho fica a mais de 3 h (antes dizia "passa a 0 km")
+       passa   passa de lado em até 3 h: a `passa` km (borda; sempre >15) ao `lado` (direção daqui até o ponto de
+               maior aproximação)
      Limites conhecidos: tempestade nova não anda só com o vento (células novas nascem de um lado, e o conjunto anda
      diferente da 1ª nuvem); vale bem na 1ª hora. "Passa a 25 km" ainda pode trazer vento e chuva da bigorna. */
-  const RUMO_LIM = 15, RUMO_PARADO = 5, RUMO_ORDEM = ['perto', 'vem', 'talvez', 'parado', 'passa', 'afasta'];
+  const RUMO_V = 2; // versão da conta (1 = 06/12, hora da entrada nos 15 km; 2 = 07/12, hora da chegada aqui e classe longe)
+  const RUMO_LIM = 15, RUMO_PARADO = 5, RUMO_ORDEM = ['perto', 'vem', 'talvez', 'parado', 'passa', 'longe', 'afasta'];
   // vento médio (u, v) de pares [velocidade, direção de onde vem (graus)]; mesma unidade da entrada
   function ventoGuia(pares) {
     const ok = (pares || []).filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1])); if (ok.length < 3) return null;
@@ -1203,8 +1208,14 @@ details.dobra2{margin-top:12px}
       for (const f of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
         const cs = Math.cos(a * RAD), sn = Math.sin(a * RAD), ue = (ve * cs - vn * sn) * f, un = (ve * sn + vn * cs) * f; // gira a no sentido anti-horário
         const vv = ue * ue + un * un, ts = -(e * ue + n * un) / vv, dmin = Math.hypot(e + ue * ts, n + un * ts);
-        if (ts > 0 && dmin <= lim) { const t1 = ts - Math.sqrt(lim * lim - dmin * dmin) / Math.sqrt(vv); if (t1 <= 180) etas.push(Math.max(0, t1)); }
-        if (f === 1 && a === 0) { if (ts <= 0) R.classe = 'afasta'; else { R.passa = Math.round(Math.max(0, dmin - raio)); R.lado = compass(e + ue * ts, n + un * ts); } }
+        // chegada aqui: borda no ponto (passa em cima) ou maior aproximação (passa de lado a ≤15 km da borda)
+        const tc = dmin <= raio ? ts - Math.sqrt(raio * raio - dmin * dmin) / Math.sqrt(vv) : ts;
+        if (ts > 0 && dmin <= lim && tc <= 180) etas.push(Math.max(0, tc));
+        if (f === 1 && a === 0) {
+          if (ts <= 0) R.classe = 'afasta';
+          else if (ts > 180) R.classe = 'longe';
+          else { R.passa = Math.round(Math.max(0, dmin - raio)); R.lado = compass(e + ue * ts, n + un * ts); }
+        }
       }
       R.pVem = etas.length / 9;
       if (etas.length) { etas.sort((a, b) => a - b); R.eta = Math.round(quantil(etas, 0.5)); R.p10 = Math.round(quantil(etas, 0.1)); R.p90 = Math.round(quantil(etas, 0.9)); }
@@ -1260,6 +1271,7 @@ details.dobra2{margin-top:12px}
                      parado/passa/afasta com a borda a ≤50 km; "nenhum" = nenhum conta; "sem_rumo" = conta, mas sem vetor
        cresc_vem     núcleos vem + perto · cresc_vem_min = 1ª chegada (perto = 0) · cresc_vem_km = borda dele agora
        cresc_talvez  núcleos talvez · cresc_vai50 = passa + afasta a ≤50 km · cresc_parado50 = parados a ≤50 km
+                     (longe = chegaria perto só depois de 3 h: não entra no vai50; conta no cresc30_vem, como o parado)
        cresc30_vem   o cresc30 (mesma borda) sem os que passam de lado ou se afastam, mais os que vêm em ≤60 min de mais
                      longe: é o que a pNasceVem usa no lugar do cresc30. Sem vetor = cresc30. */
   const SINAIS_VEM = ['vem_fonte', 'cresc_rumo', 'cresc_vem', 'cresc_vem_min', 'cresc_vem_km', 'cresc_talvez', 'cresc_vai50', 'cresc_parado50', 'cresc30_vem'];
@@ -1443,7 +1455,7 @@ details.dobra2{margin-top:12px}
     return Math.round(1000 / (1 + Math.exp(-z))) / 1000;
   }
 
-  const API = { radar, satellite, sinais, SINAIS, SINAIS_VEM, pNasce, pNasceLog, pNasceVem, pNasceLogVem, rumo, rumoPrincipal, ventoGuia, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
+  const API = { radar, satellite, sinais, SINAIS, SINAIS_VEM, pNasce, pNasceLog, pNasceVem, pNasceLogVem, rumo, rumoPrincipal, ventoGuia, RUMO_V, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
     _c3: { chegadaTendencia, chegadaConjunto, taxaCelula, ganhoCel, W } }; // _c3: só para o teste da sombra C3
   G.Nowcast = API;
 })(globalThis);
@@ -1964,7 +1976,7 @@ function ventoSite() {
 }
 const comRumo = lista => Nowcast.rumo(lista || [], LOC.lat, LOC.lon, { N: S.radar, vento: ventoSite() });
 // hora em que a borda chega a 15 km (o núcleo está onde estava na imagem do satélite, t0)
-const rumoHora = (r, t0) => t0 + r.eta * 60000;
+const rumoHora = (r, t0) => t0 + r.eta * 60000; // r.eta = minuto da chegada aqui (borda no ponto ou maior aproximação)
 function rumoCurto(r, t0) {
   if (!r || !r.classe) return '—';
   if (r.classe === 'perto') return 'já está perto';
@@ -1972,6 +1984,7 @@ function rumoCurto(r, t0) {
   if (r.classe === 'talvez') return `talvez (${Math.round(r.pVem * 9)} de 9), ~${fmtT(rumoHora(r, t0))}`;
   if (r.classe === 'parado') return 'quase parada';
   if (r.classe === 'passa') return `passa a ${r.passa} km ao ${r.lado}`;
+  if (r.classe === 'longe') return 'longe (mais de 3 h)';
   return 'se afastando';
 }
 const rumoFonte = (r, vs) => !r || !r.fonte ? '' : r.fonte === 'radar' ? 'Deslocamento pelo movimento da chuva no radar' : `Deslocamento pelo vento médio entre ~1,5 e 9 km de altura (modelo ${vs && vs.modelo || 'GFS'}), porque não há chuva no radar da região para medir`;
@@ -2580,7 +2593,7 @@ function renderSat() {
     : pr.rumo.classe === 'vem' ? [rumoHora(pr.rumo, s.time) - Date.now() <= 60 * 60000 ? 't3' : 't2', `Nuvem em rápido desenvolvimento ${onde(pr)}, vindo para cá a ~${pr.rumo.spd} km/h: ${hora(pr.rumo)}. Se continuar crescendo, pode trazer pancada de chuva.`]
     : pr.rumo.classe === 'talvez' ? ['t2', `Nuvem em rápido desenvolvimento ${onde(pr)} pode passar perto daqui (em ${Math.round(pr.rumo.pVem * 9)} de 9 trajetórias possíveis), ${hora(pr.rumo)}.`]
     : pr.rumo.classe === 'parado' && pr.km <= 30 ? ['t2', `Nuvem em rápido desenvolvimento quase parada, ${onde(pr)}. Se crescer para os lados, pode dar pancada aqui.`]
-    : ['t1', `Nenhuma vem para cá. A mais próxima, ${onde(p1)}, ${p1.rumo.classe === 'passa' ? `passa a ${p1.rumo.passa} km ao ${NOME_DIR[p1.rumo.lado] || p1.rumo.lado}` : p1.rumo.classe === 'parado' ? 'está quase parada' : 'está se afastando'}.`];
+    : ['t1', `Nenhuma vem para cá. A mais próxima, ${onde(p1)}, ${p1.rumo.classe === 'passa' ? `passa a ${p1.rumo.passa} km ao ${NOME_DIR[p1.rumo.lado] || p1.rumo.lado}` : p1.rumo.classe === 'parado' ? 'está quase parada' : p1.rumo.classe === 'longe' ? 'levaria mais de 3 h para passar perto daqui' : 'está se afastando'}.`];
   const th = (t, x) => `<th>${t}<span class="exp">${x}</span></th>`;
   const fonte = pr && pr.rumo.fonte ? `<p class="mut xs" style="margin:4px 0 0">${esc(rumoFonte(pr.rumo, vs))}. Tempestade nova não anda só com o vento: vale melhor para a próxima hora.</p>` : '';
   const vemAqui = c => c.rumo.classe === 'vem' || c.rumo.classe === 'perto' || c.rumo.classe === 'talvez';
@@ -2831,7 +2844,7 @@ function placarSombra(N, C) {
   }
   const CR = NP.cresc_rumo;
   if (CR && CR.todas && Object.keys(CR.todas).length) {
-    const GN = { vem: 'Vinha para cá', perto: 'Já estava perto', talvez: 'Talvez viesse', parado: 'Quase parada a ≤50 km', vai: 'Passava de lado ou se afastava', nenhum: 'Nenhuma nuvem crescendo perto', sem_rumo: 'Sem dado de deslocamento' };
+    const GN = { vem: 'Vinha para cá', perto: 'Já estava perto', talvez: 'Talvez viesse', parado: 'Quase parada a ≤50 km', vai: 'Passava de lado ou se afastava', longe: 'Longe (mais de 3 h para passar perto)', nenhum: 'Nenhuma nuvem crescendo perto', sem_rumo: 'Sem dado de deslocamento' };
     const linhas = T => Object.keys(GN).filter(k => T && T[k]).map(k => { const m = T[k]; return `<tr${k === 'vem' ? ' class="wet"' : ''}><td>${GN[k]}</td><td>${pc(m.freq_1h)}</td><td>${pc(m.freq_2h)}</td><td>${f0(m.casos)}</td><td>${f0(m.dias)}</td></tr>`; }).join('');
     const tabR = (titulo, T) => !T || !Object.keys(T).length ? '' : `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b></p><div class="scroll"><table><thead><tr><th>Nuvem crescendo (satélite)</th><th>Choveu em 1 h</th><th>Em 2 h</th><th>Casos</th><th>Dias</th></tr></thead><tbody>${linhas(T)}</tbody></table></div>`;
     h += `<p class="mut xs" style="margin:14px 0 6px">Nuvem crescendo vindo para cá chove mais aqui do que a que passa de lado? Rodadas sem chuva no ponto, chuva conferida no radar (≥20 dBZ a ~2 km).</p>` + tabR('Sem aviso do radar (nenhuma chegada prevista em 2 h)', CR.sem_aviso) + tabR('Todas as rodadas', CR.todas);
@@ -3371,7 +3384,7 @@ function renderComo(C) { // C: estado e funções do app.js (que vivem num bloco
     <p>O satélite GOES-19 mede a temperatura do topo das nuvens (canal infravermelho 13). Quanto mais frio o topo, mais alta e forte a nuvem: −30 °C = nuvem já alta; −65 °C ou menos = tempestade profunda. <b>"Crescendo rápido"</b> = topo de −30 °C ou mais frio que esfriou 6 °C ou mais em 20 min. É uma nuvem subindo depressa, muitas vezes 10–30 min antes de a chuva aparecer forte no radar.</p>
     <ul class="sm"><li><b>Pela NASA (GIBS):</b> o site lê as cores da imagem e converte em °C pela tabela oficial. Imagem a cada 10 min, ~30 min de atraso.</li>
     <li><b>Pelo robô:</b> baixa o dado original direto da NOAA, com menos atraso (~10–15 min) quando o agendamento do GitHub funciona.</li></ul>
-    <p><b>Vem para cá?</b> Para cada nuvem crescendo, o site estima para onde ela anda: pelo movimento da chuva no radar naquele lugar (o mesmo campo que move a chuva da previsão das próximas horas) ou, sem chuva no radar da região, pelo vento médio entre 850 e 300 hPa (~1,5 a 9 km de altura) do modelo GFS, que é o vento que carrega a tempestade comum. São 9 trajetórias (velocidade ×0,85, ×1 e ×1,15; direção −15°, 0 e +15°). <b>Vem</b> = 5 ou mais delas passam com a borda da nuvem a até 15 km daqui em até 3 h; a hora é a mediana dessas, contada da imagem do satélite. <b>Talvez</b> = 1 a 4. <b>Passa a X km</b> = nenhuma passa, mas ela ainda se aproxima; <b>se afastando</b> = já passou do ponto mais perto; <b>quase parada</b> = anda menos de 5 km/h (aí vale só a distância). O quadro, o aviso no celular e o mapa (círculo vazado com o caminho de 1 h tracejado; rosa = vem ou talvez) usam isso.</p>
+    <p><b>Vem para cá?</b> Para cada nuvem crescendo, o site estima para onde ela anda: pelo movimento da chuva no radar naquele lugar (o mesmo campo que move a chuva da previsão das próximas horas) ou, sem chuva no radar da região, pelo vento médio entre 850 e 300 hPa (~1,5 a 9 km de altura) do modelo GFS, que é o vento que carrega a tempestade comum. São 9 trajetórias (velocidade ×0,85, ×1 e ×1,15; direção −15°, 0 e +15°). <b>Vem</b> = 5 ou mais delas passam com a borda da nuvem a até 15 km daqui e chegam em até 3 h; a hora é a mediana da chegada aqui (quando a borda fica sobre você ou, se passa de lado, quando fica mais perto), contada da imagem do satélite. <b>Talvez</b> = 1 a 4. <b>Passa a X km</b> = nenhuma passa, ela passa de lado; <b>longe</b> = só chegaria perto depois de 3 h; <b>se afastando</b> = já passou do ponto mais perto; <b>quase parada</b> = anda menos de 5 km/h (aí vale só a distância). O quadro, o aviso no celular e o mapa (círculo vazado com o caminho de 1 h tracejado; rosa = vem ou talvez) usam isso.</p>
     ${comoAgora('Agora', `<p class="sm">${s ? `NASA: imagem das ${fmtT(s.time)} (${s.age} min), topo sobre você ${Number.isFinite(s.here) ? f0(s.here) + ' °C' : 'sem nuvem fria'}, ${s.cooling.length} núcleo(s) crescendo.` : 'Imagem da NASA indisponível.'} ${ps ? `Robô: imagem das ${fmtT(ps.t)} (${Math.round((Date.now() - ps.t) / 60000)} min).` : 'Robô: sem imagem.'}</p>`)}
     ${comoConf('media', `Bom sinal de alerta antecipado. Mas nuvem alta e fina (cirro) também é fria e pode enganar, e o satélite vê o topo, não a chuva embaixo. O rumo vale melhor para a próxima hora: tempestade nova não anda só com o vento (células novas nascem de um lado, e o conjunto pode andar diferente da primeira nuvem), e uma nuvem que "passa a 25 km" ainda pode trazer vento e chuva. ${(() => { const R = S.placar && S.placar.nowcast && S.placar.nowcast.cresc_rumo, a = R && R.sem_aviso; return a && a.vem && a.vem.casos ? `No placar (sem aviso do radar, chuva em até 2 h): quando vinha para cá, choveu em ${pct(a.vem.freq_2h)} (${a.vem.casos} casos); quando passava de lado ou se afastava, em ${a.vai && a.vai.casos ? pct(a.vai.freq_2h) + ` (${a.vai.casos} casos)` : '— (sem casos)'}.` : 'O robô grava o rumo desde 06/12/2026 e o placar vai dizer quanto chove quando a nuvem vem e quando passa de lado.'; })()}`)}`]);
 

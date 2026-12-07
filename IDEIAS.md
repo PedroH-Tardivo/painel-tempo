@@ -5,6 +5,37 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 07/12/2026 — Revisão do "vem para cá" (commit 326d94d): tem erro de cálculo?
+
+**Pergunta:** "vê se tem algum erro de cálculo, alguma coisa assim, tão preciso. Só analisa."
+
+**Erros de verdade (mudam o que o site diz):**
+1. **O horário sai cedo demais, ~20–30 min.** A hora mostrada é quando a borda da nuvem chega a **15 km** daqui (o limiar de "passa por aqui"), não quando chega aqui. Teste (núcleo de 100 km², 30 km/h, vindo de oeste): a 40 km, mostra 42 min, mas a borda chega aqui em 69 e o centro passa em 80; a 30 km, 20 × 49 × 60. Os 15 km servem para decidir "vem ou não vem"; a hora deveria ser a da maior aproximação (como nas células do radar) ou a da borda chegando. Afeta também `cresc_vem_min` e o "vem em ≤60 min" do `cresc30_vem` (gravados).
+2. **"Passa a 0 km" quando a nuvem vem, mas devagar.** Se o caminho passa em cima, mas a chegada é depois de 3 h, a classe vira `passa` com a distância do ponto mais perto lá no futuro: núcleo a 100 km a 15 km/h → "passa a 0 km ao N". Deveria ser algo como "vem, mas só depois de 3 h" (uma nuvem crescendo dura ~1 h; na prática, "longe").
+
+**Desvios sistemáticos (todos na mesma direção: hora cedo):**
+3. **Paralaxe do satélite:** daqui o GOES-19 vê com ~38° de inclinação; o topo de uma nuvem a 8–12 km aparece **6–9 km deslocado para o sudeste** (para longe do satélite). Nem o site nem o robô corrigem. Para chuva vindo de oeste/noroeste (o comum aqui), a nuvem está mais longe do que parece: mais ~10–15 min a 30 km/h.
+4. **Hora da imagem:** a hora do satélite é o **início** da varredura do disco inteiro; o Sul do Brasil é varrido alguns minutos depois. Mais ~5 min.
+5. **Vento reserva rápido demais:** a média simples de 850/700/500/300 hPa pesa o vento de 300 hPa (perto da corrente de jato). No único teste, deu **53 km/h**, contra **33 km/h** do radar na mesma hora (+60%); os 9 cenários (±15%) não cobrem isso. Só vale quando não há chuva no radar da região, mas aí a hora sai ~40% cedo. Opções: 850–500 hPa, média ponderada pela pressão, ou fator ~0,7, decidido com dado (gravar os dois vetores quando houver radar).
+
+Somando 1 + 3 + 4, a hora do "vem para cá" tende a sair **~35–50 min antes** da chuva de verdade chegar aqui, e a cor vermelha ("em até 1 h") aparece cedo demais.
+
+**Pontos fracos menores:**
+6. **Satélite velho não é barrado no robô:** `sinais` calcula o rumo (e o `cresc30`, que já era assim) mesmo com o `satelite.json` de horas atrás; o placar `cresc_rumo` não filtra por `sat_idade`. Quando o robô de produtos atrasa, entram posições velhas.
+7. **Placar fraco para citar no site:** 30 casos em 3 dias, com rodadas de 30 em 30 min em 39 pontos, saem de uma ou duas tardes de temporal (casos muito ligados entre si). É a mesma régua do "talvez", mas para uma frase com porcentagem vale exigir mais (ex.: ≥10 começos de chuva distintos).
+8. **Só as 8 nuvens mais perto** entram na lista do satélite da NASA (`cooling.slice(0, 8)`): uma nuvem a 140 km vindo rápido some se houver 8 mais perto. E o quadrado de busca vai a ~210 km nos cantos (o texto diz 150).
+9. **Um vetor só, reta, 9 cenários:** o rumo não usa a discordância entre os 4 campos de movimento do radar (os 36 cenários da chuva usam) e anda em linha reta por até 3 h.
+10. `talvez` com 1 de 9 (11%) já pinta a linha de rosa: agressivo.
+11. `difere` em `nasce.*.vem` conta só a regra, não a logística.
+
+**O que está certo (conferido):** conversão do vetor do radar (px/min, y para o sul → km/min para leste/norte, `kmpx` do Mercator), conta da maior aproximação e da entrada no círculo, direção do vento ("de onde vem" → u, v), unidades (m/s ×3,6 no site, km/h no robô), giro dos cenários, a conta do placar (janelas a partir da emissão, sem chuva no ponto, `sem_aviso` = sem chegada em 2 h) e a variante da C2 (só muda o último ramo).
+
+**Veredito:** o "vem / não vem" está bom; **o horário está enviesado para cedo** e deve ser corrigido antes de o placar começar a julgar. Prioridade: 1 e 2 (erros), depois 3 (paralaxe), 5 (vento reserva) e 6 (idade do satélite). Não mexido no código: o Pedro pediu só a análise.
+
+**Corrigido em 07/12 (o Pedro pediu "sim, corrige"): itens 1 e 2 ✅.** A hora agora é a da chegada aqui (borda sobre o ponto quando o centro passa a ≤ raio dele; senão, a maior aproximação), e só conta "vem/talvez" se essa chegada é em até 3 h. Nova classe `longe` (ponto mais perto do caminho a mais de 3 h) no lugar do "passa a 0 km"; `passa` agora é sempre >15 km. Mesmos testes: 30 km → 57 min (borda chega em 49; a mediana dos 9 cenários fica um pouco depois porque ×0,85 atrasa mais do que ×1,15 adianta), 40 km → 77 (69), 60 km → 116 (109). No céu de 07/12 00h: nuvem a 48 km O a 29 km/h → "vem ~01:20" (a conta antiga diria ~00:52). Robô grava `rumo_v` = 2 (arquivo `_N` novo) e o placar só usa a versão atual. **Continuam pendentes** 3 (paralaxe), 4 (hora da varredura), 5 (vento reserva), 6 (idade do satélite) e os menores.
+
+---
+
 ## 06/12/2026 — "A nuvem que tá crescendo tá vindo pra cá ou não?" ✅ (feito em 06/12, a pedido do Pedro)
 
 **Pergunta:** o site mostra as nuvens crescendo (satélite), mas não diz se elas vêm na nossa direção. Se cresce e não vem, "e daí?".
