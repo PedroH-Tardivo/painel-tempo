@@ -5,6 +5,31 @@ Mais novo em cima. Quando uma ideia for feita, marcar ✅ e apontar o commit.
 
 ---
 
+## 06/12/2026 — "A nuvem que tá crescendo tá vindo pra cá ou não?" ✅ (feito em 06/12, a pedido do Pedro)
+
+**Pergunta:** o site mostra as nuvens crescendo (satélite), mas não diz se elas vêm na nossa direção. Se cresce e não vem, "e daí?".
+
+**Análise:** ele tem razão, e o próprio site admite: o quadro do satélite diz "O impacto depende do deslocamento" e para por aí. Hoje, em todo lugar, a nuvem crescendo é medida **só pela distância**, sem direção:
+- quadro do satélite (`renderSat`: verde/amarelo/vermelho só por km), tabela de núcleos (sem coluna "indo para"), linha do "Agora em detalhe" (`app.js` ~498), parágrafo do robô;
+- notificação "Tempestade se formando perto" (`app.js` ~1117) dispara para qualquer núcleo a ≤40 km, mesmo indo embora;
+- **e a regra da C2 (`Nowcast.pNasce`)**: núcleo esfriando a ≤30 km sobe a chance para 60% sem olhar se ele vem para cá ou vai embora. É o mesmo defeito, só que num número.
+
+As **células do radar** já fazem isso certo (coluna "Indo para" e "Chega?": ponto de maior aproximação ≤15 km em ≤3 h → horário; senão "passa a X km" ou "se afastando"). Dá para fazer igual com os núcleos do satélite, sem baixar nada:
+1. **Para onde ele anda:** o campo de movimento do radar no lugar do núcleo (o mesmo `campo` que move a chuva; já é regularizado pelo vetor da região, então funciona mesmo onde ainda não tem eco). Sem chuva no radar da região (o caso típico de tarde de verão, céu limpo e as primeiras torres subindo), usar o **vento médio de 850–300 hPa** da sondagem que o site já baixa (é o vento que "carrega" a tempestade comum; o Bunkers LM já está lá para supercélula).
+2. **Vem ou não vem:** a mesma conta das células (aproximação ≤15 km em ≤3 h), com os mesmos 9 cenários de velocidade ×0,85/1/1,15 e direção ±15° → "vem para cá, por volta das 16h" / "passa a 25 km ao sul" / "está se afastando" / "quase parado" (<5 km/h: aí vale só a distância).
+3. **Onde mostra:** frase do quadro do satélite e cor pelo que **vem** (não pela distância), coluna nova na tabela, notificação só para o que vem ou está parado perto, e marcar no mapa com uma setinha.
+
+**Cuidados (por que não é 100%):**
+- Tempestade nova **não anda só com o vento**: as células filhas nascem de um lado (no Sul do Brasil, muitas vezes do lado de onde vem o ar úmido, norte/noroeste), então o "sistema" pode andar diferente da nuvem. Na primeira hora, a nuvem isolada anda praticamente com o vento médio; depois, menos.
+- O núcleo só é "crescendo" por 20–30 min; depois vira célula no radar, e aí a tabela de células já cuida dele.
+- "Passa a 25 km" ainda pode dar chuva aqui (a bigorna e a frente de rajada se espalham). Por isso é "vem / passa perto / vai embora", não sim ou não.
+
+**Veredito:** **vale, e é barato** (só conta, nenhum dado novo, nenhum tile a mais). É a diferença entre "tem uma nuvem crescendo a 40 km" (que não ajuda) e "tem uma nuvem crescendo a 40 km vindo para cá, deve chegar por volta das 16h" (que ajuda). Para fazer direito, como as outras frentes: (a) site mostra; (b) o robô grava nos sinais `cresc_vem30/50` (núcleos que vêm) e o horário previsto; (c) a C2 ganha uma versão em sombra que só conta núcleo que vem, e o placar diz se acerta mais que a de hoje. Esperando o Pedro dizer se quer.
+
+**Feito (06/12, ele pediu "sim, implementa"):** `Nowcast.rumo` (site e robô), quadro do satélite com veredito pelo rumo e colunas "Indo para" / "Vem para cá?", frase no "Agora em detalhe", aviso do celular só para o que vem, círculos com caminho de 1 h no mapa. Robô grava `SINAIS_VEM` + `p_nasce_vem`/`p_nasce_lg_vem` (sombra); placar em `nowcast.cresc_rumo` (quanto chove quando vem × quando passa de lado) e `nowcast.nasce.*.vem`. Primeira rodada local (06/12 ~22h): 39 pontos, dos que tinham nuvem crescendo perto, 4 "perto", 5 "vem", 7 "talvez", 8 passando de lado ou se afastando; em 4 pontos a C2 logística baixou (nuvem perto, mas indo embora) e em 2 subiu (nuvem vindo de mais longe). Só com o placar de vários dias de convecção dá para dizer se "vem" chove mesmo mais.
+
+---
+
 ## 05/12/2026 — C3: tendência das células nos cenários, em sombra
 
 **O que foi feito:** duas chegadas a mais, nos mesmos 36 cenários da atual (só muda o dBZ lido em cada passo): `cel` (célula ≥40 dBZ crescendo/enfraquecendo ganha/perde até 3 dBZ/10 min, taxa caindo pela metade a cada 30 min, só na célula e a ≤2 px dela) e `dec` (eco <35 dBZ perde 1 dBZ/10 min, para comparar). Robô grava `eta_cel*`/`eta_dec*`; o placar confere em `nowcast.sombra.c3`, pareado, e à parte nas rodadas em que os cenários passam por célula com tendência. Método no `CLAUDE.md`.

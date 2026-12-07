@@ -17,7 +17,8 @@
     const tx0 = Math.floor(gx / 256) - 1, ty0 = Math.floor(gy / 256) - 1;
     const kmpx = 40075 * Math.cos(lr) / (NT * 256);
     const toLL = (x, y) => { const X = tx0 * 256 + x, Y = ty0 * 256 + y; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / (NT * 256)))) / RAD, X / (NT * 256) * 360 - 180]; };
-    return { tx0, ty0, cx: gx - tx0 * 256, cy: gy - ty0 * 256, kmpx, toLL };
+    const toXY = (la, lo) => { const r = la * RAD; return [(lo + 180) / 360 * NT * 256 - tx0 * 256, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * NT * 256 - ty0 * 256]; };
+    return { tx0, ty0, cx: gx - tx0 * 256, cy: gy - ty0 * 256, kmpx, toLL, toXY };
   }
 
   function loadImg(url) {
@@ -380,7 +381,7 @@
       series, obs, acc1: acc(60), acc2: acc(120), raining, eta, etaEns, nMov: mvs.length, end, fimEns, cen, dir, origem, forma, desde: raining ? chuvaDesde(obs) : null, near, max50, cells: cl, future: fut, arrows,
       accNext: series.reduce((s, x, i) => i && x.rate != null ? s + (x.rate + (series[i - 1].rate ?? 0)) / 2 * 5 / 60 : s, 0),
       // só para Nowcast.sinais (robô): todas as células e o quadro de ~30 min atrás (25–35 min), já baixados
-      aux: { cells: clAll, ant30: pick(30), vel: gv || null }, sombra
+      aux: { cells: clAll, ant30: pick(30), vel: gv || null, campo: mv || null }, sombra
     };
   }
 
@@ -485,6 +486,67 @@
     return { cel, dec: resumoCheg(chegadaConjunto(scD)) };
   }
 
+  /* ------------------- RUMO DAS NUVENS CRESCENDO ("vem para cá?") -------------------
+     Para cada núcleo de nuvem crescendo do satélite ({ lat, lon, areaKm2 ou area_km2 }), para onde ele anda e se passa
+     por aqui (lat, lon). Vetor, nesta ordem:
+       radar  o campo de movimento do radar no lugar do núcleo (N.aux.campo, o mesmo que move a chuva; onde ainda não
+              há eco ele vale o vetor da região, porque os blocos sem eco pegam o vetor global);
+       vento  sem chuva no radar da região (sem campo): o vento médio de 850, 700, 500 e 300 hPa (o vento que "carrega"
+              a tempestade comum; ventoGuia), { ve, vn } em km/h para leste e para o norte.
+     9 cenários, como os do radar: velocidade ×0,85/1/1,15 × direção −15°/0/+15°. Em cada um, o núcleo "passa por aqui"
+     quando a borda dele (centro − raio de um círculo de mesma área, até 15 km) chega a ≤15 km do ponto em até 3 h; o
+     minuto é o da entrada nesse círculo. Classes:
+       perto   a borda já está a ≤15 km
+       parado  anda < 5 km/h (vale só a distância)
+       vem     ≥5 dos 9 cenários passam por aqui; eta = mediana do minuto dos que passam (faixa p10–p90)
+       talvez  1 a 4 dos 9
+       passa   nenhum, mas ainda se aproxima: passa a `passa` km (borda) ao `lado` (direção daqui até o ponto de
+               maior aproximação, no cenário do meio)
+       afasta  já está se afastando (cenário do meio)
+     Limites conhecidos: tempestade nova não anda só com o vento (células novas nascem de um lado, e o conjunto anda
+     diferente da 1ª nuvem); vale bem na 1ª hora. "Passa a 25 km" ainda pode trazer vento e chuva da bigorna. */
+  const RUMO_LIM = 15, RUMO_PARADO = 5, RUMO_ORDEM = ['perto', 'vem', 'talvez', 'parado', 'passa', 'afasta'];
+  // vento médio (u, v) de pares [velocidade, direção de onde vem (graus)]; mesma unidade da entrada
+  function ventoGuia(pares) {
+    const ok = (pares || []).filter(p => p && Number.isFinite(p[0]) && Number.isFinite(p[1])); if (ok.length < 3) return null;
+    let ve = 0, vn = 0; for (const [s, d] of ok) { ve -= s * Math.sin(d * RAD); vn -= s * Math.cos(d * RAD); }
+    return { ve: ve / ok.length, vn: vn / ok.length };
+  }
+  function rumo(nucleos, lat, lon, o) {
+    o = o || {}; const N = o.N, mv = N && N.mv && N.aux && N.aux.campo, g = N && N.g, vg = o.vento;
+    const ky = 110.57, kx = 111.32 * Math.cos(lat * RAD);
+    return (nucleos || []).map(c => {
+      const area = c.areaKm2 ?? c.area_km2 ?? 0, raio = Math.min(RUMO_LIM, Math.sqrt(area / Math.PI)), lim = RUMO_LIM + raio;
+      const e = (c.lon - lon) * kx, n = (c.lat - lat) * ky, dist = Math.hypot(e, n), borda = Math.max(0, dist - raio);
+      let ve = null, vn = null, fonte = null; // km/min
+      if (mv && g) { const [x, y] = g.toXY(c.lat, c.lon), v = mv.vAt(x, y); ve = v[0] * g.kmpx; vn = -v[1] * g.kmpx; fonte = 'radar'; }
+      else if (vg && Number.isFinite(vg.ve) && Number.isFinite(vg.vn)) { ve = vg.ve / 60; vn = vg.vn / 60; fonte = 'vento'; }
+      const R = { km: Math.round(borda), fonte, classe: null, spd: null, to: null, eta: null, p10: null, p90: null, pVem: null, passa: null, lado: null, track: null };
+      if (borda <= RUMO_LIM) R.classe = 'perto';
+      if (fonte == null) return { ...c, rumo: R };
+      const spd = Math.hypot(ve, vn) * 60; R.spd = Math.round(spd); R.to = spd > 0.1 ? compass(ve, vn) : null;
+      R.track = [c.lat + vn * 60 / ky, c.lon + ve * 60 / kx]; // onde estaria em 60 min
+      if (R.classe) return { ...c, rumo: R };
+      if (spd < RUMO_PARADO) { R.classe = 'parado'; return { ...c, rumo: R }; }
+      const etas = [];
+      for (const f of [0.85, 1, 1.15]) for (const a of [-15, 0, 15]) {
+        const cs = Math.cos(a * RAD), sn = Math.sin(a * RAD), ue = (ve * cs - vn * sn) * f, un = (ve * sn + vn * cs) * f; // gira a no sentido anti-horário
+        const vv = ue * ue + un * un, ts = -(e * ue + n * un) / vv, dmin = Math.hypot(e + ue * ts, n + un * ts);
+        if (ts > 0 && dmin <= lim) { const t1 = ts - Math.sqrt(lim * lim - dmin * dmin) / Math.sqrt(vv); if (t1 <= 180) etas.push(Math.max(0, t1)); }
+        if (f === 1 && a === 0) { if (ts <= 0) R.classe = 'afasta'; else { R.passa = Math.round(Math.max(0, dmin - raio)); R.lado = compass(e + ue * ts, n + un * ts); } }
+      }
+      R.pVem = etas.length / 9;
+      if (etas.length) { etas.sort((a, b) => a - b); R.eta = Math.round(quantil(etas, 0.5)); R.p10 = Math.round(quantil(etas, 0.1)); R.p90 = Math.round(quantil(etas, 0.9)); }
+      R.classe = etas.length >= 5 ? 'vem' : etas.length ? 'talvez' : R.classe || 'passa';
+      return { ...c, rumo: R };
+    });
+  }
+  // o núcleo que mais importa para cá: classe pela RUMO_ORDEM (núcleo sem vetor fica no fim), depois a chegada e a distância
+  function rumoPrincipal(lista) {
+    const ord = c => { const k = RUMO_ORDEM.indexOf(c.rumo && c.rumo.classe); return k < 0 ? 9 : k; };
+    return (lista || []).slice().sort((a, b) => ord(a) - ord(b) || (a.rumo.eta ?? 1e9) - (b.rumo.eta ?? 1e9) || a.rumo.km - b.rumo.km)[0] || null;
+  }
+
   /* ------------------- SINAIS DE CHUVA NASCENDO (só leitura) -------------------
      Para o robô gravar no nowcast/*.csv o que pode avisar de chuva que o radar ainda não mostra vindo (Fase 2 do
      PLANO, frente C1). Não muda nada do que o site mostra; não baixa nada (usa os quadros de Nowcast.radar).
@@ -520,11 +582,21 @@
     'sat_idade', 'cresc30', 'cresc50', 'cresc_topo', 'cresc_esfriou', 'cresc_lim', 'frio30', 'frio50', 'topo_min30', 'topo_min50',
     'raios_idade', 'raios30', 'raios50', 'raios_r10', 'raios_a10', 'raios_salto',
     'eco_fraco20', 'eco_chuva20', 'eco_dfraco', 'eco_dchuva'];
+  /* Rumo das nuvens crescendo (rumo acima; colunas à parte, no fim do nowcast/*.csv, desde 06/12/2026). Núcleos de
+     `crescendo_pontos` a ≤100 km do ponto; o vetor é o do site (campo do radar; sem ele, o.vento = ventoGuia).
+       vem_fonte     radar | vento | vazio (sem vetor: nada de rumo)
+       cresc_rumo    a classe do núcleo que mais importa (rumoPrincipal) entre os que contam: perto, vem, talvez, ou
+                     parado/passa/afasta com a borda a ≤50 km; "nenhum" = nenhum conta; "sem_rumo" = conta, mas sem vetor
+       cresc_vem     núcleos vem + perto · cresc_vem_min = 1ª chegada (perto = 0) · cresc_vem_km = borda dele agora
+       cresc_talvez  núcleos talvez · cresc_vai50 = passa + afasta a ≤50 km · cresc_parado50 = parados a ≤50 km
+       cresc30_vem   o cresc30 (mesma borda) sem os que passam de lado ou se afastam, mais os que vêm em ≤60 min de mais
+                     longe: é o que a pNasceVem usa no lugar do cresc30. Sem vetor = cresc30. */
+  const SINAIS_VEM = ['vem_fonte', 'cresc_rumo', 'cresc_vem', 'cresc_vem_min', 'cresc_vem_km', 'cresc_talvez', 'cresc_vai50', 'cresc_parado50', 'cresc30_vem'];
   const kmLL = (a, b, c, d) => 6371 * Math.hypot((d - b) * RAD * Math.cos((a + c) / 2 * RAD), (c - a) * RAD);
   const arred = (v, k) => v == null || !Number.isFinite(v) ? null : Math.round(v * k) / k;
   function sinais(N, o) {
     o = o || {}; const agora = o.agora || Date.now(), S = {};
-    SINAIS.forEach(k => { S[k] = null; });
+    SINAIS.concat(SINAIS_VEM).forEach(k => { S[k] = null; });
     if (!N || !N.g) return S;
     const g = N.g, ll = g.toLL(g.cx, g.cy), lat = ll[0], lon = ll[1];
     // movimento: de onde vem (vetor em px/min; x para leste, y para o sul) e distância até a chuva que vem
@@ -552,6 +624,19 @@
         S.cresc30 = cr.filter(x => x.d <= 30).length; const c50 = cr.filter(x => x.d <= 50); S.cresc50 = c50.length;
         if (c50.length) { S.cresc_topo = Math.min.apply(null, c50.map(x => x.it.topo)); S.cresc_esfriou = Math.max.apply(null, c50.map(x => x.it.esfriou)); }
         S.cresc_lim = todos || L.length < 200 ? 0 : Math.max.apply(null, L.map(it => it.topo));
+        // rumo: para onde cada núcleo anda e se passa por aqui
+        S.vem_fonte = N.mv && N.aux && N.aux.campo ? 'radar' : o.vento ? 'vento' : null;
+        const rv = rumo(L.filter(it => kmLL(lat, lon, it.lat, it.lon) <= 100), lat, lon, { N, vento: o.vento });
+        const cls = k => rv.filter(c => c.rumo.classe === k), v = cls('vem'), pt = cls('perto');
+        S.cresc_vem = v.length + pt.length; S.cresc_talvez = cls('talvez').length;
+        S.cresc_vai50 = rv.filter(c => (c.rumo.classe === 'passa' || c.rumo.classe === 'afasta') && c.rumo.km <= 50).length;
+        S.cresc_parado50 = rv.filter(c => c.rumo.classe === 'parado' && c.rumo.km <= 50).length;
+        const p1 = pt.length ? pt.sort((a, b) => a.rumo.km - b.rumo.km)[0] : v.sort((a, b) => a.rumo.eta - b.rumo.eta)[0];
+        if (p1) { S.cresc_vem_min = p1.rumo.classe === 'perto' ? 0 : p1.rumo.eta; S.cresc_vem_km = p1.rumo.km; }
+        const contam = rv.filter(c => ['perto', 'vem', 'talvez'].includes(c.rumo.classe) || c.rumo.km <= 50);
+        const pr = rumoPrincipal(contam);
+        S.cresc_rumo = !pr ? 'nenhum' : pr.rumo.classe || 'sem_rumo';
+        S.cresc30_vem = S.vem_fonte == null ? S.cresc30 : rv.filter(c => (borda(c) <= 30 && c.rumo.classe !== 'passa' && c.rumo.classe !== 'afasta') || (c.rumo.classe === 'vem' && c.rumo.eta <= 60)).length;
       }
       if (Array.isArray(sat.topos_frios)) { const fr = sat.topos_frios.map(borda); S.frio30 = fr.filter(d => d <= 30).length; S.frio50 = fr.filter(d => d <= 50).length; }
       const tp = o.topo; // temp.png (mesma caixa): só com o ponto dentro dela, senão o disco sai da imagem
@@ -671,13 +756,23 @@
     if (!((S.eco_dfraco || 0) > 0.05 || (S.eco_dchuva || 0) > 0)) return 0.25;
     return (S.cresc30 || 0) > 0 ? 0.60 : 0.33; // cresc30 vazio (fora da caixa do satélite) = 0
   }
+  /* Variante em sombra (06/12/2026): igual à pNasce, mas a nuvem crescendo só conta se não estiver passando de lado nem
+     indo embora (cresc30_vem no lugar do cresc30; ver SINAIS_VEM). Sem vetor, é igual à pNasce. */
+  function pNasceVem(S, nc) {
+    const p = pNasce(S, nc); if (p == null || S.cresc30_vem == null) return p;
+    return p >= 0.33 ? ((S.cresc30_vem || 0) > 0 ? 0.60 : 0.33) : p;
+  }
+  function pNasceLogVem(S, nc) {
+    if (S && S.cresc30_vem == null) return pNasceLog(S, nc);
+    return pNasceLog(S && { ...S, cresc30: S.cresc30_vem }, nc);
+  }
   function pNasceLog(S, nc) {
     if (!semAviso(S, nc)) return null;
     const z = -2.32 + 2.95 * S.eco_fraco20 + 0.90 * S.eco_chuva20 + 0.28 * Math.min(3, S.cresc30 || 0);
     return Math.round(1000 / (1 + Math.exp(-z))) / 1000;
   }
 
-  const API = { radar, satellite, sinais, SINAIS, pNasce, pNasceLog, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
+  const API = { radar, satellite, sinais, SINAIS, SINAIS_VEM, pNasce, pNasceLog, pNasceVem, pNasceLogVem, rumo, rumoPrincipal, ventoGuia, rate, UB, compass, forca, FORCAS, satUrl, irTiles, geoTiles, irPalette, geom,
     _c3: { chegadaTendencia, chegadaConjunto, taxaCelula, ganhoCel, W } }; // _c3: só para o teste da sombra C3
   G.Nowcast = API;
 })(globalThis);

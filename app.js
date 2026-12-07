@@ -104,6 +104,34 @@ const dirTo = (a, b, c, d) => { const R = Math.PI / 180, e = (d - b) * Math.cos(
    quadro de 20 min antes parece "quente" e toda nuvem fria vira "crescendo rápido" (esfriou 100 °C ou mais). Um topo
    de verdade não esfria mais de ~30 °C em 20 min: núcleos acima de 40 °C são descartados aqui (a correção de raiz
    — tratar o quadro preto como sem dado — é no nowcast.js). */
+/* Rumo das nuvens crescendo (Nowcast.rumo): para onde cada núcleo anda e se passa por aqui. Vetor = movimento da chuva no
+   radar; sem chuva no radar da região, o vento médio de 850/700/500/300 hPa do GFS (o mesmo pedido da sondagem). */
+const NOME_DIR = { N: 'norte', NE: 'nordeste', L: 'leste', SE: 'sudeste', S: 'sul', SO: 'sudoeste', O: 'oeste', NO: 'noroeste' };
+function ventoSite() {
+  const L = S.cacheLev.gfs || S.cacheLev.ecmwf; if (!L || !L.T || !L.T.length) return null;
+  let i = 0; for (let k = 1; k < L.T.length; k++) if (Math.abs(L.T[k] - Date.now()) < Math.abs(L.T[i] - Date.now())) i = k;
+  const v = Nowcast.ventoGuia([850, 700, 500, 300].map(p => [(L.h['wind_speed_' + p + 'hPa'] || [])[i] * 3.6, (L.h['wind_direction_' + p + 'hPa'] || [])[i]]));
+  return v && { ...v, modelo: L === S.cacheLev.gfs ? 'GFS' : 'ECMWF' };
+}
+const comRumo = lista => Nowcast.rumo(lista || [], LOC.lat, LOC.lon, { N: S.radar, vento: ventoSite() });
+// hora em que a borda chega a 15 km (o núcleo está onde estava na imagem do satélite, t0)
+const rumoHora = (r, t0) => t0 + r.eta * 60000;
+function rumoCurto(r, t0) {
+  if (!r || !r.classe) return '—';
+  if (r.classe === 'perto') return 'já está perto';
+  if (r.classe === 'vem') return rumoHora(r, t0) <= Date.now() ? 'vem: deve estar chegando' : `vem: ~${fmtT(rumoHora(r, t0))}`;
+  if (r.classe === 'talvez') return `talvez (${Math.round(r.pVem * 9)} de 9), ~${fmtT(rumoHora(r, t0))}`;
+  if (r.classe === 'parado') return 'quase parada';
+  if (r.classe === 'passa') return `passa a ${r.passa} km ao ${r.lado}`;
+  return 'se afastando';
+}
+const rumoFonte = (r, vs) => !r || !r.fonte ? '' : r.fonte === 'radar' ? 'Deslocamento pelo movimento da chuva no radar' : `Deslocamento pelo vento médio entre ~1,5 e 9 km de altura (modelo ${vs && vs.modelo || 'GFS'}), porque não há chuva no radar da região para medir`;
+// frequência conferida no placar (nowcast.cresc_rumo), só com ≥30 casos em ≥3 dias
+function rumoPlacar(classe) {
+  const R = S.placar && S.placar.nowcast && S.placar.nowcast.cresc_rumo, k = classe === 'passa' || classe === 'afasta' ? 'vai' : classe;
+  const m = R && R.sem_aviso && R.sem_aviso[k];
+  return m && m.casos >= 30 && m.dias >= 3 && m.freq_2h != null ? m : null;
+}
 const satLimpo = s => { if (s && s.cooling) { const n = s.cooling.length; s.cooling = s.cooling.filter(c => c.dbt <= 40); s.descartados = n - s.cooling.length; } return s; };
 const cache = (k, ttlMs, fn) => async () => { try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.t < ttlMs) return c.v; } catch (e) {} const v = await fn(); try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), v })); } catch (e) {} return v; };
 
@@ -495,7 +523,10 @@ function renderHero() {
     const inc = (N.cells || []).filter(c => c.eta != null); if (inc.length) { const c = inc[0]; L.push(`Célula de ${c.dbz} dBZ (${c.trend || 'tendência indefinida'}) a ${c.km} km chega por volta das ${fmtT(N.time + c.eta * 60000)}.`); }
     if (N.acc1 >= .2) L.push(`Choveu ~${f1(N.acc1)} mm na última hora (estimativa do radar).`);
   }
-  if (sat && sat.cooling.length && sat.cooling[0].km <= 80) { const c = sat.cooling[0]; L.push(`Satélite: nuvem crescendo rápido a ${c.km} km para o ${c.dir} (topo ${c.bt} °C, esfriou ${c.dbt} °C em 20 min).`); }
+  if (sat && sat.cooling.length) {
+    const c = Nowcast.rumoPrincipal(comRumo(sat.cooling).filter(c => c.km <= 80 || ['vem', 'talvez'].includes(c.rumo.classe)));
+    if (c) L.push(`Satélite: nuvem crescendo rápido a ${c.km} km para o ${c.dir} (topo ${c.bt} °C, esfriou ${c.dbt} °C em 20 min)` + (c.rumo.classe ? `; ${c.rumo.to && c.rumo.classe !== 'perto' ? `anda para ${c.rumo.to} a ~${c.rumo.spd} km/h, ` : ''}${rumoCurto(c.rumo, sat.time)}.` : '; sem dado de deslocamento.'));
+  }
   if (S.verif && N && N.raining) { const miss = S.verif.rows.filter(r => r.verdict === 'não viu a chuva').map(r => r.label); if (miss.length >= 3) L.push(`Modelos que não previram esta chuva: ${miss.join(', ')}. Para as próximas 1–2h, vale o radar.`); }
   if (B) L.push(`Próximas 3h: ${pct(B.p3)} · 12h: ${pct(B.p12)}.`);
   if (S.dry) L.push(S.dry);
@@ -609,6 +640,10 @@ function renderMap() {
       const h1 = [lb - h * Math.sin(ang - .45), lob - h * Math.cos(ang - .45)], h2 = [lb - h * Math.sin(ang + .45), lob - h * Math.cos(ang + .45)];
       return [L.polyline([a.from, a.to], { color: '#e7eef3', weight: 2, opacity: .85, pane: 'vec' }), L.polyline([h1, a.to, h2], { color: '#e7eef3', weight: 2, opacity: .85, pane: 'vec' })]; });
   }
+  // nuvens crescendo (satélite da NASA): círculo vazado e, tracejado, onde estaria em 60 min
+  if (S.sat) M.layers.nucleos = comRumo(S.sat.cooling).flatMap(c => { const r = c.rumo, cor = ['vem', 'perto', 'talvez'].includes(r.classe) ? '#ff6bd5' : '#7fe3ff';
+      return [...(r.track && r.classe !== 'parado' ? [L.polyline([[c.lat, c.lon], r.track], { color: cor, weight: 2, dashArray: '2 6', pane: 'vec' })] : []),
+        L.circleMarker([c.lat, c.lon], { radius: 8, color: cor, weight: 2, fill: false, pane: 'vec' }).bindTooltip(`Nuvem crescendo (satélite, ${fmtT(S.sat.time)}): topo ${c.bt} °C, esfriou ${c.dbt} °C · ${c.km} km ${c.dir}${r.to ? ` · para ${r.to} a ${r.spd} km/h` : ''} · ${esc(rumoCurto(r, S.sat.time))}`)]; });
   // raios dos últimos 30 min: cor pela idade
   M.layers.raios = (S.raios ? S.raios.lista : []).map(r => { const min = (Date.now() - r.t) / 60000, c = min <= 5 ? '#ffffff' : min <= 15 ? '#ffd400' : '#ff7a1a';
     return L.circleMarker([r.la, r.lo], { radius: min <= 5 ? 3.5 : 2.5, stroke: false, fillColor: c, fillOpacity: .9, pane: 'vec', interactive: false, renderer: M.canvas || (M.canvas = L.canvas({ pane: 'vec' })) }); });
@@ -643,7 +678,7 @@ function applyLayers() {
   const m = M.map; if (!m) return;
   const tog = (arr, v) => (arr || []).forEach(l => { if (v && !m.hasLayer(l)) l.addTo(m); if (!v && m.hasLayer(l)) l.remove(); });
   tog(M.layers.fut, on('radar') && on('proj'));
-  tog(M.layers.cells, on('cells')); tog(M.layers.raios, on('raios')); tog(M.layers.arrows, on('arrows')); tog(M.layers.st, on('st'));
+  tog(M.layers.cells, on('cells')); tog(M.layers.nucleos, on('cells')); tog(M.layers.raios, on('raios')); tog(M.layers.arrows, on('arrows')); tog(M.layers.st, on('st'));
   show(M.i);
 }
 function show(i) {
@@ -679,17 +714,28 @@ function renderSat() {
   const naCaixaSat = ps && LOC.lat >= ps.caixa[0] && LOC.lat <= ps.caixa[2] && LOC.lon >= ps.caixa[1] && LOC.lon <= ps.caixa[3];
   if (ps && !naCaixaSat) robo = '<p class="sm mut">Satélite do robô (GOES-19 direto da NOAA): só cobre o Sul, SP, MS e arredores; o local escolhido fica fora.</p>';
   else if (ps) {
-    const cres = (ps.crescendo || []).map(c => ({ ...c, d: kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) })).filter(c => c.d <= 150).sort((a, b) => a.d - b.d);
+    const cres = comRumo((ps.crescendo || []).map(c => ({ ...c, d: kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) })).filter(c => c.d <= 150).sort((a, b) => a.d - b.d));
+    const vemR = cres.filter(c => c.rumo.classe === 'vem' || c.rumo.classe === 'perto');
     const frio = (ps.topos_frios || []).some(c => kmBetween(LOC.lat, LOC.lon, c.lat, c.lon) <= 100);
-    robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C)` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
+    robo = `<p class="sm">Robô (GOES-19 direto da NOAA, imagem das ${fmtT(ps.t)}): ${cres.length ? `${cres.length} núcleo(s) crescendo a até 150 km, o mais perto a ${f0(cres[0].d)} km (${dirTo(LOC.lat, LOC.lon, cres[0].lat, cres[0].lon)}, topo ${f0(cres[0].topo)} °C, esfriou ${f0(cres[0].esfriou)} °C; ${rumoCurto(cres[0].rumo, ps.t)})${cres[0].rumo.fonte ? `; ${vemR.length ? `${vemR.length} vindo para cá ou já perto` : 'nenhum vindo para cá'}` : ''}` : 'nenhum núcleo crescendo a até 150 km'}${frio ? '; topos ≤ −65 °C a até 100 km' : ''}${Number.isFinite(S.prod.topoAqui) ? `; topo sobre você: ${f0(S.prod.topoAqui)} °C` : ''}.</p>`;
   }
-  const p1 = s.cooling.length ? s.cooling.reduce((a, b) => b.km < a.km ? b : a) : null;
+  const vs = ventoSite(), cr = Nowcast.rumo(s.cooling, LOC.lat, LOC.lon, { N: S.radar, vento: vs });
+  const p1 = cr.length ? cr.reduce((a, b) => b.km < a.km ? b : a) : null, pr = Nowcast.rumoPrincipal(cr);
+  const onde = c => `a ${c.km} km (${NOME_DIR[c.dir] || c.dir})`, hora = r => rumoHora(r, s.time) <= Date.now() + 5 * 60000 ? 'deve estar chegando agora' : `por volta das ${fmtT(rumoHora(r, s.time))}`;
+  const pl = pr && rumoPlacar(pr.rumo.classe), plTxt = pl ? ` Nos últimos 30 dias, nessa situação, choveu aqui em até 2 h em ${pct(pl.freq_2h)} das vezes (${f0(pl.casos)} casos).` : '';
+  const semRumo = pr && !pr.rumo.fonte && pr.rumo.classe !== 'perto';
   const [vc, vt] = !p1 ? ['t0', 'Sem nuvens em rápido desenvolvimento num raio de 150 km.']
-    : p1.km <= 30 ? ['t3', `Nuvem em rápido desenvolvimento próxima, a ${p1.km} km (${p1.dir}). Há possibilidade de pancada de chuva em curto prazo.`]
-    : p1.km <= 80 ? ['t2', `Acompanhamento recomendado: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}). O impacto depende do deslocamento.`]
-    : ['t1', `Sem impacto imediato: o núcleo em desenvolvimento mais próximo está a ${p1.km} km (${p1.dir}).`];
+    : semRumo ? (p1.km <= 30 ? ['t3', `Nuvem em rápido desenvolvimento próxima, ${onde(p1)}. Sem dado de deslocamento agora: não dá para dizer se vem para cá.`]
+      : ['t1', `O núcleo em desenvolvimento mais próximo está ${onde(p1)}. Sem dado de deslocamento agora: não dá para dizer se vem para cá.`])
+    : pr.rumo.classe === 'perto' ? ['t3', `Nuvem em rápido desenvolvimento perto daqui, ${onde(pr)}. Há possibilidade de pancada de chuva em curto prazo.`]
+    : pr.rumo.classe === 'vem' ? [rumoHora(pr.rumo, s.time) - Date.now() <= 60 * 60000 ? 't3' : 't2', `Nuvem em rápido desenvolvimento ${onde(pr)}, vindo para cá a ~${pr.rumo.spd} km/h: ${hora(pr.rumo)}. Se continuar crescendo, pode trazer pancada de chuva.`]
+    : pr.rumo.classe === 'talvez' ? ['t2', `Nuvem em rápido desenvolvimento ${onde(pr)} pode passar perto daqui (em ${Math.round(pr.rumo.pVem * 9)} de 9 trajetórias possíveis), ${hora(pr.rumo)}.`]
+    : pr.rumo.classe === 'parado' && pr.km <= 30 ? ['t2', `Nuvem em rápido desenvolvimento quase parada, ${onde(pr)}. Se crescer para os lados, pode dar pancada aqui.`]
+    : ['t1', `Nenhuma vem para cá. A mais próxima, ${onde(p1)}, ${p1.rumo.classe === 'passa' ? `passa a ${p1.rumo.passa} km ao ${NOME_DIR[p1.rumo.lado] || p1.rumo.lado}` : p1.rumo.classe === 'parado' ? 'está quase parada' : 'está se afastando'}.`];
   const th = (t, x) => `<th>${t}<span class="exp">${x}</span></th>`;
-  $('satbox').innerHTML = `<div class="veredito ${vc}"><p><b>Situação atual:</b> ${esc(vt)}</p></div>` + head + robo + (s.cooling.length ? '<div class="scroll"><table><thead><tr>' + th('Onde', 'distância e direção') + th('Topo', 'mais negativo = mais alta') + th('Esfriou', 'em 20 min; mais = sobe mais rápido') + th('Área', 'tamanho') + '</tr></thead><tbody>' + s.cooling.map(c => `<tr${c.km <= 50 ? ' class="perto"' : ''}><td>${c.km} km ${c.dir}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div><p class="mut xs">Linhas destacadas: a até 50 km. Direções: N norte, S sul, L leste, O oeste (NE = nordeste e assim por diante).</p>' : '');
+  const fonte = pr && pr.rumo.fonte ? `<p class="mut xs" style="margin:4px 0 0">${esc(rumoFonte(pr.rumo, vs))}. Tempestade nova não anda só com o vento: vale melhor para a próxima hora.</p>` : '';
+  const vemAqui = c => c.rumo.classe === 'vem' || c.rumo.classe === 'perto' || c.rumo.classe === 'talvez';
+  $('satbox').innerHTML = `<div class="veredito ${vc}"><p><b>Situação atual:</b> ${esc(vt + (pr && pr.rumo.fonte ? plTxt : ''))}</p>${fonte}</div>` + head + robo + (cr.length ? '<div class="scroll"><table><thead><tr>' + th('Onde', 'distância e direção') + th('Indo para', 'direção e velocidade') + th('Vem para cá?', 'passa a ≤15 km em até 3 h') + th('Topo', 'mais negativo = mais alta') + th('Esfriou', 'em 20 min; mais = sobe mais rápido') + th('Área', 'tamanho') + '</tr></thead><tbody>' + cr.map(c => `<tr${vemAqui(c) ? ' class="perto"' : ''}><td>${c.km} km ${c.dir}</td><td>${c.rumo.to ? c.rumo.to + ' ' + c.rumo.spd + ' km/h' : '—'}</td><td>${esc(rumoCurto(c.rumo, s.time))}</td><td>${c.bt} °C</td><td>${c.dbt} °C</td><td>${f0(c.areaKm2)} km²</td></tr>`).join('') + '</tbody></table></div><p class="mut xs">Linhas destacadas: vindo para cá, talvez vindo ou já perto. Horários contados a partir da imagem do satélite. Direções: N norte, S sul, L leste, O oeste (NE = nordeste e assim por diante).</p>' : '');
 }
 
 /* ---------------- previsão ---------------- */
@@ -908,7 +954,7 @@ function placarComb(C) {
 // O site só passa a usar um método depois do aceite do PLANO.md. Chaves novas aparecem sozinhas (nome genérico).
 const SOMBRA_NOMES = { atual: 'Atual (o que o site mostra)', estab: 'Velocidade estabilizada (últimos 60 min)', k11: 'Velocidade ×1,1', k12: 'Velocidade ×1,2', cel: 'Células crescendo/enfraquecendo', dec: 'Eco fraco se desfazendo' };
 function placarSombra(N, C) {
-  const Sb = N && N.sombra, Nc = N && N.nasce, hc = placarComb(C); if (!Sb && !Nc && !hc) return '';
+  const Sb = N && N.sombra, Nc = N && N.nasce, NP = N || {}, hc = placarComb(C); if (!Sb && !Nc && !hc && !NP.cresc_rumo) return '';
   const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR'), pc = v => v == null ? '—' : Math.round(v * 100) + '%';
   const vies = v => v == null ? '—' : v >= 0 ? `${f0(v)} min depois` : `${f0(-v)} min antes`;
   let h = '';
@@ -930,6 +976,16 @@ function placarSombra(N, C) {
       : `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b> — ${f0(R.casos)} casos sem aviso do radar, choveu em ${f0(R.eventos)} (${pc(R.freq_obs)}), em ${f0(R.dias)} dia(s)</p><div class="scroll"><table><thead><tr><th>Chance usada</th><th title="Brier skill score × 100 contra a frequência da amostra">Nota</th><th title="Vezes com chance ≥50%">Avisos</th><th>Alarme falso</th><th title="Choveu e a chance ficou abaixo de 50%">Choveu sem aviso</th></tr></thead><tbody>${Object.keys(NN).filter(k => R[k]).map(k => { const m = R[k]; return `<tr${k === 'p60' ? ' class="wet"' : ''}><td>${NN[k]}</td><td>${m.bss == null ? '—' : (m.bss > 0 ? '+' : '') + Math.round(m.bss * 100)}</td><td>${f0(m.avisos)}</td><td>${f0(m.alarme_falso)}</td><td>${f0(m.sem_aviso)}</td></tr>`; }).join('')}</tbody></table></div>`;
     h += `<p class="mut xs" style="margin:14px 0 6px">Chuva que nasce perto sem o radar avisar: quando o radar não mostra chuva vindo, qual a chance de chover em 60 min (eco fraco perto, eco crescendo, nuvem esfriando no satélite).</p>`
       + tab('Choveu no radar (≥20 dBZ a ~2 km)', Nc.radar) + tab('Choveu na hora seguinte (pluviômetro ou estação)', Nc.hora);
+    const NV = { p_nasce: 'Chuva nascendo (regra de hoje)', p_nasce_vem: 'Só nuvem que vem para cá (regra)', p_nasce_lg: 'Chuva nascendo (logística)', p_nasce_lg_vem: 'Só nuvem que vem para cá (logística)' };
+    const tabV = (titulo, R) => !R || !R.casos ? '' : `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b> — ${f0(R.casos)} casos desde 06/12, choveu em ${f0(R.eventos)}, ${f0(R.dias)} dia(s); em ${f0(R.difere)} a chance mudou</p><div class="scroll"><table><thead><tr><th>Chance usada</th><th>Nota</th><th>Avisos</th><th>Alarme falso</th><th>Choveu sem aviso</th></tr></thead><tbody>${Object.keys(NV).filter(k => R[k]).map(k => { const m = R[k]; return `<tr${k === 'p_nasce' ? ' class="wet"' : ''}><td>${NV[k]}</td><td>${m.bss == null ? '—' : (m.bss > 0 ? '+' : '') + Math.round(m.bss * 100)}</td><td>${f0(m.avisos)}</td><td>${f0(m.alarme_falso)}</td><td>${f0(m.sem_aviso)}</td></tr>`; }).join('')}</tbody></table></div>`;
+    if ((Nc.radar && Nc.radar.vem) || (Nc.hora && Nc.hora.vem)) h += `<p class="mut xs" style="margin:14px 0 6px">A mesma chance, mas contando a nuvem crescendo no satélite só quando ela não passa de lado nem vai embora.</p>` + tabV('Choveu no radar', Nc.radar && Nc.radar.vem) + tabV('Choveu na hora seguinte', Nc.hora && Nc.hora.vem);
+  }
+  const CR = NP.cresc_rumo;
+  if (CR && CR.todas && Object.keys(CR.todas).length) {
+    const GN = { vem: 'Vinha para cá', perto: 'Já estava perto', talvez: 'Talvez viesse', parado: 'Quase parada a ≤50 km', vai: 'Passava de lado ou se afastava', nenhum: 'Nenhuma nuvem crescendo perto', sem_rumo: 'Sem dado de deslocamento' };
+    const linhas = T => Object.keys(GN).filter(k => T && T[k]).map(k => { const m = T[k]; return `<tr${k === 'vem' ? ' class="wet"' : ''}><td>${GN[k]}</td><td>${pc(m.freq_1h)}</td><td>${pc(m.freq_2h)}</td><td>${f0(m.casos)}</td><td>${f0(m.dias)}</td></tr>`; }).join('');
+    const tabR = (titulo, T) => !T || !Object.keys(T).length ? '' : `<p class="sm" style="margin:10px 0 4px"><b>${titulo}</b></p><div class="scroll"><table><thead><tr><th>Nuvem crescendo (satélite)</th><th>Choveu em 1 h</th><th>Em 2 h</th><th>Casos</th><th>Dias</th></tr></thead><tbody>${linhas(T)}</tbody></table></div>`;
+    h += `<p class="mut xs" style="margin:14px 0 6px">Nuvem crescendo vindo para cá chove mais aqui do que a que passa de lado? Rodadas sem chuva no ponto, chuva conferida no radar (≥20 dBZ a ~2 km).</p>` + tabR('Sem aviso do radar (nenhuma chegada prevista em 2 h)', CR.sem_aviso) + tabR('Todas as rodadas', CR.todas);
   }
   h += hc;
   return dobra('sombra', 'Métodos em teste (o site ainda não usa)', `<p class="mut sm" style="margin-top:0">O robô grava estas previsões junto com as do site e o placar compara. Um método só passa a valer no site quando acerta mais, em vários dias de chuva, sem aumentar o alarme falso. <a class="comolink" href="#como-sombra">como?</a></p>` + h);
@@ -1114,7 +1170,10 @@ function checkAlerts() {
   if (N && N.raining && S.wasRaining === false) fire('start' + Math.round(N.time / 1800000), 'Começou a chover', `${LOC.name}: ${intens(N.series[0].dbz)}.`);
   if (N) for (const c of N.cells.filter(c => c.dbz >= 50 && c.eta != null && c.eta <= 60)) fire('cell' + Math.round(c.lat * 10) + Math.round(c.lon * 10), `Célula forte (${c.dbz} dBZ) chegando`, `Por volta das ${fmtT(N.time + c.eta * 60000)} · ${c.trend || ''}.`);
   for (const a of (S.alerts || []).filter(a => a.lvl >= 2 && activeNow(a))) fire('inmet' + a.id, `INMET: ${a.ev} (${a.sev})`, a.risco.slice(0, 140));
-  if (S.sat) for (const c of S.sat.cooling.filter(c => c.km <= 40)) fire('sat' + Math.round(S.sat.time / 1800000), 'Tempestade se formando perto', `Nuvem crescendo rápido a ${c.km} km (${c.dir}).`);
+  // só o que vem para cá em até 1 h, já está perto ou está quase parado a ≤30 km (sem vetor: a ≤30 km, como antes)
+  if (S.sat) for (const c of comRumo(S.sat.cooling)) { const r = c.rumo;
+    const vem = r.classe === 'vem' && rumoHora(r, S.sat.time) - Date.now() <= 60 * 60000, perto = r.classe === 'perto' || ((r.classe === 'parado' || !r.fonte) && c.km <= 30);
+    if (vem || perto) fire('sat' + Math.round(S.sat.time / 1800000), 'Tempestade se formando perto', `Nuvem crescendo rápido a ${c.km} km (${c.dir})${vem ? `, vindo para cá (${rumoCurto(r, S.sat.time).replace('vem: ', '')})` : ''}.`); }
   if (S.raios && S.raios.perto15 && S.raios.perto15.d <= 20) fire('raio' + Math.round(Date.now() / 1800000), `Raios a ${f0(S.raios.perto15.d)} km`, `${LOC.name}: descargas nos últimos 15 min. Procure abrigo.`);
   try { localStorage.setItem('alSent', JSON.stringify(sent)); } catch (e) {}
   for (const [t, b] of out.slice(0, 2)) notify(t, b);

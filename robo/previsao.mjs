@@ -102,6 +102,9 @@ const { DET, ENSF } = Combina;
 const SOMBRA = ['eta_estab', 'eta_estab_p10', 'eta_estab_p90', 'estab_p_chega', 'estab_vel_kmh', 'estab_dir_graus', 'estab_campos', 'eta_k11', 'eta_k12'];
 // C2 (sombra): chance de chuva sem aviso em 60 min (Nowcast.pNasce / pNasceLog), vazio quando o nowcast já avisa
 const NASCE = ['p_nasce', 'p_nasce_lg'];
+// Rumo das nuvens crescendo (06/12/2026; Nowcast.SINAIS_VEM, no fim do nowcast/*.csv): vem para cá, talvez, passa de lado,
+// se afasta; e a C2 em sombra contando só a nuvem que não passa de lado nem vai embora (Nowcast.pNasceVem / pNasceLogVem)
+const NASCE_VEM = ['p_nasce_vem', 'p_nasce_lg_vem'];
 // Frente D (sombra; Combina.variantes): mix_ens_p = média das famílias de ensemble antes de entrar o radar, radar_p = chance
 // do radar na hora antes da mistura (vazia sem radar), d1_p = peso do radar aprendido por prazo, d2_p = só as melhores
 // famílias por banda; todas ANTES da calibração (comparar com painel_pb). O site não usa.
@@ -165,6 +168,23 @@ if (satP.status === 'fulfilled' && satP.value.tempo) {
 }
 console.log(`raios: ${raios ? `${raios.lista.length} (gerado há ${Math.round((agora - raios.gerado) / 60000)} min)` : 'sem dado'} · topo: ${topo ? `imagem de ${Math.round((agora - topo.tempo) / 60000)} min atrás` : 'sem dado'}`);
 
+/* Vento "guia" (média de 850/700/500/300 hPa, GFS) para o rumo das nuvens crescendo onde não há chuva no radar para medir
+   o movimento. Um pedido só por rodada (no 1º ponto que precisar), no 1º ponto principal: o vento dessa altura muda pouco
+   nos ~200 km dos pontos do robô. Sem resposta: nada de rumo nesses pontos (vem_fonte vazio). */
+let ventoP = null;
+function ventoGuia() {
+  if (!ventoP) ventoP = (async () => {
+    const pt = principais[0] || pontos[0], lv = [850, 700, 500, 300];
+    const j = await json(`https://api.open-meteo.com/v1/forecast?latitude=${pt.lat}&longitude=${pt.lon}&hourly=${lv.flatMap(p => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`]).join(',')}&wind_speed_unit=kmh&models=gfs_seamless&timezone=GMT&past_hours=1&forecast_hours=2`, 2);
+    const T = j.hourly.time.map(t => Date.parse(t + 'Z')); let i = 0; T.forEach((t, k) => { if (Math.abs(t - agora) < Math.abs(T[i] - agora)) i = k; });
+    return Nowcast.ventoGuia(lv.map(p => [j.hourly[`wind_speed_${p}hPa`][i], j.hourly[`wind_direction_${p}hPa`][i]]));
+  })().catch(e => { console.warn('vento guia (Open-Meteo):', e.message); return null; });
+  return ventoP;
+}
+// precisa do vento? sem campo de movimento do radar e com nuvem crescendo a ≤100 km do ponto
+const precisaVento = (N, pt) => !(N.mv && N.aux && N.aux.campo) && sat && Array.isArray(sat.crescendo_pontos || sat.crescendo)
+  && (sat.crescendo_pontos || sat.crescendo).some(c => Math.hypot((c.lat - pt.lat) * 111, (c.lon - pt.lon) * 111 * Math.cos(pt.lat * Math.PI / 180)) <= 110);
+
 /* ---------- por ponto ---------- */
 const t0 = Date.now();
 const linhasPrev = [], linhasRadar = new Map(), linhasNow = [], linhasTempo = [];
@@ -194,14 +214,16 @@ for (const pt of pontos) {
     // (1 fraca … 4 muito forte) do pico previsto (já chovendo: próxima 1 h; chegando: 30 min depois da chegada)
     const fe = N.fimEns, fin = v => v == null || !Number.isFinite(v) ? '' : v, pc = N.cen && N.cen.pico;
     const reg = Narrativa.registro(Narrativa.avalia({ N, raios, topo, agora })); // frases conferidas no placar
-    const sn = Nowcast.sinais(N, { raios, sat, topo, agora }); // sinais de chuva nascendo (colunas no fim; a C2 usa)
+    const vento = precisaVento(N, pt) ? await ventoGuia() : null;
+    const sn = Nowcast.sinais(N, { raios, sat, topo, agora, vento }); // sinais de chuva nascendo (colunas no fim; a C2 usa)
     const so = N.sombra || {}, se = so.estab; // chegada em sombra (B1): velocidade estabilizada e ×1,1/×1,2
     const sombra = [se ? se.med ?? '' : '', se ? se.p10 ?? '' : '', se ? se.p90 ?? '' : '', se ? r2(se.pChega) : '', so.vel ?? '', so.dir ?? '', so.campos ?? '', so.k11 ?? '', so.k12 ?? ''];
     const nc = { chovendo: N.raining, eta_min: N.eta ?? null }, pn = Nowcast.pNasce(sn, nc), pl = Nowcast.pNasceLog(sn, nc);
     const sc3 = so.cel, sd3 = so.dec, c3 = [sc3 ? sc3.med ?? '' : '', sc3 ? sc3.p10 ?? '' : '', sc3 ? sc3.p90 ?? '' : '', sc3 ? r2(sc3.pChega) : '', sc3 ? r2(sc3.toca) : '', sc3 ? sc3.taxa ?? '' : '', sc3 ? sc3.celulas : '',
       sd3 ? sd3.med ?? '' : '', sd3 ? sd3.p10 ?? '' : '', sd3 ? sd3.p90 ?? '' : '', sd3 ? r2(sd3.pChega) : '']; // C3 (sombra)
     linhasNow.push([iso(agora), pt.id, iso(N.time), N.raining ? 1 : 0, N.eta ?? '', N.end ?? '', r2(p60), N.mv ? 1 : 0, N.spd ?? '', ee ? ee.p10 ?? '' : '', ee ? ee.p90 ?? '' : '', ee ? r2(ee.pChega) : '',
-      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? ''), ...sombra, pn ?? '', pl ?? '', ...c3].join(','));
+      fe ? (fe.pAcaba >= .5 ? fin(fe.med) : 'inf') : '', fe ? fin(fe.p10) : '', fe ? fin(fe.p90) : '', fe ? r2(fe.pAcaba) : '', pc ? Nowcast.forca(pc.dbz) : '', pc ? pc.t : '', reg.diz_raios, reg.raios_origem, reg.tipo, ...Nowcast.SINAIS.map(k => sn[k] ?? ''), ...sombra, pn ?? '', pl ?? '', ...c3,
+      ...Nowcast.SINAIS_VEM.map(k => sn[k] ?? ''), Nowcast.pNasceVem(sn, nc) ?? '', Nowcast.pNasceLogVem(sn, nc) ?? ''].join(','));
   }
 
   if (!jaEmitido && D && gravaTempo && pt.tipo === 'inmet') { // só onde há verdade (estação do INMET)
@@ -238,7 +260,7 @@ acrescentar(arquivoDoDia('previsoes_tempo', agora), COLS_TEMPO.join(','), linhas
 const porDia = new Map();
 for (const [k, l] of linhasRadar) { const arq = arquivoDoDia('radar', Date.parse(k.split(',')[0])); if (!porDia.has(arq)) porDia.set(arq, []); porDia.get(arq).push([k, l]); }
 for (const [arq, ls] of porDia) { const ja = chavesExistentes(arq, 2); acrescentar(arq, 'quadro,ponto,dbz,mm_h_4km,mm_h_15km,dbz_2km', ls.filter(([k]) => !ja.has(k)).map(([, l]) => l).sort()); }
-acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo,' + Nowcast.SINAIS.join(',') + ',' + SOMBRA.join(',') + ',' + NASCE.join(',') + ',' + SOMBRA_C3.join(','), linhasNow);
+acrescentar(arquivoDoDia('nowcast', agora), 'emissao,ponto,quadro,chovendo,eta_min,fim_min,p60,movimento,vel_kmh,eta_p10,eta_p90,p_chega,fim_med,fim_p10,fim_p90,p_acaba,forca_prev,forca_min,diz_raios,raios_origem,tipo,' + Nowcast.SINAIS.join(',') + ',' + SOMBRA.join(',') + ',' + NASCE.join(',') + ',' + SOMBRA_C3.join(',') + ',' + Nowcast.SINAIS_VEM.join(',') + ',' + NASCE_VEM.join(','), linhasNow);
 
 console.log(`tempo do nowcast em ${pontos.length} pontos: ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log(`previsões: ${jaEmitido ? 'já registradas nesta hora' : linhasPrev.length + ' linhas'} · temperatura/rajada: ${linhasTempo.length} · quadros de radar novos: ${linhasRadar.size} · nowcast: ${linhasNow.length} · tiles baixados: ${cacheTiles.size}`);
